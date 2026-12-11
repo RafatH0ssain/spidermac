@@ -6,6 +6,7 @@ APP_NAME="SpiderMac"
 BUNDLE_ID="com.rafathossain.spidermac"
 DIST_DIR="$ROOT_DIR/dist"
 APP_BUNDLE="$DIST_DIR/$APP_NAME.app"
+VERSION="$(cat "$ROOT_DIR/VERSION")"
 
 export CLANG_MODULE_CACHE_PATH="${CLANG_MODULE_CACHE_PATH:-/tmp/spidermac-module-cache}"
 export TMPDIR="${TMPDIR:-/tmp}"
@@ -27,11 +28,15 @@ cp "$BIN_PATH" "$APP_BUNDLE/Contents/MacOS/spidermac"
 chmod +x "$APP_BUNDLE/Contents/MacOS/spidermac"
 
 # Generate native macOS .icns app icon cleanly on the fly (zero binary bloat in git)
-ICONSET_DIR="/tmp/spidermac.iconset"
-rm -rf "$ICONSET_DIR"
-if swift "$ROOT_DIR/scripts/make-icon.swift" "$ICONSET_DIR" >/dev/null 2>&1 && command -v iconutil >/dev/null 2>&1; then
-  iconutil -c icns "$ICONSET_DIR" -o "$APP_BUNDLE/Contents/Resources/AppIcon.icns" || true
-  rm -rf "$ICONSET_DIR"
+ICONSET_TMP_DIR="$(mktemp -d)"
+trap 'rm -rf "$ICONSET_TMP_DIR"' EXIT
+ICONSET_DIR="$ICONSET_TMP_DIR/SpiderMac.iconset"
+if command -v iconutil >/dev/null 2>&1 && swift "$ROOT_DIR/scripts/make-icon.swift" "$ICONSET_DIR" >/dev/null 2>&1; then
+  if ! iconutil -c icns "$ICONSET_DIR" -o "$APP_BUNDLE/Contents/Resources/AppIcon.icns"; then
+    echo "Warning: failed to build AppIcon.icns; continuing without a custom icon." >&2
+  fi
+else
+  echo "Warning: icon generation failed; continuing without a custom icon." >&2
 fi
 
 cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
@@ -56,9 +61,9 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>1.0.0</string>
+  <string>$VERSION</string>
   <key>CFBundleVersion</key>
-  <string>1</string>
+  <string>$(git -C "$ROOT_DIR" rev-list --count HEAD 2>/dev/null || echo 1)</string>
   <key>LSMinimumSystemVersion</key>
   <string>14.0</string>
   <key>LSUIElement</key>
@@ -70,6 +75,6 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
 EOF
 
 # Ad-hoc codesign so macOS launches cleanly without Gatekeeper quarantine issues locally
-codesign --force --deep --sign - "$APP_BUNDLE" >/dev/null 2>&1 || true
+codesign --force --sign - "$APP_BUNDLE"
 
 echo "Done: $APP_BUNDLE"
