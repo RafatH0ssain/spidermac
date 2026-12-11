@@ -123,9 +123,11 @@ public struct Rect2: Equatable, Codable, Sendable {
     }
 
     public func clamped(_ p: Vec2, inset: Double = 0) -> Vec2 {
-        Vec2(
-            x: Math2D.clamp(p.x, min: minX + inset, max: maxX - inset),
-            y: Math2D.clamp(p.y, min: minY + inset, max: maxY - inset)
+        let xInset = Math2D.clamp(inset, min: 0, max: width * 0.5)
+        let yInset = Math2D.clamp(inset, min: 0, max: height * 0.5)
+        return Vec2(
+            x: Math2D.clamp(p.x, min: minX + xInset, max: maxX - xInset),
+            y: Math2D.clamp(p.y, min: minY + yInset, max: maxY - yInset)
         )
     }
 }
@@ -182,7 +184,9 @@ public enum Math2D {
         let denom = r.cross(s)
         let qp = q1 - p1
         if abs(denom) < 1e-9 {
-            return false
+            guard abs(qp.cross(r)) < 1e-9 else { return false }
+            return max(min(p1.x, p2.x), min(q1.x, q2.x)) <= min(max(p1.x, p2.x), max(q1.x, q2.x)) + 1e-9 &&
+                max(min(p1.y, p2.y), min(q1.y, q2.y)) <= min(max(p1.y, p2.y), max(q1.y, q2.y)) + 1e-9
         }
         let t = qp.cross(s) / denom
         let u = qp.cross(r) / denom

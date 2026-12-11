@@ -118,4 +118,65 @@ final class WebPhysicsTests: XCTestCase {
         XCTAssertTrue(webA.strands.contains { $0.kind == .bridge }, "Corner web should include secondary guy-wire / diagonal bridge strands")
         XCTAssertNotEqual(webA.hubPosition, webB.hubPosition, "Consecutive corner webs should vary organically")
     }
+
+    func testClampedPointStaysInsideRectWhenInsetExceedsHalfSize() {
+        let rect = Rect2(x: 10, y: 20, width: 40, height: 30)
+        let point = rect.clamped(Vec2(x: 0, y: 0), inset: 100)
+
+        XCTAssertTrue(rect.contains(point))
+    }
+
+    func testCollinearOverlappingSegmentsIntersect() {
+        XCTAssertTrue(Math2D.segmentsIntersect(
+            Vec2(x: 0, y: 0), Vec2(x: 10, y: 0),
+            Vec2(x: 5, y: 0), Vec2(x: 15, y: 0)
+        ))
+    }
+
+    func testDanglingThreadCapIsNotExceededByASecondThreadFromATear() {
+        var web = WebSystem()
+        var initialEdgeY: Double?
+        for corner in HomeCorner.allCases where initialEdgeY == nil {
+            for edgeY in stride(from: 0.0, through: screen.maxY, by: 10.0) {
+                web.generateLayout(
+                    in: screen,
+                    corner: corner,
+                    territorySpan: .fullTop,
+                    species: .orbWeaver,
+                    sizeScale: 1.0,
+                    prebuildFraction: 1.0
+                )
+                web.updateWindowEdgeTethers(windowTopEdge: (minX: screen.minX, maxX: screen.maxX, y: edgeY))
+                if web.windowTethers.count == 1 {
+                    initialEdgeY = edgeY
+                    break
+                }
+            }
+        }
+        guard initialEdgeY != nil else { return XCTFail("Expected one window tether") }
+        web.updateWindowEdgeTethers(windowTopEdge: nil)
+        XCTAssertEqual(web.danglingThreads.count, 1)
+
+        var torn = 0
+        for strand in web.strands where strand.kind == .spiral && strand.isActive {
+            let a = web.nodes[strand.a].position
+            let b = web.nodes[strand.b].position
+            let mid = Vec2.lerp(a, b, t: 0.5)
+            let perp = (b - a).normalized.perpendicular()
+            _ = web.interactWithCursor(from: mid - perp * 20, to: mid + perp * 20, speed: 1500)
+            torn += 1
+            if torn == 9 { break }
+        }
+        XCTAssertLessThanOrEqual(web.danglingThreads.count, 20)
+
+        guard let strand = web.strands.first(where: { $0.kind == .spiral && $0.isActive && !$0.isTorn }) else {
+            return XCTFail("Expected another active spiral strand")
+        }
+        let a = web.nodes[strand.a].position
+        let b = web.nodes[strand.b].position
+        let mid = Vec2.lerp(a, b, t: 0.5)
+        let perp = (b - a).normalized.perpendicular()
+        _ = web.interactWithCursor(from: mid - perp * 20, to: mid + perp * 20, speed: 1500)
+        XCTAssertLessThanOrEqual(web.danglingThreads.count, 20)
+    }
 }

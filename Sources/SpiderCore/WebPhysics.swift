@@ -1070,6 +1070,8 @@ public struct WebSystem: Sendable {
                         length: max(5, aPos.distance(to: mid) * 0.82),
                         life: 7.0
                     ))
+                }
+                if danglingThreads.count < 20 {
                     danglingThreads.append(DanglingThread(
                         anchorNode: strands[i].b,
                         tip: mid,

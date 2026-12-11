@@ -270,6 +270,29 @@ final class SpiderBrainTests: XCTestCase {
         }
     }
 
+    func testVenomSplattersStayWithinCapWhenThreeAreCreated() {
+        var agent = SpiderAgent(position: .zero)
+        agent.venomSplatters = Array(repeating: VenomSplatter(position: .zero, radius: 1, life: 1, maxLife: 1), count: 17)
+        agent.venomProjectiles = [VenomProjectile(position: .zero, velocity: .zero, target: .zero, life: 1)]
+        var web = WebSystem()
+        var bugs = BugSystem()
+        var stats = SpiderStats()
+
+        agent.step(
+            dt: 0,
+            bounds: Rect2(x: -100, y: -100, width: 200, height: 200),
+            cursor: Vec2(x: -9999, y: -9999),
+            cursorSpeed: 0,
+            vibrations: [],
+            settings: SpiderSettings(isPaused: true),
+            web: &web,
+            bugs: &bugs,
+            stats: &stats
+        )
+
+        XCTAssertLessThanOrEqual(agent.venomSplatters.count, 18)
+    }
+
     func testThreeIdenticalSpidersFlankFireflyLureWithoutStacking() {
         var sim = WorldSimulation(
             bounds: Rect2(x: 0, y: 0, width: 600, height: 400),
