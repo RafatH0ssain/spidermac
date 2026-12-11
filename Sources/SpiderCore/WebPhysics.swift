@@ -318,7 +318,7 @@ public struct WebSystem: Sendable {
         profile: SpeciesProfile,
         sizeScale: Double
     ) {
-        let edgeY = corner.isTop ? (bounds.maxY - 2.0) : (bounds.minY + 2.0)
+        let edgeY = corner.isTop ? bounds.maxY : bounds.minY
         let sagDir: Double = corner.isTop ? -1.0 : 1.0
         let width = bounds.width
         let baseDepth = Math2D.clamp(
@@ -355,12 +355,21 @@ public struct WebSystem: Sendable {
             let edgeBoost = (1.0 - sin(normPos * .pi)) * 0.22
             let archDepth = min(bounds.height - 54, baseDepth * (0.64 + edgeBoost + randRange(0.0, 0.42)))
 
+            // Pin apex flush against the top (or bottom) edge — 0px gap!
             let apexPos = Vec2(
                 x: Math2D.clamp(midX + randRange(-archWidth * 0.22, archWidth * 0.22), min: leftX + 12, max: rightX - 12),
-                y: edgeY + sagDir * randRange(4.0, 18.0)
+                y: edgeY
             )
             let apexIdx = nodes.count
             nodes.append(WebNode(id: apexIdx, position: apexPos, isPinned: true, isHub: false, ringIndex: 0, spokeIndex: a, mass: 1.0))
+
+            // Add two flush top-edge anchor points at leftX / rightX so the web visibly attaches all along the top border!
+            let leftAnchorIdx = nodes.count
+            let leftAnchorPos = Vec2(x: leftX, y: edgeY)
+            nodes.append(WebNode(id: leftAnchorIdx, position: leftAnchorPos, isPinned: true, isHub: false, ringIndex: 0, spokeIndex: a, mass: 1.0))
+            let rightAnchorIdx = nodes.count
+            let rightAnchorPos = Vec2(x: rightX, y: edgeY)
+            nodes.append(WebNode(id: rightAnchorIdx, position: rightAnchorPos, isPinned: true, isHub: false, ringIndex: 0, spokeIndex: a, mass: 1.0))
 
             var archGrid: [[Int]] = Array(repeating: [], count: spokesPerArch)
             var archStrands: [Int] = []
@@ -374,7 +383,7 @@ public struct WebSystem: Sendable {
                     y: Math2D.clamp(edgeY + sagDir * spokeDepth, min: bounds.minY + 46, max: bounds.maxY - 6)
                 )
 
-                var prevIdx = apexIdx
+                var prevIdx = (s == 0) ? leftAnchorIdx : ((s == spokesPerArch - 1) ? rightAnchorIdx : apexIdx)
                 for r in 1...ringCount {
                     let nodeIdx: Int
                     if s == 0 && !prevRightEdgeNodes.isEmpty && r - 1 < prevRightEdgeNodes.count {
@@ -382,7 +391,12 @@ public struct WebSystem: Sendable {
                     } else {
                         let t = pow(Double(r) / Double(ringCount), randRange(1.08, 1.28))
                         let organicShift = Vec2(x: randRange(-4.5, 4.5), y: randRange(-3.0, 3.0))
-                        let pos = bounds.clamped(Vec2.lerp(apexPos, outerPos, t: t) + organicShift, inset: 6)
+                        let startAnchor = nodes[prevIdx].position
+                        let rawPos = Vec2.lerp(r == 1 ? startAnchor : apexPos, outerPos, t: t) + organicShift
+                        let pos = Vec2(
+                            x: Math2D.clamp(rawPos.x, min: bounds.minX + 2, max: bounds.maxX - 2),
+                            y: Math2D.clamp(rawPos.y, min: bounds.minY + 46, max: bounds.maxY)
+                        )
                         let isPinned = (r == ringCount && (a == 0 && s == 0 || a == archCount - 1 && s == spokesPerArch - 1))
                         nodeIdx = nodes.count
                         nodes.append(WebNode(
