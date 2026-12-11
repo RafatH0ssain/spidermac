@@ -34,7 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             bounds: localBounds,
             settings: savedSettings,
             stats: savedStats,
-            prebuildWebFraction: 0.45
+            prebuildWebFraction: 0.88
         )
 
         viewModel = SpiderAppViewModel(settings: savedSettings, stats: savedStats)
@@ -181,16 +181,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             button.toolTip = "spidermac"
         }
 
-        let hosting = NSHostingController(rootView: MenuPopoverView(viewModel: viewModel))
-        hosting.sizingOptions = [.preferredContentSize]
-
-        let pop = NSPopover()
-        pop.behavior = .transient
-        pop.animates = true
-        pop.contentViewController = hosting
-
+        // Lazy-create SwiftUI popover only when clicked to keep startup RAM minimal!
         self.statusItem = item
-        self.popover = pop
     }
 
     private func observeScreenChanges() {
@@ -215,7 +207,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func togglePopover(_ sender: AnyObject?) {
-        guard let popover, let button = statusItem?.button else { return }
+        guard let button = statusItem?.button else { return }
+        if popover == nil {
+            let hosting = NSHostingController(rootView: MenuPopoverView(viewModel: viewModel))
+            hosting.sizingOptions = [.preferredContentSize]
+            let pop = NSPopover()
+            pop.behavior = .transient
+            pop.animates = true
+            pop.contentViewController = hosting
+            self.popover = pop
+        }
+        guard let popover else { return }
         if popover.isShown {
             popover.performClose(sender)
         } else {
@@ -229,13 +231,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func startSimulationLoop() {
         lastTickTime = CACurrentMediaTime()
-        tickTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+        // 36Hz active cadence (silky smooth for small corner spider, ~40% lower CPU than 60Hz)
+        // Automatically drops to ~6Hz proximity polling & 0 FPS redraws when perched!
+        tickTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 36.0, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 self?.tick()
             }
         }
         if let tickTimer {
-            tickTimer.tolerance = 0.004
+            tickTimer.tolerance = 0.008
             RunLoop.main.add(tickTimer, forMode: .common)
         }
     }
