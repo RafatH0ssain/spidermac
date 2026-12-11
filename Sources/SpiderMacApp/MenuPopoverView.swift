@@ -62,8 +62,10 @@ final class SpiderAppViewModel: ObservableObject {
         update { s in
             if let existingIdx = s.activeRoster.lastIndex(where: { $0.resolvedSpecies(in: s.customSpiders) == species }) {
                 s.activeRoster[existingIdx] = slot
+            } else if s.activeRoster.count < 3 {
+                s.activeRoster.append(slot)
             } else {
-                s.activeRoster = [slot]
+                s.activeRoster[s.activeRoster.count - 1] = slot
             }
             self.syncRosterFields(&s)
         }
@@ -369,6 +371,7 @@ struct MenuPopoverView: View {
                 .menuIndicator(.hidden)
                 .frame(width: 26)
                 .help("Pick specific bug to spawn")
+                .accessibilityLabel("Pick specific bug to spawn")
             }
         }
     }
@@ -426,6 +429,7 @@ struct MenuPopoverView: View {
                     }
                     .buttonStyle(.plain)
                     .help(opt.name)
+                    .accessibilityLabel(opt.name)
                 }
             }
 
@@ -447,6 +451,7 @@ struct MenuPopoverView: View {
                     }
                     .buttonStyle(.plain)
                     .help("Remove \(species.displayName)")
+                    .accessibilityLabel("Remove \(species.displayName)")
                 } else {
                     Color.clear.frame(width: 18, height: 18)
                 }
@@ -463,6 +468,7 @@ struct MenuPopoverView: View {
                 .buttonStyle(.plain)
                 .disabled(!canAdd)
                 .help("Add \(species.displayName) to canopy")
+                .accessibilityLabel("Add \(species.displayName) to canopy")
             }
             .frame(width: 53, alignment: .trailing)
         }
@@ -500,6 +506,7 @@ struct MenuPopoverView: View {
                     }
                     .buttonStyle(.plain)
                     .help(corner.displayName)
+                    .accessibilityLabel(corner.displayName)
                 }
             }
 

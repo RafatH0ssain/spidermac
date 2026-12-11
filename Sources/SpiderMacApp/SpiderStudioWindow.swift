@@ -148,6 +148,9 @@ private struct SpiderStudioView: View {
     @State private var darkPreview: Bool = true
     @State private var appearanceTab: AppearanceTab = .procedural
     @State private var statusBanner: String? = nil
+    @State private var nameCommitPending = false
+    @State private var colorCommitScheduled = false
+    @FocusState private var nameFocused: Bool
 
     var body: some View {
         HStack(spacing: 0) {
@@ -187,6 +190,7 @@ private struct SpiderStudioView: View {
                 }
                 .buttonStyle(.plain)
                 .help("Create new custom spider")
+                .accessibilityLabel("Create new custom spider")
             }
             .padding(.horizontal, 12)
             .padding(.top, 12)
@@ -274,6 +278,7 @@ private struct SpiderStudioView: View {
                 .buttonStyle(.plain)
                 .padding(8)
                 .help("Toggle Light / Dark preview backdrop")
+                .accessibilityLabel("Toggle Light / Dark preview backdrop")
             }
 
             // Name + Behavior Preset
@@ -285,12 +290,26 @@ private struct SpiderStudioView: View {
                     TextField("Spider name", text: Binding(
                         get: { draft.name },
                         set: { val in
+                            guard draft.name != val else { return }
                             draft.name = val
-                            commitDraft()
+                            nameCommitPending = true
                         }
                     ))
                     .textFieldStyle(.roundedBorder)
                     .controlSize(.small)
+                    .focused($nameFocused)
+                    .onSubmit {
+                        if nameCommitPending {
+                            commitDraft()
+                            nameCommitPending = false
+                        }
+                    }
+                    .onChange(of: nameFocused) { _, focused in
+                        if !focused && nameCommitPending {
+                            commitDraft()
+                            nameCommitPending = false
+                        }
+                    }
                 }
 
                 VStack(alignment: .leading, spacing: 3) {
@@ -363,6 +382,7 @@ private struct SpiderStudioView: View {
                     }
                     .controlSize(.small)
                     .help("Delete custom spider")
+                    .accessibilityLabel("Delete custom spider")
                 }
 
                 Button("Spawn on Desktop") {
@@ -401,11 +421,11 @@ private struct SpiderStudioView: View {
             }
 
             HStack(spacing: 12) {
-                colorSwatch("Body", rgb: Binding(get: { draft.bodyColor }, set: { draft.bodyColor = $0; commitDraft() }))
-                colorSwatch("Abdomen", rgb: Binding(get: { draft.abdomenColor }, set: { draft.abdomenColor = $0; commitDraft() }))
-                colorSwatch("Legs", rgb: Binding(get: { draft.legColor }, set: { draft.legColor = $0; commitDraft() }))
-                colorSwatch("Accent", rgb: Binding(get: { draft.accentColor }, set: { draft.accentColor = $0; commitDraft() }))
-                colorSwatch("Eyes", rgb: Binding(get: { draft.eyeColor }, set: { draft.eyeColor = $0; commitDraft() }))
+                colorSwatch("Body", rgb: Binding(get: { draft.bodyColor }, set: { draft.bodyColor = $0 }))
+                colorSwatch("Abdomen", rgb: Binding(get: { draft.abdomenColor }, set: { draft.abdomenColor = $0 }))
+                colorSwatch("Legs", rgb: Binding(get: { draft.legColor }, set: { draft.legColor = $0 }))
+                colorSwatch("Accent", rgb: Binding(get: { draft.accentColor }, set: { draft.accentColor = $0 }))
+                colorSwatch("Eyes", rgb: Binding(get: { draft.eyeColor }, set: { draft.eyeColor = $0 }))
             }
 
             HStack(spacing: 12) {
@@ -490,6 +510,7 @@ private struct SpiderStudioView: View {
                 set: { newColor in
                     if let ns = NSColor(newColor).usingColorSpace(.sRGB) {
                         rgb.wrappedValue = SpiderCore.RGBColor(r: Double(ns.redComponent), g: Double(ns.greenComponent), b: Double(ns.blueComponent))
+                        scheduleColorCommit()
                     }
                 }
             ), supportsOpacity: false)
@@ -504,6 +525,10 @@ private struct SpiderStudioView: View {
     // MARK: - Actions
 
     private func selectPreset(_ preset: CustomSpiderPreset) {
+        if nameCommitPending {
+            commitDraft()
+            nameCommitPending = false
+        }
         selectedId = preset.id
         draft = preset
         appearanceTab = preset.spritePNGData != nil ? .sprite : .procedural
@@ -522,6 +547,15 @@ private struct SpiderStudioView: View {
     private func commitDraft() {
         selectedId = draft.id
         viewModel.saveCustomSpider(draft)
+    }
+
+    private func scheduleColorCommit() {
+        guard !colorCommitScheduled else { return }
+        colorCommitScheduled = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+            colorCommitScheduled = false
+            commitDraft()
+        }
     }
 
     private func deleteSelected() {
@@ -576,8 +610,12 @@ private struct SpiderStudioView: View {
 
     private func sanitizedImportedPreset(_ preset: CustomSpiderPreset) -> CustomSpiderPreset {
         var clean = preset
-        if let data = clean.spritePNGData, data.count > 65_536, let img = NSImage(data: data) {
-            clean.spritePNGData = downscaledPNGData(from: img, maxDimension: 160)
+        if let data = clean.spritePNGData {
+            if let img = NSImage(data: data) {
+                clean.spritePNGData = downscaledPNGData(from: img, maxDimension: 160)
+            } else {
+                clean.spritePNGData = nil
+            }
         }
         return clean
     }
@@ -630,6 +668,11 @@ private struct SpiderStudioView: View {
         panel.allowedContentTypes = [.json]
         panel.allowsMultipleSelection = false
         if panel.runModal() == .OK, let url = panel.url {
+            let fileSize = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            if fileSize > 2 * 1024 * 1024 {
+                flashStatus("JSON file too large (max 2 MB)")
+                return
+            }
             if let str = try? String(contentsOf: url, encoding: .utf8),
                let imported = try? CustomSpiderPreset.importJSON(str) {
                 let clean = sanitizedImportedPreset(imported)

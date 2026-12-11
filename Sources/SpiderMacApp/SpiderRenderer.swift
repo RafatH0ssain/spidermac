@@ -3,10 +3,36 @@ import CoreGraphics
 import SpiderCore
 
 enum SpiderRenderer {
+    private static let gnatBodyColor = CGColor(srgbRed: 0.14, green: 0.14, blue: 0.16, alpha: 0.92)
+    private static let gnatWingColor = CGColor(srgbRed: 0.88, green: 0.92, blue: 0.98, alpha: 0.52)
+    private static let venomTrailColor = CGColor(srgbRed: 0.22, green: 0.96, blue: 0.56, alpha: 0.55)
+    private static let venomGlowColor = CGColor(srgbRed: 0.30, green: 1.0, blue: 0.62, alpha: 0.30)
+    private static let venomCoreColor = CGColor(srgbRed: 0.65, green: 1.0, blue: 0.78, alpha: 0.96)
+    private static let inkRippleDarkBase = CGColor(srgbRed: 0.94, green: 0.95, blue: 0.97, alpha: 1.0)
+    private static let inkRippleLightBase = CGColor(srgbRed: 0.08, green: 0.09, blue: 0.12, alpha: 1.0)
+
+    private static let orbWeaverFemur = CGColor(srgbRed: 0.10, green: 0.07, blue: 0.05, alpha: 0.98)
+    private static let orbWeaverTibia = CGColor(srgbRed: 0.07, green: 0.05, blue: 0.04, alpha: 0.98)
+    private static let orbWeaverTarsus = CGColor(srgbRed: 0.04, green: 0.03, blue: 0.02, alpha: 0.95)
+    private static let orbWeaverJoint = CGColor(srgbRed: 0.46, green: 0.32, blue: 0.17, alpha: 0.92)
+    private static let jumpingFemur = CGColor(srgbRed: 0.05, green: 0.07, blue: 0.09, alpha: 0.99)
+    private static let jumpingTibia = CGColor(srgbRed: 0.08, green: 0.12, blue: 0.15, alpha: 0.99)
+    private static let jumpingTarsus = CGColor(srgbRed: 0.04, green: 0.06, blue: 0.07, alpha: 0.98)
+    private static let jumpingJoint = CGColor(srgbRed: 0.08, green: 0.42, blue: 0.39, alpha: 0.92)
+    private static let legInkDark = CGColor(srgbRed: 0.94, green: 0.95, blue: 0.97, alpha: 0.95)
+    private static let legInkLight = CGColor(srgbRed: 0.07, green: 0.08, blue: 0.10, alpha: 0.95)
+    private static let radioactiveFemur = CGColor(srgbRed: 0.05, green: 0.17, blue: 0.48, alpha: 0.99)
+    private static let radioactiveTibia = CGColor(srgbRed: 0.74, green: 0.08, blue: 0.14, alpha: 0.99)
+    private static let radioactiveTarsus = CGColor(srgbRed: 0.04, green: 0.11, blue: 0.32, alpha: 0.98)
+    private static let radioactiveJoint = CGColor(srgbRed: 0.22, green: 0.76, blue: 0.98, alpha: 0.95)
+    private static let suitFemur = CGColor(srgbRed: 0.86, green: 0.10, blue: 0.16, alpha: 0.99)
+    private static let suitTibia = CGColor(srgbRed: 0.09, green: 0.29, blue: 0.77, alpha: 0.99)
+    private static let suitTarsus = CGColor(srgbRed: 0.86, green: 0.10, blue: 0.16, alpha: 0.99)
+    private static let suitJoint = CGColor(srgbRed: 0.07, green: 0.07, blue: 0.09, alpha: 0.95)
+
     @MainActor static func render(
         simulation sim: WorldSimulation,
         in ctx: CGContext,
-        viewBounds: CGRect,
         isDarkMode: Bool
     ) {
         ctx.saveGState()
@@ -314,9 +340,9 @@ enum SpiderRenderer {
             let wingFlap = sin(bug.wingPhase) * 0.55
             switch bug.kind {
             case .gnat:
-                ctx.setFillColor(CGColor(srgbRed: 0.14, green: 0.14, blue: 0.16, alpha: 0.92))
+                ctx.setFillColor(gnatBodyColor)
                 ctx.fillEllipse(in: CGRect(x: -1.8, y: -1.4, width: 3.6, height: 2.8))
-                ctx.setFillColor(CGColor(srgbRed: 0.88, green: 0.92, blue: 0.98, alpha: 0.52))
+                ctx.setFillColor(gnatWingColor)
                 ctx.fillEllipse(in: CGRect(x: -3.5, y: 0.5 + wingFlap * 1.3, width: 3.2, height: 1.7))
                 ctx.fillEllipse(in: CGRect(x: 0.3, y: 0.5 - wingFlap * 1.3, width: 3.2, height: 1.7))
 
@@ -424,16 +450,16 @@ enum SpiderRenderer {
         for proj in agent.venomProjectiles {
             let p = proj.position
             let tail = p - proj.velocity.normalized * 8.0
-            ctx.setStrokeColor(CGColor(srgbRed: 0.22, green: 0.96, blue: 0.56, alpha: 0.55))
+            ctx.setStrokeColor(venomTrailColor)
             ctx.setLineWidth(2.4)
             ctx.beginPath()
             ctx.move(to: CGPoint(x: tail.x, y: tail.y))
             ctx.addLine(to: CGPoint(x: p.x, y: p.y))
             ctx.strokePath()
 
-            ctx.setFillColor(CGColor(srgbRed: 0.30, green: 1.0, blue: 0.62, alpha: 0.30))
+            ctx.setFillColor(venomGlowColor)
             ctx.fillEllipse(in: CGRect(x: p.x - 5.5, y: p.y - 5.5, width: 11, height: 11))
-            ctx.setFillColor(CGColor(srgbRed: 0.65, green: 1.0, blue: 0.78, alpha: 0.96))
+            ctx.setFillColor(venomCoreColor)
             ctx.fillEllipse(in: CGRect(x: p.x - 2.3, y: p.y - 2.3, width: 4.6, height: 4.6))
         }
 
@@ -462,10 +488,8 @@ enum SpiderRenderer {
         for ripple in agent.inkRipples {
             let alpha = Math2D.clamp(ripple.life / ripple.maxLife, min: 0, max: 1) * 0.35
             let r = CGFloat(ripple.radius)
-            let color = isDarkMode
-                ? CGColor(srgbRed: 0.94, green: 0.95, blue: 0.97, alpha: CGFloat(alpha))
-                : CGColor(srgbRed: 0.08, green: 0.09, blue: 0.12, alpha: CGFloat(alpha))
-            ctx.setStrokeColor(color)
+            let base = isDarkMode ? inkRippleDarkBase : inkRippleLightBase
+            ctx.setStrokeColor(base.copy(alpha: CGFloat(alpha)) ?? base)
             ctx.setLineWidth(0.9)
             ctx.strokeEllipse(in: CGRect(x: ripple.position.x - r, y: ripple.position.y - r, width: r * 2, height: r * 2))
         }
@@ -489,61 +513,68 @@ enum SpiderRenderer {
         switch species {
         case .orbWeaver: // 1A Midnight Cross (dark espresso-black with subtle antique gold joints)
             return LegStyle(
-                femurColor: CGColor(srgbRed: 0.10, green: 0.07, blue: 0.05, alpha: 0.98),
-                tibiaColor: CGColor(srgbRed: 0.07, green: 0.05, blue: 0.04, alpha: 0.98),
-                tarsusColor: CGColor(srgbRed: 0.04, green: 0.03, blue: 0.02, alpha: 0.95),
-                jointColor: CGColor(srgbRed: 0.46, green: 0.32, blue: 0.17, alpha: 0.92),
+                femurColor: orbWeaverFemur,
+                tibiaColor: orbWeaverTibia,
+                tarsusColor: orbWeaverTarsus,
+                jointColor: orbWeaverJoint,
                 femurW: 2.3 * s, tibiaW: 1.55 * s, tarsusW: 0.85 * s, shadow: true
             )
         case .jumpingSpider: // 2C Nocturne Emerald (compact thick onyx legs with dark teal joint sheen)
             return LegStyle(
-                femurColor: CGColor(srgbRed: 0.05, green: 0.07, blue: 0.09, alpha: 0.99),
-                tibiaColor: CGColor(srgbRed: 0.08, green: 0.12, blue: 0.15, alpha: 0.99),
-                tarsusColor: CGColor(srgbRed: 0.04, green: 0.06, blue: 0.07, alpha: 0.98),
-                jointColor: CGColor(srgbRed: 0.08, green: 0.42, blue: 0.39, alpha: 0.92),
+                femurColor: jumpingFemur,
+                tibiaColor: jumpingTibia,
+                tarsusColor: jumpingTarsus,
+                jointColor: jumpingJoint,
                 femurW: 3.4 * s, tibiaW: 2.4 * s, tarsusW: 1.4 * s, shadow: true
             )
         case .inkMinimal: // 3A Sumi-e Brush (crisp tapered calligraphic strokes)
-            let ink = isDarkMode
-                ? CGColor(srgbRed: 0.94, green: 0.95, blue: 0.97, alpha: 0.95)
-                : CGColor(srgbRed: 0.07, green: 0.08, blue: 0.10, alpha: 0.95)
+            let ink = isDarkMode ? legInkDark : legInkLight
             return LegStyle(
                 femurColor: ink, tibiaColor: ink, tarsusColor: ink,
                 jointColor: nil, femurW: 2.5 * s, tibiaW: 1.45 * s, tarsusW: 0.6 * s, shadow: false
             )
         case .radioactiveOrigin: // 4A 2002 Raimi Lab (metallic dark cobalt + crimson tibia + cyan joint glint)
             return LegStyle(
-                femurColor: CGColor(srgbRed: 0.05, green: 0.17, blue: 0.48, alpha: 0.99),
-                tibiaColor: CGColor(srgbRed: 0.74, green: 0.08, blue: 0.14, alpha: 0.99),
-                tarsusColor: CGColor(srgbRed: 0.04, green: 0.11, blue: 0.32, alpha: 0.98),
-                jointColor: CGColor(srgbRed: 0.22, green: 0.76, blue: 0.98, alpha: 0.95),
+                femurColor: radioactiveFemur,
+                tibiaColor: radioactiveTibia,
+                tarsusColor: radioactiveTarsus,
+                jointColor: radioactiveJoint,
                 femurW: 2.35 * s, tibiaW: 1.65 * s, tarsusW: 0.85 * s, shadow: true
             )
         case .suitSpider: // 5A Classic Suit (vibrant crimson femur + cobalt tibia + crimson tarsus)
             return LegStyle(
-                femurColor: CGColor(srgbRed: 0.86, green: 0.10, blue: 0.16, alpha: 0.99),
-                tibiaColor: CGColor(srgbRed: 0.09, green: 0.29, blue: 0.77, alpha: 0.99),
-                tarsusColor: CGColor(srgbRed: 0.86, green: 0.10, blue: 0.16, alpha: 0.99),
-                jointColor: CGColor(srgbRed: 0.07, green: 0.07, blue: 0.09, alpha: 0.95),
+                femurColor: suitFemur,
+                tibiaColor: suitTibia,
+                tarsusColor: suitTarsus,
+                jointColor: suitJoint,
                 femurW: 2.55 * s, tibiaW: 1.8 * s, tarsusW: 1.0 * s, shadow: true
             )
         }
     }
 
     @MainActor private static var spriteCache: [UUID: (data: Data, image: CGImage)] = [:]
+    @MainActor private static var failedSpriteDecodes: [UUID: Int] = [:]
 
     @MainActor private static func cachedSpriteImage(for preset: CustomSpiderPreset) -> CGImage? {
         guard let data = preset.spritePNGData, !data.isEmpty else { return nil }
         if let entry = spriteCache[preset.id], entry.data == data {
             return entry.image
         }
+        if failedSpriteDecodes[preset.id] == data.count {
+            return nil
+        }
         guard let nsImage = NSImage(data: data),
               let cg = nsImage.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+            if failedSpriteDecodes.count >= 16 {
+                failedSpriteDecodes.removeAll(keepingCapacity: true)
+            }
+            failedSpriteDecodes[preset.id] = data.count
             return nil
         }
         if spriteCache.count >= 16 {
             spriteCache.removeAll(keepingCapacity: true)
         }
+        failedSpriteDecodes[preset.id] = nil
         spriteCache[preset.id] = (data: data, image: cg)
         return cg
     }
@@ -1174,6 +1205,7 @@ enum SpiderRenderer {
         let cephRect = CGRect(x: -5.2 * s, y: -6.2 * s, width: 12.6 * s, height: 12.4 * s)
         ctx.setFillColor(CGColor(srgbRed: 0.86, green: 0.10, blue: 0.16, alpha: 0.99))
         ctx.fillEllipse(in: cephRect)
+        ctx.setStrokeColor(CGColor(srgbRed: 0.06, green: 0.06, blue: 0.08, alpha: 0.92))
         ctx.strokeEllipse(in: cephRect)
 
         // Dynamic Spider-Man white eye lenses (squint when stalking/hunting, widen when startled!)

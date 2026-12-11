@@ -265,12 +265,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         canvas.autoresizingMask = [.width, .height]
 
         // Zero-copy closures: AppDelegate stays sole unique owner of WorldSimulation (zero Swift CoW copies!)
-        canvas.renderSimulation = { [weak self] ctx, viewBounds, isDark in
+        canvas.renderSimulation = { [weak self] ctx, _, isDark in
             guard let self, !self.simulation.settings.isHidden else { return }
             SpiderRenderer.render(
                 simulation: self.simulation,
                 in: ctx,
-                viewBounds: viewBounds,
                 isDarkMode: isDark
             )
         }
