@@ -284,7 +284,7 @@ final class SpiderBrainTests: XCTestCase {
             cursor: Vec2(x: -9999, y: -9999),
             cursorSpeed: 0,
             vibrations: [],
-            settings: SpiderSettings(isPaused: true),
+            settings: SpiderSettings(),
             web: &web,
             bugs: &bugs,
             stats: &stats
