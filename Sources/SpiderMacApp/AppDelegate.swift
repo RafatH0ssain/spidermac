@@ -49,6 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             prebuildWebFraction: 0.25,
             notchRect: notchRect
         )
+        simulation.reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
 
         viewModel = SpiderAppViewModel(settings: savedSettings, stats: savedStats)
         studioController = SpiderStudioWindowController(viewModel: viewModel)
@@ -549,6 +550,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
         observerTokens.append(appObs)
         observerTokens.append(spaceObs)
+
+        let motionObs = wsCenter.addObserver(
+            forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.simulation.reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+                self.updateTimerCadence()
+                self.canvasView?.needsDisplay = true
+            }
+        }
+        observerTokens.append(motionObs)
     }
 
     private func handleScreenChange() {

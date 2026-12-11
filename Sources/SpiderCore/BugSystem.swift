@@ -84,7 +84,8 @@ public struct BugSystem: Sendable {
         corner: HomeCorner,
         webHub: Vec2,
         waypoints: [Vec2] = [],
-        kind: BugKind? = nil
+        kind: BugKind? = nil,
+        reduceMotion: Bool = false
     ) -> DesktopBug {
         let chosenKind: BugKind
         if let kind {
@@ -141,6 +142,7 @@ public struct BugSystem: Sendable {
         }
 
         let dirToTarget = (targetPoint - startPos).normalized
+        let speedScale = reduceMotion ? 0.6 : 1.0
         let speed: Double
         switch chosenKind {
         case .gnat: speed = 70
@@ -159,7 +161,7 @@ public struct BugSystem: Sendable {
             id: nextId,
             kind: chosenKind,
             position: startPos,
-            velocity: dirToTarget * speed,
+            velocity: dirToTarget * speed * speedScale,
             state: .flying,
             wingPhase: nextRandomUnit() * 6.28,
             struggleTimer: 0,
@@ -255,14 +257,16 @@ public struct BugSystem: Sendable {
         dt: Double,
         bounds: Rect2,
         settings: SpiderSettings,
-        web: inout WebSystem
+        web: inout WebSystem,
+        reduceMotion: Bool = false
     ) -> [WebVibrationEvent] {
         var events: [WebVibrationEvent] = []
+        let speedScale = reduceMotion ? 0.6 : 1.0
 
         if settings.ambientBugsEnabled && bugs.count < 3 {
             spawnCooldown -= dt * max(0.1, settings.bugFrequency)
             if spawnCooldown <= 0 {
-                _ = spawnBug(in: bounds, corner: settings.homeCorner, webHub: web.hubPosition, waypoints: web.patrolWaypoints)
+                _ = spawnBug(in: bounds, corner: settings.homeCorner, webHub: web.hubPosition, waypoints: web.patrolWaypoints, reduceMotion: reduceMotion)
                 spawnCooldown = 16.0 + nextRandomUnit() * 20.0
             }
         }
@@ -322,7 +326,7 @@ public struct BugSystem: Sendable {
                         inset: 12
                     )
                 }
-                let targetVel = (desiredDir + jitter).normalized * speed
+                let targetVel = (desiredDir + jitter).normalized * speed * speedScale
                 bugs[i].velocity = Vec2.lerp(bugs[i].velocity, targetVel, t: min(1.0, dt * 2.5))
                 bugs[i].position += bugs[i].velocity * dt
 

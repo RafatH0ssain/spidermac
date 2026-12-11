@@ -5,6 +5,8 @@ public struct WorldSimulation: Sendable {
     /// Optional overlay-local MacBook camera notch rectangle (nil on external / non-notch displays).
     public var notchRect: Rect2? = nil
     public var settings: SpiderSettings
+    /// Runtime-only accessibility flag (never persisted) mirroring the macOS Reduce Motion setting.
+    public var reduceMotion: Bool = false
     public var stats: SpiderStats
     public var web: WebSystem
     public var spider: SpiderAgent
@@ -322,7 +324,7 @@ public struct WorldSimulation: Sendable {
 
     @discardableResult
     public mutating func spawnBug(kind: BugKind? = nil) -> DesktopBug {
-        bugs.spawnBug(in: bounds, corner: settings.homeCorner, webHub: web.hubPosition, waypoints: web.patrolWaypoints, kind: kind)
+        bugs.spawnBug(in: bounds, corner: settings.homeCorner, webHub: web.hubPosition, waypoints: web.patrolWaypoints, kind: kind, reduceMotion: reduceMotion)
     }
 
     /// Translates all world coordinates when the overlay window temporarily expands or shrinks (e.g. full-screen Option-drag!).
@@ -405,7 +407,7 @@ public struct WorldSimulation: Sendable {
         guard !settings.isHidden else { return }
         elapsedTime += dt
         if settings.ambientBugsEnabled {
-            _ = bugs.step(dt: min(0.5, dt), bounds: bounds, settings: settings, web: &web)
+            _ = bugs.step(dt: min(0.5, dt), bounds: bounds, settings: settings, web: &web, reduceMotion: reduceMotion)
         }
     }
 
@@ -532,12 +534,12 @@ public struct WorldSimulation: Sendable {
         if let point {
             for i in companions.indices {
                 if point.distance(to: companions[i].agent.position) <= 32.0 * settings.sizeScale {
-                    companions[i].agent.triggerPlayfulReaction(species: companions[i].species, web: &web, bounds: bounds)
+                    companions[i].agent.triggerPlayfulReaction(species: companions[i].species, web: &web, bounds: bounds, reduceMotion: reduceMotion)
                     return
                 }
             }
         }
-        spider.triggerPlayfulReaction(species: settings.species, web: &web, bounds: bounds)
+        spider.triggerPlayfulReaction(species: settings.species, web: &web, bounds: bounds, reduceMotion: reduceMotion)
     }
 
     public var needsActiveRendering: Bool {
@@ -571,7 +573,7 @@ public struct WorldSimulation: Sendable {
         prevCursorPosition = cursorPosition
         cursorSpeed *= pow(0.86, clampedDt * 60.0)
 
-        let bugVibrations = bugs.step(dt: clampedDt, bounds: bounds, settings: settings, web: &web)
+        let bugVibrations = bugs.step(dt: clampedDt, bounds: bounds, settings: settings, web: &web, reduceMotion: reduceMotion)
         vibrations.append(contentsOf: bugVibrations)
 
         web.step(dt: clampedDt)
@@ -608,7 +610,8 @@ public struct WorldSimulation: Sendable {
             settings: settings,
             web: &web,
             bugs: &bugs,
-            stats: &stats
+            stats: &stats,
+            reduceMotion: reduceMotion
         )
         if case .weaving(let id, _, _) = spider.activity { claimedStrands.insert(id) }
         if case .hunting(let bugId, _) = spider.activity { claimedBugIds.insert(bugId) }
@@ -639,7 +642,8 @@ public struct WorldSimulation: Sendable {
                 settings: compSettings,
                 web: &web,
                 bugs: &bugs,
-                stats: &stats
+                stats: &stats,
+                reduceMotion: reduceMotion
             )
             if case .weaving(let id, _, _) = companions[i].agent.activity { claimedStrands.insert(id) }
             if case .hunting(let bugId, _) = companions[i].agent.activity { claimedBugIds.insert(bugId) }
