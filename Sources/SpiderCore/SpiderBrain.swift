@@ -1177,7 +1177,11 @@ public struct SpiderAgent: Sendable {
                 venomProjectiles.remove(at: i)
                 if venomSplatters.count < 18 {
                     venomSplatters.append(VenomSplatter(position: p, radius: 4.5, life: 2.2, maxLife: 2.2))
+                }
+                if venomSplatters.count < 18 {
                     venomSplatters.append(VenomSplatter(position: p + Vec2(x: 6, y: -4), radius: 2.4, life: 1.8, maxLife: 1.8))
+                }
+                if venomSplatters.count < 18 {
                     venomSplatters.append(VenomSplatter(position: p + Vec2(x: -5, y: 5), radius: 2.0, life: 1.6, maxLife: 1.6))
                 }
             }
