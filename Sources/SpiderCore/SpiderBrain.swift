@@ -303,18 +303,6 @@ public struct SpiderAgent: Sendable {
             }
         }
 
-        if settings.isPaused {
-            activity = .sleeping
-            velocity = .zero
-            abdomenAngle = Math2D.lerpAngle(abdomenAngle, heading, t: min(1.0, dt * 6.0))
-            ik.update(
-                bodyPosition: position, heading: heading, velocity: .zero,
-                species: settings.species, sizeScale: settings.sizeScale,
-                posture: .sleeping, dt: dt
-            )
-            return
-        }
-
         if case .dangling(let anchor) = activity {
             draglineAnchor = anchor
             webZipLineEnd = nil

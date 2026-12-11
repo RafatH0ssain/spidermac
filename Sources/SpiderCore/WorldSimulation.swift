@@ -402,7 +402,7 @@ public struct WorldSimulation: Sendable {
 
     /// Advances ambient bug timers cheaply during 0-FPS idle sleep without stepping full physics.
     public mutating func advanceIdleTime(dt: Double) {
-        guard !settings.isHidden && !settings.isPaused else { return }
+        guard !settings.isHidden else { return }
         elapsedTime += dt
         if settings.ambientBugsEnabled {
             _ = bugs.step(dt: min(0.5, dt), bounds: bounds, settings: settings, web: &web)
@@ -541,7 +541,7 @@ public struct WorldSimulation: Sendable {
     }
 
     public var needsActiveRendering: Bool {
-        if settings.isHidden || settings.isPaused { return false }
+        if settings.isHidden { return false }
         if isLureActive && bounds.contains(cursorPosition) { return true }
         if spider.isMoving { return true }
         if companions.contains(where: { $0.agent.isMoving }) { return true }

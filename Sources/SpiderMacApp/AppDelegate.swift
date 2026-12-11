@@ -847,8 +847,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     // MARK: - Persistence
 
     private func loadSettings() -> SpiderSettings {
-        guard let data = UserDefaults.standard.data(forKey: settingsKey),
-              let decoded = try? JSONDecoder().decode(SpiderSettings.self, from: data) else {
+        guard let data = UserDefaults.standard.data(forKey: settingsKey) else {
+            return SpiderSettings()
+        }
+        guard let decoded = try? JSONDecoder().decode(SpiderSettings.self, from: data) else {
+            UserDefaults.standard.set(data, forKey: "\(settingsKey).backup")
             return SpiderSettings()
         }
         return decoded

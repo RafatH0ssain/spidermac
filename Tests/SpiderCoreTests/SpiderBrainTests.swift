@@ -393,6 +393,46 @@ final class SpiderBrainTests: XCTestCase {
         XCTAssertTrue(decoded.trackpadGesturesEnabled)
     }
 
+    func testSettingsDecodeSkipsInvalidCustomSpiders() throws {
+        let json = """
+        {
+          "customSpiders": [
+            {"name": "Keep Me", "marking": "hourglass"},
+            {"name": "Drop Me", "marking": "not_a_marking"}
+          ]
+        }
+        """
+        let decoded = try JSONDecoder().decode(SpiderSettings.self, from: Data(json.utf8))
+        XCTAssertEqual(decoded.customSpiders.count, 1)
+        XCTAssertEqual(decoded.customSpiders.first?.name, "Keep Me")
+    }
+
+    func testSettingsDecodeSkipsInvalidRosterEntries() throws {
+        let json = """
+        {
+          "activeRoster": [
+            {"builtIn": {"_0": "orb_weaver"}},
+            {"builtIn": {"_0": "unknown_species"}},
+            {"custom": {"_0": "not-a-uuid"}}
+          ]
+        }
+        """
+        let decoded = try JSONDecoder().decode(SpiderSettings.self, from: Data(json.utf8))
+        XCTAssertEqual(decoded.activeRoster, [.builtIn(.orbWeaver)])
+    }
+
+    func testSettingsDecodeClampsOutOfRangeSizeScale() throws {
+        let high = try JSONDecoder().decode(SpiderSettings.self, from: Data(#"{"sizeScale": 9.0}"#.utf8))
+        XCTAssertEqual(high.sizeScale, 1.5)
+        let low = try JSONDecoder().decode(SpiderSettings.self, from: Data(#"{"sizeScale": -2.0}"#.utf8))
+        XCTAssertEqual(low.sizeScale, 0.7)
+    }
+
+    func testDecodingLegacyIsPausedKeyIsIgnored() throws {
+        let decoded = try JSONDecoder().decode(SpiderSettings.self, from: Data(#"{"isPaused": true}"#.utf8))
+        XCTAssertEqual(decoded, SpiderSettings())
+    }
+
     func testCustomSpiderPresetExportImportAndRosterSpawning() throws {
         let pngStub = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
         let custom = CustomSpiderPreset(

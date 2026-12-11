@@ -275,7 +275,6 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
     public var trackpadGesturesEnabled: Bool
     public var stayWhereDropped: Bool
     public var isHidden: Bool
-    public var isPaused: Bool
 
     public init(
         species: SpiderSpecies = .orbWeaver,
@@ -299,8 +298,7 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
         interactiveDragEnabled: Bool = true,
         trackpadGesturesEnabled: Bool = true,
         stayWhereDropped: Bool = false,
-        isHidden: Bool = false,
-        isPaused: Bool = false
+        isHidden: Bool = false
     ) {
         self.customSpiders = customSpiders
         if let activeRoster, !activeRoster.isEmpty {
@@ -318,9 +316,9 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
         }
         self.homeCorner = homeCorner
         self.territorySpan = territorySpan
-        self.sizeScale = sizeScale
-        self.webOpacity = webOpacity
-        self.curiosity = curiosity
+        self.sizeScale = Math2D.clamp(sizeScale, min: 0.7, max: 1.5)
+        self.webOpacity = Math2D.clamp(webOpacity, min: 0.15, max: 1.0)
+        self.curiosity = Math2D.clamp(curiosity, min: 0.0, max: 1.0)
         self.autoHideFullscreen = autoHideFullscreen
         self.autoHideScreenShare = autoHideScreenShare
         self.windowEdgeWebbing = windowEdgeWebbing
@@ -334,15 +332,16 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
         self.trackpadGesturesEnabled = trackpadGesturesEnabled
         self.stayWhereDropped = stayWhereDropped
         self.isHidden = isHidden
-        self.isPaused = isPaused
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let decodedSpecies = try c.decodeIfPresent(SpiderSpecies.self, forKey: .species) ?? .orbWeaver
-        let decodedCustom = try c.decodeIfPresent([CustomSpiderPreset].self, forKey: .customSpiders) ?? []
+        let decodedCustom = (try? c.decodeIfPresent([FailableDecodable<CustomSpiderPreset>].self, forKey: .customSpiders))?
+            .compactMap { $0.value } ?? []
         customSpiders = decodedCustom
-        if let decodedSlots = try c.decodeIfPresent([SpiderSlot].self, forKey: .activeRoster), !decodedSlots.isEmpty {
+        if let decodedSlots = (try? c.decodeIfPresent([FailableDecodable<SpiderSlot>].self, forKey: .activeRoster))?
+            .compactMap({ $0.value }), !decodedSlots.isEmpty {
             let validSlots = Array(decodedSlots.prefix(3))
             activeRoster = validSlots
             activeSpecies = validSlots.map { $0.resolvedSpecies(in: decodedCustom) }
@@ -359,9 +358,9 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
         }
         homeCorner = try c.decodeIfPresent(HomeCorner.self, forKey: .homeCorner) ?? .topRight
         territorySpan = try c.decodeIfPresent(TerritorySpan.self, forKey: .territorySpan) ?? .corner
-        sizeScale = try c.decodeIfPresent(Double.self, forKey: .sizeScale) ?? 1.0
-        webOpacity = try c.decodeIfPresent(Double.self, forKey: .webOpacity) ?? 0.72
-        curiosity = try c.decodeIfPresent(Double.self, forKey: .curiosity) ?? 0.65
+        sizeScale = Math2D.clamp(try c.decodeIfPresent(Double.self, forKey: .sizeScale) ?? 1.0, min: 0.7, max: 1.5)
+        webOpacity = Math2D.clamp(try c.decodeIfPresent(Double.self, forKey: .webOpacity) ?? 0.72, min: 0.15, max: 1.0)
+        curiosity = Math2D.clamp(try c.decodeIfPresent(Double.self, forKey: .curiosity) ?? 0.65, min: 0.0, max: 1.0)
         autoHideFullscreen = try c.decodeIfPresent(Bool.self, forKey: .autoHideFullscreen) ?? true
         autoHideScreenShare = try c.decodeIfPresent(Bool.self, forKey: .autoHideScreenShare) ?? true
         windowEdgeWebbing = try c.decodeIfPresent(Bool.self, forKey: .windowEdgeWebbing) ?? true
@@ -375,7 +374,14 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
         trackpadGesturesEnabled = try c.decodeIfPresent(Bool.self, forKey: .trackpadGesturesEnabled) ?? true
         stayWhereDropped = try c.decodeIfPresent(Bool.self, forKey: .stayWhereDropped) ?? false
         isHidden = try c.decodeIfPresent(Bool.self, forKey: .isHidden) ?? false
-        isPaused = try c.decodeIfPresent(Bool.self, forKey: .isPaused) ?? false
+    }
+}
+
+private struct FailableDecodable<T: Decodable>: Decodable {
+    let value: T?
+
+    init(from decoder: Decoder) throws {
+        value = try? T(from: decoder)
     }
 }
 
