@@ -1,0 +1,212 @@
+import Foundation
+
+public enum BugKind: String, CaseIterable, Sendable {
+    case gnat
+    case moth
+    case firefly
+}
+
+public enum BugState: Equatable, Sendable {
+    case flying
+    case trapped(nodeIndex: Int)
+    case wrapped(progress: Double)
+    case consumed
+}
+
+public struct DesktopBug: Equatable, Sendable {
+    public let id: Int
+    public let kind: BugKind
+    public var position: Vec2
+    public var velocity: Vec2
+    public var state: BugState
+    public var wingPhase: Double
+    public var struggleTimer: Double
+    public var life: Double
+    public var wanderPhase: Double
+}
+
+public struct BugSystem: Sendable {
+    public private(set) var bugs: [DesktopBug] = []
+    private var nextId: Int = 1
+    private var spawnCooldown: Double = 14.0
+    private var rngState: UInt64 = 0x5EED_CAFE_1234_5678
+
+    public init(seed: UInt64 = 0x5EED_CAFE_1234_5678) {
+        self.rngState = seed == 0 ? 1 : seed
+    }
+
+    private mutating func nextRandomUnit() -> Double {
+        // xorshift64*
+        var x = rngState
+        x ^= x >> 12
+        x ^= x << 25
+        x ^= x >> 27
+        rngState = x
+        let v = x &* 2685821657736338717
+        return Double(v >> 11) / Double(1 << 53)
+    }
+
+    @discardableResult
+    public mutating func spawnBug(
+        in bounds: Rect2,
+        corner: HomeCorner,
+        webHub: Vec2,
+        kind: BugKind? = nil
+    ) -> DesktopBug {
+        let chosenKind: BugKind
+        if let kind {
+            chosenKind = kind
+        } else {
+            let r = nextRandomUnit()
+            if r < 0.55 {
+                chosenKind = .gnat
+            } else if r < 0.85 {
+                chosenKind = .moth
+            } else {
+                chosenKind = .firefly
+            }
+        }
+
+        // Spawn along an edge reasonably close to the spider's corner so bugs naturally drift toward the web
+        let inward = corner.inwardDiagonal
+        let perp = inward.perpendicular()
+        let dist = 260.0 + nextRandomUnit() * 140.0
+        let lateral = (nextRandomUnit() - 0.5) * 260.0
+        let startPos = bounds.clamped(webHub + inward * dist + perp * lateral, inset: 12)
+        let dirToWeb = (webHub - startPos).normalized
+        let speed = chosenKind == .moth ? 58.0 : (chosenKind == .firefly ? 46.0 : 72.0)
+
+        let bug = DesktopBug(
+            id: nextId,
+            kind: chosenKind,
+            position: startPos,
+            velocity: dirToWeb * speed,
+            state: .flying,
+            wingPhase: nextRandomUnit() * 6.28,
+            struggleTimer: 0,
+            life: 32.0,
+            wanderPhase: nextRandomUnit() * 6.28
+        )
+        nextId += 1
+        bugs.append(bug)
+        return bug
+    }
+
+    public mutating func setBugWrapped(id: Int, progress: Double) {
+        guard let idx = bugs.firstIndex(where: { $0.id == id }) else { return }
+        bugs[idx].state = progress >= 1.0 ? .consumed : .wrapped(progress: progress)
+    }
+
+    public func nearestTrappedBug(to position: Vec2) -> DesktopBug? {
+        bugs
+            .filter {
+                if case .trapped = $0.state { return true }
+                return false
+            }
+            .min { $0.position.distanceSquared(to: position) < $1.position.distanceSquared(to: position) }
+    }
+
+    public mutating func step(
+        dt: Double,
+        bounds: Rect2,
+        settings: SpiderSettings,
+        web: inout WebSystem
+    ) -> [WebVibrationEvent] {
+        var events: [WebVibrationEvent] = []
+
+        if settings.ambientBugsEnabled && bugs.count < 3 {
+            spawnCooldown -= dt * max(0.1, settings.bugFrequency)
+            if spawnCooldown <= 0 {
+                _ = spawnBug(in: bounds, corner: settings.homeCorner, webHub: web.hubPosition)
+                spawnCooldown = 18.0 + nextRandomUnit() * 24.0
+            }
+        }
+
+        for i in (0..<bugs.count).reversed() {
+            bugs[i].wingPhase += dt * (bugs[i].kind == .moth ? 26.0 : 42.0)
+            bugs[i].wanderPhase += dt * 2.8
+            bugs[i].life -= dt
+
+            switch bugs[i].state {
+            case .flying:
+                // Steer gently toward the web area with organic curved flutter
+                let toWeb = web.hubPosition - bugs[i].position
+                let dist = toWeb.length
+                let desiredDir: Vec2
+                if dist > 40 {
+                    desiredDir = toWeb.normalized
+                } else {
+                    desiredDir = Vec2.fromAngle(bugs[i].wanderPhase)
+                }
+                let jitter = Vec2(
+                    x: cos(bugs[i].wanderPhase * 1.9),
+                    y: sin(bugs[i].wanderPhase * 2.3)
+                ) * 0.55
+                let speed = bugs[i].kind == .moth ? 56.0 : (bugs[i].kind == .firefly ? 44.0 : 68.0)
+                let targetVel = (desiredDir + jitter).normalized * speed
+                bugs[i].velocity = Vec2.lerp(bugs[i].velocity, targetVel, t: min(1.0, dt * 2.5))
+                bugs[i].position += bugs[i].velocity * dt
+
+                // Check snag against built spiral web strands
+                if let snagNode = web.findSnagNode(near: bugs[i].position, radius: 15.0) {
+                    bugs[i].state = .trapped(nodeIndex: snagNode)
+                    bugs[i].velocity = .zero
+                    bugs[i].struggleTimer = 0.0
+                    bugs[i].life = max(bugs[i].life, 25.0)
+                    web.pluckNode(snagNode, impulse: Vec2(x: 2.2, y: -2.2))
+                    events.append(WebVibrationEvent(
+                        position: web.nodes[snagNode].position,
+                        intensity: 0.9,
+                        nodeIndex: snagNode,
+                        source: .bug
+                    ))
+                } else if bugs[i].life <= 0 || !bounds.contains(bugs[i].position) {
+                    bugs.remove(at: i)
+                }
+
+            case .trapped(let nodeIndex):
+                guard nodeIndex < web.nodes.count else {
+                    bugs.remove(at: i)
+                    continue
+                }
+                let nodePos = web.nodes[nodeIndex].position
+                bugs[i].struggleTimer += dt
+                let shake = Vec2(
+                    x: sin(bugs[i].struggleTimer * 36.0) * 1.8,
+                    y: cos(bugs[i].struggleTimer * 29.0) * 1.8
+                )
+                bugs[i].position = nodePos + shake
+                web.applyWeight(at: nodePos, radius: 28, forceY: -120, dt: dt)
+
+                // Periodically tug the web so the spider senses the struggle
+                if bugs[i].struggleTimer > 0.65 {
+                    bugs[i].struggleTimer = 0
+                    let tug = Vec2(
+                        x: (nextRandomUnit() - 0.5) * 3.2,
+                        y: (nextRandomUnit() - 0.5) * 3.2
+                    )
+                    web.pluckNode(nodeIndex, impulse: tug)
+                    events.append(WebVibrationEvent(
+                        position: nodePos,
+                        intensity: 0.85,
+                        nodeIndex: nodeIndex,
+                        source: .bug
+                    ))
+                }
+
+                if bugs[i].life <= 0 {
+                    // Escapes if ignored for too long
+                    bugs.remove(at: i)
+                }
+
+            case .wrapped:
+                break
+
+            case .consumed:
+                bugs.remove(at: i)
+            }
+        }
+
+        return events
+    }
+}
