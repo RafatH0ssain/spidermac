@@ -1,12 +1,40 @@
 import Foundation
 
-public enum BugKind: String, CaseIterable, Sendable {
+public enum BugKind: String, CaseIterable, Identifiable, Sendable {
     case gnat
     case mosquito
     case moth
     case firefly
+    case ladybug
+    case dragonfly
     case butterfly
+    case bumblebee
     case goldenBeetle
+    case glitchBug
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .gnat: return "Gnat"
+        case .mosquito: return "Mosquito"
+        case .moth: return "Moth"
+        case .firefly: return "Firefly"
+        case .ladybug: return "Ladybug"
+        case .dragonfly: return "Dragonfly"
+        case .butterfly: return "Butterfly"
+        case .bumblebee: return "Bumblebee"
+        case .goldenBeetle: return "Golden Beetle ★"
+        case .glitchBug: return "Glitch Bug ★"
+        }
+    }
+
+    public var isSpecial: Bool {
+        switch self {
+        case .butterfly, .bumblebee, .goldenBeetle, .glitchBug: return true
+        default: return false
+        }
+    }
 }
 
 public enum BugState: Equatable, Sendable {
@@ -63,18 +91,26 @@ public struct BugSystem: Sendable {
             chosenKind = kind
         } else {
             let r = nextRandomUnit()
-            if r < 0.34 {
+            if r < 0.22 {
                 chosenKind = .gnat
-            } else if r < 0.54 {
+            } else if r < 0.36 {
                 chosenKind = .mosquito
-            } else if r < 0.74 {
+            } else if r < 0.50 {
                 chosenKind = .moth
-            } else if r < 0.87 {
+            } else if r < 0.62 {
                 chosenKind = .firefly
-            } else if r < 0.96 {
+            } else if r < 0.72 {
+                chosenKind = .ladybug
+            } else if r < 0.81 {
+                chosenKind = .dragonfly
+            } else if r < 0.88 {
                 chosenKind = .butterfly
-            } else {
+            } else if r < 0.94 {
+                chosenKind = .bumblebee
+            } else if r < 0.975 {
                 chosenKind = .goldenBeetle
+            } else {
+                chosenKind = .glitchBug
             }
         }
 
@@ -109,10 +145,14 @@ public struct BugSystem: Sendable {
         switch chosenKind {
         case .gnat: speed = 70
         case .mosquito: speed = 88
-        case .moth: speed = 56
+        case .moth: speed = 54
         case .firefly: speed = 44
-        case .butterfly: speed = 50
+        case .ladybug: speed = 48
+        case .dragonfly: speed = 105
+        case .butterfly: speed = 46
+        case .bumblebee: speed = 58
         case .goldenBeetle: speed = 64
+        case .glitchBug: speed = 76
         }
 
         let bug = DesktopBug(
@@ -245,19 +285,41 @@ public struct BugSystem: Sendable {
                 } else {
                     desiredDir = Vec2.fromAngle(bugs[i].wanderPhase)
                 }
-                let jitterMul = bugs[i].kind == .mosquito ? 1.05 : 0.55
+                let jitterMul: Double
+                switch bugs[i].kind {
+                case .mosquito: jitterMul = 1.1
+                case .butterfly: jitterMul = 0.85
+                case .glitchBug: jitterMul = 1.35
+                default: jitterMul = 0.52
+                }
                 let jitter = Vec2(
                     x: cos(bugs[i].wanderPhase * 1.9),
                     y: sin(bugs[i].wanderPhase * 2.3)
                 ) * jitterMul
-                let speed: Double
+
+                // Dragonflies dart & briefly hover mid-air!
+                var speed: Double
                 switch bugs[i].kind {
                 case .gnat: speed = 68
                 case .mosquito: speed = 86
                 case .moth: speed = 54
                 case .firefly: speed = 44
-                case .butterfly: speed = 48
+                case .ladybug: speed = 48
+                case .dragonfly:
+                    let hover = sin(bugs[i].wanderPhase * 0.9) > 0.45
+                    speed = hover ? 10.0 : 112.0
+                case .butterfly: speed = 46
+                case .bumblebee: speed = 58
                 case .goldenBeetle: speed = 62
+                case .glitchBug: speed = 74
+                }
+
+                // Special Glitch Bug occasionally micro-teleports a few pixels!
+                if bugs[i].kind == .glitchBug && nextRandomUnit() < 0.035 {
+                    bugs[i].position = bounds.clamped(
+                        bugs[i].position + Vec2(x: (nextRandomUnit() - 0.5) * 28, y: (nextRandomUnit() - 0.5) * 20),
+                        inset: 12
+                    )
                 }
                 let targetVel = (desiredDir + jitter).normalized * speed
                 bugs[i].velocity = Vec2.lerp(bugs[i].velocity, targetVel, t: min(1.0, dt * 2.5))
@@ -295,16 +357,18 @@ public struct BugSystem: Sendable {
                 web.applyWeight(at: nodePos, radius: 28, forceY: -120, dt: dt)
 
                 // Periodically tug the web so the spider senses the struggle
-                if bugs[i].struggleTimer > 0.65 {
+                let tugInterval = (bugs[i].kind == .bumblebee || bugs[i].kind == .butterfly) ? 0.35 : 0.65
+                if bugs[i].struggleTimer > tugInterval {
                     bugs[i].struggleTimer = 0
+                    let tugScale = (bugs[i].kind == .bumblebee || bugs[i].kind == .butterfly) ? 5.2 : 3.2
                     let tug = Vec2(
-                        x: (nextRandomUnit() - 0.5) * 3.2,
-                        y: (nextRandomUnit() - 0.5) * 3.2
+                        x: (nextRandomUnit() - 0.5) * tugScale,
+                        y: (nextRandomUnit() - 0.5) * tugScale
                     )
                     web.pluckNode(nodeIndex, impulse: tug)
                     events.append(WebVibrationEvent(
                         position: nodePos,
-                        intensity: 0.85,
+                        intensity: bugs[i].kind == .bumblebee ? 1.0 : 0.85,
                         nodeIndex: nodeIndex,
                         source: .bug
                     ))

@@ -7,7 +7,7 @@ final class SpiderAppViewModel: ObservableObject {
     @Published var stats: SpiderStats
 
     var onSettingsChanged: ((SpiderSettings) -> Void)?
-    var onSpawnBug: (() -> Void)?
+    var onSpawnBug: ((BugKind?) -> Void)?
     var onSetWebFill: ((Double) -> Void)?
     var onQuit: (() -> Void)?
 
@@ -152,30 +152,54 @@ struct MenuPopoverView: View {
 
             Divider()
 
-            Button {
-                viewModel.onSpawnBug?()
-            } label: {
-                HStack {
-                    Image(systemName: "ant")
-                        .font(.system(size: 11))
-                    Text("Spawn Bug")
-                        .font(.system(size: 12, weight: .medium))
-                    Spacer()
-                    if viewModel.stats.bugsCaught > 0 {
-                        Text("\(viewModel.stats.bugsCaught) caught")
-                            .font(.system(size: 10.5).monospacedDigit())
-                            .foregroundStyle(.secondary)
+            HStack(spacing: 6) {
+                Button {
+                    viewModel.onSpawnBug?(nil)
+                } label: {
+                    HStack {
+                        Image(systemName: "ant")
+                            .font(.system(size: 11))
+                        Text("Spawn Bug")
+                            .font(.system(size: 12, weight: .medium))
+                        Spacer()
+                        if viewModel.stats.bugsCaught > 0 {
+                            Text("\(viewModel.stats.bugsCaught)")
+                                .font(.system(size: 10.5).monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
                     }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 6)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(Color.primary.opacity(0.06))
+                    )
+                    .contentShape(Rectangle())
                 }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 6)
-                .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(Color.primary.opacity(0.06))
-                )
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+
+                Menu {
+                    Button("Random Bug") { viewModel.onSpawnBug?(nil) }
+                    Divider()
+                    ForEach(BugKind.allCases) { kind in
+                        Button(kind.displayName) {
+                            viewModel.onSpawnBug?(kind)
+                        }
+                    }
+                } label: {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 10, weight: .semibold))
+                        .frame(width: 26, height: 26)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(Color.primary.opacity(0.06))
+                        )
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .frame(width: 26)
+                .help("Pick specific bug to spawn")
             }
-            .buttonStyle(.plain)
         }
     }
 

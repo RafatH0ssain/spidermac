@@ -337,6 +337,52 @@ enum SpiderRenderer {
                 ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.96, blue: 0.72, alpha: 0.9))
                 ctx.fillEllipse(in: CGRect(x: -1.2, y: 0.5, width: 2.0, height: 2.8))
 
+            case .ladybug:
+                // Glossy crimson shell with crisp black spots
+                ctx.setFillColor(CGColor(srgbRed: 0.88, green: 0.14, blue: 0.16, alpha: 0.98))
+                ctx.fillEllipse(in: CGRect(x: -3.5, y: -3.8, width: 7.0, height: 7.6))
+                ctx.setFillColor(CGColor(srgbRed: 0.08, green: 0.08, blue: 0.10, alpha: 0.98))
+                ctx.fillEllipse(in: CGRect(x: -1.6, y: 2.4, width: 3.2, height: 2.2))
+                ctx.fillEllipse(in: CGRect(x: -2.0, y: -0.5, width: 1.4, height: 1.4))
+                ctx.fillEllipse(in: CGRect(x: 0.6, y: -0.5, width: 1.4, height: 1.4))
+                ctx.fillEllipse(in: CGRect(x: -0.7, y: -2.4, width: 1.4, height: 1.4))
+
+            case .dragonfly:
+                // Sleek iridescent cyan-teal body + 4 shimmering long narrow wings
+                let dfFlap = wingFlap * 1.6
+                ctx.setFillColor(CGColor(srgbRed: 0.72, green: 0.96, blue: 1.0, alpha: 0.55))
+                ctx.fillEllipse(in: CGRect(x: -9.5, y: 0.4 + dfFlap, width: 9.0, height: 2.2))
+                ctx.fillEllipse(in: CGRect(x: 0.5, y: 0.4 - dfFlap, width: 9.0, height: 2.2))
+                ctx.fillEllipse(in: CGRect(x: -7.5, y: -1.8 - dfFlap, width: 7.0, height: 1.8))
+                ctx.fillEllipse(in: CGRect(x: 0.5, y: -1.8 + dfFlap, width: 7.0, height: 1.8))
+                ctx.setStrokeColor(CGColor(srgbRed: 0.08, green: 0.78, blue: 0.86, alpha: 0.98))
+                ctx.setLineWidth(1.8)
+                ctx.beginPath()
+                ctx.move(to: CGPoint(x: 0, y: 4.5))
+                ctx.addLine(to: CGPoint(x: 0, y: -7.5))
+                ctx.strokePath()
+
+            case .bumblebee:
+                // Plump fuzzy gold-and-black striped bee with fluttering wings
+                ctx.setFillColor(CGColor(srgbRed: 0.92, green: 0.95, blue: 1.0, alpha: 0.58))
+                ctx.fillEllipse(in: CGRect(x: -5.5, y: 0.5 + wingFlap * 2.0, width: 5.0, height: 3.0))
+                ctx.fillEllipse(in: CGRect(x: 0.5, y: 0.5 - wingFlap * 2.0, width: 5.0, height: 3.0))
+                ctx.setFillColor(CGColor(srgbRed: 0.98, green: 0.80, blue: 0.12, alpha: 0.98))
+                ctx.fillEllipse(in: CGRect(x: -3.2, y: -4.2, width: 6.4, height: 8.4))
+                ctx.setFillColor(CGColor(srgbRed: 0.10, green: 0.09, blue: 0.08, alpha: 0.96))
+                ctx.fill(CGRect(x: -3.0, y: -1.6, width: 6.0, height: 1.5))
+                ctx.fill(CGRect(x: -2.8, y: 1.0, width: 5.6, height: 1.5))
+
+            case .glitchBug:
+                // Special neon cyan/magenta software glitch bug!
+                let jitterX = CGFloat(sin(sim.elapsedTime * 38.0 + Double(bug.id)) * 1.4)
+                ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.16, blue: 0.62, alpha: 0.75))
+                ctx.fill(CGRect(x: -3.2 + jitterX, y: -2.6, width: 5.4, height: 5.2))
+                ctx.setFillColor(CGColor(srgbRed: 0.10, green: 0.96, blue: 1.0, alpha: 0.92))
+                ctx.fill(CGRect(x: -2.6 - jitterX * 0.5, y: -2.2, width: 5.2, height: 4.4))
+                ctx.setFillColor(CGColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.95))
+                ctx.fill(CGRect(x: -1.0, y: -1.0, width: 2.0, height: 2.0))
+
             case .firefly:
                 let pulse = 0.55 + 0.45 * sin(sim.elapsedTime * 5.0 + Double(bug.id))
                 ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.88, blue: 0.30, alpha: CGFloat(0.28 * pulse)))

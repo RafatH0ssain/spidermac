@@ -911,6 +911,19 @@ public struct SpiderAgent: Sendable {
                     if settings.species == .orbWeaver {
                         web.addCachedCocoon(near: bug.position)
                     }
+                    // Special bug rewards!
+                    if bug.kind == .goldenBeetle {
+                        // Golden Beetle instantly repairs up to 3 torn strands with a shimmer!
+                        for _ in 0..<3 {
+                            if let torn = web.nextStrandToRepair() {
+                                web.repairStrand(torn)
+                                stats.strandsRepaired += 1
+                            }
+                        }
+                    } else if bug.kind == .glitchBug {
+                        // Celebratory hop on catching a software glitch bug!
+                        hopVelocity = 135.0
+                    }
                     activity = .perched
                     idleTimer = 0
                 } else {

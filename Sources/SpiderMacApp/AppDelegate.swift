@@ -175,9 +175,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.canvasView?.needsDisplay = true
         }
 
-        viewModel.onSpawnBug = { [weak self] in
+        viewModel.onSpawnBug = { [weak self] kind in
             guard let self else { return }
-            _ = self.simulation.spawnBug()
+            _ = self.simulation.spawnBug(kind: kind)
             self.updateTimerCadence()
             self.canvasView?.needsDisplay = true
         }
