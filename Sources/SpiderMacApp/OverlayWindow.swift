@@ -30,10 +30,9 @@ final class OverlayWindow: NSWindow {
 }
 
 final class SpiderCanvasView: NSView {
-    var simulation: WorldSimulation?
-    var isDarkAppearance: Bool {
-        effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-    }
+    /// Zero-copy render callback so AppDelegate remains sole owner of WorldSimulation (no Swift CoW buffer copying!).
+    var renderSimulation: ((CGContext, CGRect, Bool) -> Void)?
+    var hitTestSpider: ((Vec2) -> Bool)?
 
     var onDragBegan: ((Vec2) -> Void)?
     var onDragMoved: ((Vec2) -> Void)?
@@ -41,28 +40,43 @@ final class SpiderCanvasView: NSView {
 
     private var isDraggingSpider = false
 
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        self.wantsLayer = true
+        self.layerContentsRedrawPolicy = .onSetNeedsDisplay
+        self.layer?.drawsAsynchronously = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    var isDarkAppearance: Bool {
+        effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+    }
+
     override var isOpaque: Bool { false }
 
-    override func draw(_ dirtyRect: NSRect) {
-        guard let ctx = NSGraphicsContext.current?.cgContext,
-              let sim = simulation,
-              !sim.settings.isHidden else {
-            return
-        }
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
 
+    func cancelActiveDrag() {
+        isDraggingSpider = false
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         ctx.clear(dirtyRect)
-        SpiderRenderer.render(
-            simulation: sim,
-            in: ctx,
-            viewBounds: bounds,
-            isDarkMode: isDarkAppearance
-        )
+        renderSimulation?(ctx, bounds, isDarkAppearance)
     }
 
     override func mouseDown(with event: NSEvent) {
         let local = convert(event.locationInWindow, from: nil)
         let pt = Vec2(x: Double(local.x), y: Double(local.y))
-        if let sim = simulation, sim.isCursorOverSpider(pt) {
+        if hitTestSpider?(pt) == true {
             isDraggingSpider = true
             onDragBegan?(pt)
         }

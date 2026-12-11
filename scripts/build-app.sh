@@ -12,8 +12,8 @@ export TMPDIR="${TMPDIR:-/tmp}"
 
 echo "Building release binary..."
 swift build -c release ${SWIFTPM_FLAGS:-} --package-path "$ROOT_DIR" --cache-path /tmp/spidermac-swiftpm-cache
-
-BIN_PATH="$ROOT_DIR/.build/release/spidermac"
+BIN_DIR="$(swift build -c release ${SWIFTPM_FLAGS:-} --package-path "$ROOT_DIR" --cache-path /tmp/spidermac-swiftpm-cache --show-bin-path)"
+BIN_PATH="$BIN_DIR/spidermac"
 if [[ ! -f "$BIN_PATH" ]]; then
   echo "Error: release binary not found at $BIN_PATH" >&2
   exit 1

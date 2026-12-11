@@ -99,25 +99,30 @@ enum SpiderRenderer {
             p.addQuadCurve(to: CGPoint(x: b.x, y: b.y), control: CGPoint(x: ctrl.x, y: ctrl.y))
         }
 
-        ctx.setStrokeColor(CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: anchorAlpha))
-        ctx.setLineWidth(1.1)
-        ctx.addPath(anchorPath)
-        ctx.strokePath()
-
-        ctx.setStrokeColor(CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: spokeAlpha))
-        ctx.setLineWidth(0.85)
-        ctx.addPath(spokePath)
-        ctx.strokePath()
-
-        ctx.setStrokeColor(CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: spiralAlpha))
-        ctx.setLineWidth(spiralWidth)
-        ctx.addPath(spiralPath)
-        ctx.strokePath()
-
-        ctx.setStrokeColor(CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: spokeAlpha * 0.9))
-        ctx.setLineWidth(0.95)
-        ctx.addPath(bridgePath)
-        ctx.strokePath()
+        if !anchorPath.isEmpty {
+            ctx.setStrokeColor(CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: anchorAlpha))
+            ctx.setLineWidth(1.1)
+            ctx.addPath(anchorPath)
+            ctx.strokePath()
+        }
+        if !spokePath.isEmpty {
+            ctx.setStrokeColor(CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: spokeAlpha))
+            ctx.setLineWidth(0.85)
+            ctx.addPath(spokePath)
+            ctx.strokePath()
+        }
+        if !spiralPath.isEmpty {
+            ctx.setStrokeColor(CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: spiralAlpha))
+            ctx.setLineWidth(spiralWidth)
+            ctx.addPath(spiralPath)
+            ctx.strokePath()
+        }
+        if !bridgePath.isEmpty {
+            ctx.setStrokeColor(CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: spokeAlpha * 0.9))
+            ctx.setLineWidth(0.95)
+            ctx.addPath(bridgePath)
+            ctx.strokePath()
+        }
 
         // Draw only actively vibrating/glowing strands individually for crisp pluck highlights
         for idx in glowingIndices {
@@ -161,15 +166,20 @@ enum SpiderRenderer {
             ctx.strokePath()
         }
 
-        // Subtle dew glints (Radioactive Origin gets faint cyan bio-dew)
+        // Subtle dew glints batched into a single path
         if opacity > 0.35 && sim.settings.species != .inkMinimal {
-            let dewColor: CGColor = sim.settings.species == .radioactiveOrigin
-                ? CGColor(srgbRed: 0.25, green: 0.88, blue: 1.0, alpha: CGFloat(opacity * 0.42))
-                : CGColor(srgbRed: 0.94, green: 0.98, blue: 1.0, alpha: CGFloat(opacity * 0.28))
-            ctx.setFillColor(dewColor)
+            let dewPath = CGMutablePath()
+            let r: CGFloat = 1.25
             for node in web.nodes where !node.isPinned && !node.isHub && (node.id % 7 == 0) {
-                let r: CGFloat = 1.25
-                ctx.fillEllipse(in: CGRect(x: node.position.x - r, y: node.position.y - r, width: r * 2, height: r * 2))
+                dewPath.addEllipse(in: CGRect(x: node.position.x - r, y: node.position.y - r, width: r * 2, height: r * 2))
+            }
+            if !dewPath.isEmpty {
+                let dewColor: CGColor = sim.settings.species == .radioactiveOrigin
+                    ? CGColor(srgbRed: 0.25, green: 0.88, blue: 1.0, alpha: CGFloat(opacity * 0.42))
+                    : CGColor(srgbRed: 0.94, green: 0.98, blue: 1.0, alpha: CGFloat(opacity * 0.28))
+                ctx.setFillColor(dewColor)
+                ctx.addPath(dewPath)
+                ctx.fillPath()
             }
         }
 
@@ -380,7 +390,14 @@ enum SpiderRenderer {
             ctx.fillEllipse(in: CGRect(x: bodyPos.x - haloR, y: bodyPos.y - haloR, width: haloR * 2, height: haloR * 2))
         }
 
-        // 1. Draw 8 anatomically accurate 3-segment non-crossing legs
+        // 1. Batch all 8 anatomically accurate 3-segment legs into 5 draw calls (down from ~40!)
+        let shadowPath = CGMutablePath()
+        let femurPath = CGMutablePath()
+        let tibiaPath = CGMutablePath()
+        let tarsusPath = CGMutablePath()
+        let jointPath = CGMutablePath()
+        let jr = ls.femurW * 0.52
+
         for leg in spider.ik.legs {
             let hip = Vec2(x: leg.worldHip.x, y: leg.worldHip.y + spider.hopOffset)
             let lift = leg.liftAmount * 4.2 * scale
@@ -389,45 +406,51 @@ enum SpiderRenderer {
             let foot = Vec2(x: leg.worldFoot.x, y: leg.worldFoot.y + spider.hopOffset * 0.55 + lift * 0.25)
 
             if ls.shadow {
-                ctx.setStrokeColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.18))
-                ctx.setLineWidth(ls.femurW * 0.8)
-                ctx.beginPath()
-                ctx.move(to: CGPoint(x: hip.x + 1.5, y: hip.y - 3.0))
-                ctx.addLine(to: CGPoint(x: knee.x + 2.0, y: knee.y - 4.0))
-                ctx.addLine(to: CGPoint(x: ankle.x + 1.5, y: ankle.y - 3.0))
-                ctx.addLine(to: CGPoint(x: foot.x + 1.0, y: foot.y - 2.0))
-                ctx.strokePath()
+                shadowPath.move(to: CGPoint(x: hip.x + 1.5, y: hip.y - 3.0))
+                shadowPath.addLine(to: CGPoint(x: knee.x + 2.0, y: knee.y - 4.0))
+                shadowPath.addLine(to: CGPoint(x: ankle.x + 1.5, y: ankle.y - 3.0))
+                shadowPath.addLine(to: CGPoint(x: foot.x + 1.0, y: foot.y - 2.0))
             }
 
-            // Femur
-            ctx.setStrokeColor(ls.femurColor)
-            ctx.setLineWidth(ls.femurW)
-            ctx.beginPath()
-            ctx.move(to: CGPoint(x: hip.x, y: hip.y))
-            ctx.addLine(to: CGPoint(x: knee.x, y: knee.y))
-            ctx.strokePath()
+            femurPath.move(to: CGPoint(x: hip.x, y: hip.y))
+            femurPath.addLine(to: CGPoint(x: knee.x, y: knee.y))
 
-            // Tibia
-            ctx.setStrokeColor(ls.tibiaColor)
-            ctx.setLineWidth(ls.tibiaW)
-            ctx.beginPath()
-            ctx.move(to: CGPoint(x: knee.x, y: knee.y))
-            ctx.addLine(to: CGPoint(x: ankle.x, y: ankle.y))
-            ctx.strokePath()
+            tibiaPath.move(to: CGPoint(x: knee.x, y: knee.y))
+            tibiaPath.addLine(to: CGPoint(x: ankle.x, y: ankle.y))
 
-            // Tapered Tarsus tip
-            ctx.setStrokeColor(ls.tarsusColor)
-            ctx.setLineWidth(ls.tarsusW)
-            ctx.beginPath()
-            ctx.move(to: CGPoint(x: ankle.x, y: ankle.y))
-            ctx.addLine(to: CGPoint(x: foot.x, y: foot.y))
-            ctx.strokePath()
+            tarsusPath.move(to: CGPoint(x: ankle.x, y: ankle.y))
+            tarsusPath.addLine(to: CGPoint(x: foot.x, y: foot.y))
 
-            if let jc = ls.jointColor {
-                let jr = ls.femurW * 0.52
-                ctx.setFillColor(jc)
-                ctx.fillEllipse(in: CGRect(x: knee.x - jr, y: knee.y - jr, width: jr * 2, height: jr * 2))
+            if ls.jointColor != nil {
+                jointPath.addEllipse(in: CGRect(x: knee.x - jr, y: knee.y - jr, width: jr * 2, height: jr * 2))
             }
+        }
+
+        if ls.shadow && !shadowPath.isEmpty {
+            ctx.setStrokeColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.18))
+            ctx.setLineWidth(ls.femurW * 0.8)
+            ctx.addPath(shadowPath)
+            ctx.strokePath()
+        }
+        ctx.setStrokeColor(ls.femurColor)
+        ctx.setLineWidth(ls.femurW)
+        ctx.addPath(femurPath)
+        ctx.strokePath()
+
+        ctx.setStrokeColor(ls.tibiaColor)
+        ctx.setLineWidth(ls.tibiaW)
+        ctx.addPath(tibiaPath)
+        ctx.strokePath()
+
+        ctx.setStrokeColor(ls.tarsusColor)
+        ctx.setLineWidth(ls.tarsusW)
+        ctx.addPath(tarsusPath)
+        ctx.strokePath()
+
+        if let jc = ls.jointColor, !jointPath.isEmpty {
+            ctx.setFillColor(jc)
+            ctx.addPath(jointPath)
+            ctx.fillPath()
         }
 
         // 2. Draw articulated two-part body (abdomen trails cephalothorax with subtle spring lag!)
@@ -766,16 +789,9 @@ enum SpiderRenderer {
             ctx.addQuadCurve(to: p1, control: ctrlIn)
             ctx.closePath()
             ctx.setFillColor(CGColor(srgbRed: 0.99, green: 0.99, blue: 1.0, alpha: 1.0))
-            ctx.fillPath()
-
-            ctx.beginPath()
-            ctx.move(to: p1)
-            ctx.addQuadCurve(to: p2, control: ctrlOut)
-            ctx.addQuadCurve(to: p1, control: ctrlIn)
-            ctx.closePath()
             ctx.setStrokeColor(CGColor(srgbRed: 0.05, green: 0.05, blue: 0.07, alpha: 0.98))
             ctx.setLineWidth(1.05 * s)
-            ctx.strokePath()
+            ctx.drawPath(using: .fillStroke)
         }
     }
 

@@ -53,36 +53,30 @@ public struct SpiderIK: Sendable {
     }
 
     private func pairSpec(pair: Int, species: SpiderSpecies, scale: Double) -> PairSpec {
-        let m = species.profile.legScale * scale
+        let safeScale = max(0.1, scale)
+        let m = species.profile.legScale * safeScale
+        let s: PairSpec
         if species == .jumpingSpider {
-            let specs: [PairSpec] = [
-                PairSpec(hipX: 5.2,  hipY: 5.0, footX: 18.0,  footY: 14.5, archForward:  4.5, archOutward: 6.5, maxReach: 27.0),
-                PairSpec(hipX: 1.8,  hipY: 5.8, footX: 6.0,   footY: 19.0, archForward:  2.0, archOutward: 7.0, maxReach: 24.0),
-                PairSpec(hipX: -1.8, hipY: 5.6, footX: -7.0,  footY: 18.5, archForward: -2.0, archOutward: 6.8, maxReach: 24.0),
-                PairSpec(hipX: -5.2, hipY: 4.8, footX: -19.5, footY: 14.0, archForward: -4.5, archOutward: 6.5, maxReach: 28.0)
-            ]
-            let s = specs[pair]
-            return PairSpec(
-                hipX: s.hipX * scale, hipY: s.hipY * scale,
-                footX: s.footX * m, footY: s.footY * m,
-                archForward: s.archForward * m, archOutward: s.archOutward * m,
-                maxReach: s.maxReach * m
-            )
+            switch pair {
+            case 0:  s = PairSpec(hipX: 5.2,  hipY: 5.0, footX: 18.0,  footY: 14.5, archForward:  4.5, archOutward: 6.5, maxReach: 27.0)
+            case 1:  s = PairSpec(hipX: 1.8,  hipY: 5.8, footX: 6.0,   footY: 19.0, archForward:  2.0, archOutward: 7.0, maxReach: 24.0)
+            case 2:  s = PairSpec(hipX: -1.8, hipY: 5.6, footX: -7.0,  footY: 18.5, archForward: -2.0, archOutward: 6.8, maxReach: 24.0)
+            default: s = PairSpec(hipX: -5.2, hipY: 4.8, footX: -19.5, footY: 14.0, archForward: -4.5, archOutward: 6.5, maxReach: 28.0)
+            }
         } else {
-            let specs: [PairSpec] = [
-                PairSpec(hipX: 4.6,  hipY: 4.0, footX: 25.5,  footY: 16.5, archForward:  6.0, archOutward: 8.5, maxReach: 37.0),
-                PairSpec(hipX: 1.5,  hipY: 4.6, footX: 9.5,   footY: 24.5, archForward:  2.5, archOutward: 9.2, maxReach: 33.0),
-                PairSpec(hipX: -1.5, hipY: 4.6, footX: -9.5,  footY: 24.0, archForward: -2.5, archOutward: 9.0, maxReach: 33.0),
-                PairSpec(hipX: -4.6, hipY: 4.0, footX: -26.0, footY: 16.5, archForward: -6.0, archOutward: 8.5, maxReach: 38.0)
-            ]
-            let s = specs[pair]
-            return PairSpec(
-                hipX: s.hipX * scale, hipY: s.hipY * scale,
-                footX: s.footX * m, footY: s.footY * m,
-                archForward: s.archForward * m, archOutward: s.archOutward * m,
-                maxReach: s.maxReach * m
-            )
+            switch pair {
+            case 0:  s = PairSpec(hipX: 4.6,  hipY: 4.0, footX: 25.5,  footY: 16.5, archForward:  6.0, archOutward: 8.5, maxReach: 37.0)
+            case 1:  s = PairSpec(hipX: 1.5,  hipY: 4.6, footX: 9.5,   footY: 24.5, archForward:  2.5, archOutward: 9.2, maxReach: 33.0)
+            case 2:  s = PairSpec(hipX: -1.5, hipY: 4.6, footX: -9.5,  footY: 24.0, archForward: -2.5, archOutward: 9.0, maxReach: 33.0)
+            default: s = PairSpec(hipX: -4.6, hipY: 4.0, footX: -26.0, footY: 16.5, archForward: -6.0, archOutward: 8.5, maxReach: 38.0)
+            }
         }
+        return PairSpec(
+            hipX: s.hipX * safeScale, hipY: s.hipY * safeScale,
+            footX: s.footX * m, footY: s.footY * m,
+            archForward: s.archForward * m, archOutward: s.archOutward * m,
+            maxReach: s.maxReach * m
+        )
     }
 
     /// Pure bilateral 3-segment arachnid leg solver (hip -> knee -> ankle -> foot).
@@ -234,10 +228,13 @@ public struct SpiderIK: Sendable {
             return
         }
 
-        var groupStepping = [0, 0]
+        var group0Stepping = 0
+        var group1Stepping = 0
         for leg in legs where leg.isStepping {
-            groupStepping[leg.gaitGroup] += 1
+            if leg.gaitGroup == 0 { group0Stepping += 1 } else { group1Stepping += 1 }
         }
+        let safeScale = max(0.1, sizeScale)
+        let webHasMotion = (web?.kineticEnergy ?? 0) > 0.01 || speed > 2.0 || angularSpeed > 0.05
 
         for i in legs.indices {
             let leg = legs[i]
@@ -260,9 +257,9 @@ public struct SpiderIK: Sendable {
                     idealLocal = Vec2(x: spec.footX * 1.12, y: (spec.footY * 0.72 + wave) * leg.side)
                     forcedLift = 0.8
                 case .probing:
-                    let probe = sin(postureTime * 6.0 + (leg.side > 0 ? .pi : 0)) * 3.0 * sizeScale
+                    let probe = sin(postureTime * 6.0 + (leg.side > 0 ? .pi : 0)) * 3.0 * safeScale
                     idealLocal = Vec2(x: spec.footX + max(0, probe), y: spec.footY * leg.side)
-                    forcedLift = max(0, probe / (3.0 * sizeScale)) * 0.4
+                    forcedLift = max(0, probe / (3.0 * safeScale)) * 0.4
                 default:
                     break
                 }
@@ -297,28 +294,28 @@ public struct SpiderIK: Sendable {
                 legs[i].worldFoot = Vec2.lerp(legs[i].stepStart, legs[i].stepTarget, t: p)
                 legs[i].liftAmount = sin(legs[i].stepProgress * .pi)
             } else {
-                // Continuously anchor planted foot onto the curved silk strand beneath it!
-                if let web, let grip = web.nearestPointOnActiveStrand(
+                // Continuously anchor planted foot onto the curved silk strand only when web or spider is moving
+                if webHasMotion, let web, let grip = web.nearestPointOnActiveStrand(
                     to: legs[i].worldFoot,
                     hip: worldHip,
                     maxReach: spec.maxReach * 0.98,
                     bodyPosition: bodyPosition,
                     heading: heading,
                     side: leg.side,
-                    searchRadius: 24.0 * sizeScale
+                    searchRadius: 24.0 * safeScale
                 ) {
                     legs[i].worldFoot = Vec2.lerp(legs[i].worldFoot, grip, t: min(1.0, dt * 18.0))
                 }
 
                 let drift = legs[i].worldFoot.distance(to: idealWorld)
-                let otherGroup = 1 - leg.gaitGroup
-                let canStep = (groupStepping[otherGroup] == 0) || (drift > stepThreshold * 1.45)
+                let otherGroupStepping = leg.gaitGroup == 0 ? group1Stepping : group0Stepping
+                let canStep = (otherGroupStepping == 0) || (drift > stepThreshold * 1.45)
                 if drift > stepThreshold && canStep {
                     legs[i].stepStart = legs[i].worldFoot
                     legs[i].stepTarget = idealWorld
                     legs[i].stepProgress = 0.0
                     legs[i].liftAmount = 0.0
-                    groupStepping[leg.gaitGroup] += 1
+                    if leg.gaitGroup == 0 { group0Stepping += 1 } else { group1Stepping += 1 }
                 } else {
                     legs[i].liftAmount = 0.0
                 }

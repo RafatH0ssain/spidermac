@@ -94,4 +94,62 @@ final class SpiderBrainTests: XCTestCase {
         XCTAssertNil(sim.spider.webZipLineEnd)
         XCTAssertGreaterThan(sim.spider.hopOffset, 0, "Spider should be airborne mid-leap")
     }
+
+    func testCanopyWeavingDoesNotDeadlockOnTopEdgeAnchors() {
+        var sim = WorldSimulation(
+            bounds: Rect2(x: 0, y: 0, width: 900, height: 320),
+            settings: SpiderSettings(species: .orbWeaver, homeCorner: .topRight, territorySpan: .fullTop, ambientBugsEnabled: false),
+            prebuildWebFraction: 0.0
+        )
+        for _ in 0..<240 {
+            sim.step(dt: 1.0 / 36.0)
+        }
+        XCTAssertGreaterThan(sim.stats.strandsSpun, 0, "Spider must weave canopy strands without deadlocking on edge anchors")
+    }
+
+    func testFleeingRecoversToPerched() {
+        var sim = WorldSimulation(
+            bounds: Rect2(x: 0, y: 0, width: 400, height: 400),
+            settings: SpiderSettings(species: .orbWeaver, homeCorner: .topRight, ambientBugsEnabled: false),
+            prebuildWebFraction: 1.0
+        )
+        sim.spider.activity = .fleeing(timer: 1.0)
+        for _ in 0..<90 {
+            sim.step(dt: 1.0 / 36.0)
+        }
+        if case .fleeing = sim.spider.activity {
+            XCTFail("Spider deadlocked in .fleeing instead of recovering")
+        }
+    }
+
+    func testShiftOriginTranslatesDanglingAnchorAndCursorWithoutSpike() {
+        var sim = WorldSimulation(bounds: Rect2(x: 0, y: 0, width: 400, height: 400), prebuildWebFraction: 1.0)
+        let oldAnchor = sim.web.hubPosition
+        sim.updateCursor(to: oldAnchor, dt: 1.0 / 36.0)
+        sim.beginSpiderDrag(at: oldAnchor)
+
+        let delta = Vec2(x: 1000, y: 500)
+        sim.shiftOrigin(by: delta, newBounds: Rect2(x: 0, y: 0, width: 1440, height: 900))
+        sim.step(dt: 1.0 / 36.0)
+
+        XCTAssertEqual(sim.spider.draglineAnchor!.x, oldAnchor.x + delta.x, accuracy: 0.01)
+        XCTAssertEqual(sim.spider.draglineAnchor!.y, oldAnchor.y + delta.y, accuracy: 0.01)
+        XCTAssertLessThan(sim.cursorSpeed, 10.0, "shiftOrigin must not create a fake cursor speed spike")
+    }
+
+    func testRappellingCompletesAtLargeSizeScale() {
+        var sim = WorldSimulation(
+            bounds: Rect2(x: 0, y: 0, width: 400, height: 380),
+            settings: SpiderSettings(species: .radioactiveOrigin, homeCorner: .topRight, sizeScale: 1.4, ambientBugsEnabled: false),
+            prebuildWebFraction: 1.0
+        )
+        let anchor = sim.spider.position
+        sim.spider.activity = .rappelling(anchor: anchor, targetY: 20, returning: false)
+        for _ in 0..<240 {
+            sim.step(dt: 1.0 / 36.0)
+        }
+        if case .rappelling = sim.spider.activity {
+            XCTFail("Rappelling deadlocked at sizeScale=1.4")
+        }
+    }
 }

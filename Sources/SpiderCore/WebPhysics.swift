@@ -98,7 +98,7 @@ public struct WebVibrationEvent: Equatable, Sendable {
 }
 
 public struct CachedCocoon: Equatable, Sendable {
-    public let position: Vec2
+    public var position: Vec2
     public let radius: Double
     public var life: Double
 }
@@ -118,6 +118,7 @@ public struct WebSystem: Sendable {
     public private(set) var isUniformCanopy: Bool = false
     private var sagDirectionY: Double = -1.0
     private var ambientWindTime: Double = 0
+    private var needsPhysicsWake: Bool = true
     private var rngState: UInt64 = 0xA5A5_1234_9876_5432
 
     private mutating func randUnit() -> Double {
@@ -342,6 +343,7 @@ public struct WebSystem: Sendable {
 
         let ringCount = profile.prefersHammock ? 4 : 5
         var prevRightEdgeNodes: [Int] = []
+        var prevRightAnchorIdx: Int? = nil
         var allArchColumnOrder: [[Int]] = []
 
         for a in 0..<archCount {
@@ -363,13 +365,17 @@ public struct WebSystem: Sendable {
             let apexIdx = nodes.count
             nodes.append(WebNode(id: apexIdx, position: apexPos, isPinned: true, isHub: false, ringIndex: 0, spokeIndex: a, mass: 1.0))
 
-            // Add two flush top-edge anchor points at leftX / rightX so the web visibly attaches all along the top border!
-            let leftAnchorIdx = nodes.count
-            let leftAnchorPos = Vec2(x: leftX, y: edgeY)
-            nodes.append(WebNode(id: leftAnchorIdx, position: leftAnchorPos, isPinned: true, isHub: false, ringIndex: 0, spokeIndex: a, mass: 1.0))
+            // Reuse neighbor's right anchor on shared arch boundaries so zero duplicate nodes/strands are created
+            let leftAnchorIdx: Int
+            if let shared = prevRightAnchorIdx {
+                leftAnchorIdx = shared
+            } else {
+                leftAnchorIdx = nodes.count
+                nodes.append(WebNode(id: leftAnchorIdx, position: Vec2(x: leftX, y: edgeY), isPinned: true, isHub: false, ringIndex: 0, spokeIndex: a, mass: 1.0))
+            }
             let rightAnchorIdx = nodes.count
-            let rightAnchorPos = Vec2(x: rightX, y: edgeY)
-            nodes.append(WebNode(id: rightAnchorIdx, position: rightAnchorPos, isPinned: true, isHub: false, ringIndex: 0, spokeIndex: a, mass: 1.0))
+            nodes.append(WebNode(id: rightAnchorIdx, position: Vec2(x: rightX, y: edgeY), isPinned: true, isHub: false, ringIndex: 0, spokeIndex: a, mass: 1.0))
+            prevRightAnchorIdx = rightAnchorIdx
 
             var archGrid: [[Int]] = Array(repeating: [], count: spokesPerArch)
             var archStrands: [Int] = []
@@ -406,7 +412,7 @@ public struct WebSystem: Sendable {
                     }
                     archGrid[s].append(nodeIdx)
 
-                    if !(s == 0 && !prevRightEdgeNodes.isEmpty && r > 1) {
+                    if !(s == 0 && !prevRightEdgeNodes.isEmpty) {
                         let strandId = strands.count
                         strands.append(WebStrand(
                             id: strandId, a: prevIdx, b: nodeIdx,
@@ -476,32 +482,39 @@ public struct WebSystem: Sendable {
         var bestPoint: Vec2? = nil
         var bestScore = searchRadius * searchRadius
         let maxReachSq = maxReach * maxReach
-        let minReachSq = 36.0 // at least 6pt from hip
+        let minReachSq = 36.0
+        let pad = searchRadius + 18.0
+        // Hoist trig out of inner loop!
+        let cosNegH = cos(-heading)
+        let sinNegH = sin(-heading)
 
         for strand in strands where strand.isActive {
             let a = nodes[strand.a].position
             let b = nodes[strand.b].position
-            // Quick bounding-box reject for speed
-            let mid = Vec2.lerp(a, b, t: 0.5)
-            let halfLen = a.distance(to: b) * 0.5 + searchRadius + 16.0
-            if mid.distanceSquared(to: idealPoint) > halfLen * halfLen { continue }
+            // Zero-sqrt AABB reject
+            let minX = min(a.x, b.x) - pad
+            let maxX = max(a.x, b.x) + pad
+            if idealPoint.x < minX || idealPoint.x > maxX { continue }
+            let minY = min(a.y, b.y) - pad
+            let maxY = max(a.y, b.y) + pad
+            if idealPoint.y < minY || idealPoint.y > maxY { continue }
 
             let ctrl = controlPoint(for: strand)
-            // Sample 4 sub-segments along the exact drawn quadratic Bézier curve Q(t)
             var p0 = a
             for step in 1...4 {
                 let t = Double(step) * 0.25
                 let omt = 1.0 - t
                 let p1 = a * (omt * omt) + ctrl * (2.0 * omt * t) + b * (t * t)
-                let info = Math2D.pointToSegmentDistance(point: idealPoint, a: p0, b: p1)
-                let dSq = info.distance * info.distance
-                if dSq < bestScore {
+                let info = Math2D.pointToSegmentDistanceSquared(point: idealPoint, a: p0, b: p1)
+                if info.distanceSquared < bestScore {
                     let cand = info.closest
                     let hipDistSq = cand.distanceSquared(to: hip)
                     if hipDistSq >= minReachSq && hipDistSq <= maxReachSq {
-                        let local = (cand - bodyPosition).rotated(by: -heading)
-                        if local.y * side > 1.5 {
-                            bestScore = dSq
+                        let dx = cand.x - bodyPosition.x
+                        let dy = cand.y - bodyPosition.y
+                        let localY = dx * sinNegH + dy * cosNegH
+                        if localY * side > 1.5 {
+                            bestScore = info.distanceSquared
                             bestPoint = cand
                         }
                     }
@@ -612,8 +625,12 @@ public struct WebSystem: Sendable {
             danglingThreads[i].tip += delta
             danglingThreads[i].prevTip += delta
         }
+        for i in cachedCocoons.indices {
+            cachedCocoons[i].position += delta
+        }
         retreatPosition += delta
         cornerAnchor += delta
+        needsPhysicsWake = true
     }
 
     public mutating func addCachedCocoon(near pos: Vec2) {
@@ -686,6 +703,7 @@ public struct WebSystem: Sendable {
 
     public mutating func pluckNode(_ nodeIndex: Int, impulse: Vec2) {
         guard nodeIndex >= 0 && nodeIndex < nodes.count, !nodes[nodeIndex].isPinned else { return }
+        needsPhysicsWake = true
         let clamped = impulse.length > 2.2 ? impulse.normalized * 2.2 : impulse
         nodes[nodeIndex].prevPosition -= clamped
         for s in strands.indices where strands[s].isActive && (strands[s].a == nodeIndex || strands[s].b == nodeIndex) {
@@ -699,6 +717,7 @@ public struct WebSystem: Sendable {
         for i in nodes.indices where !nodes[i].isPinned {
             let dSq = nodes[i].position.distanceSquared(to: position)
             if dSq < rSq {
+                needsPhysicsWake = true
                 let falloff = 1.0 - sqrt(dSq) / radius
                 nodes[i].position.y += forceY * 0.45 * falloff * dt * dt
             }
@@ -716,16 +735,27 @@ public struct WebSystem: Sendable {
         guard delta.lengthSquared > 0.25 else { return events }
 
         let pluckRadius = 10.0
+        let pluckRadiusSq = pluckRadius * pluckRadius
+        let segMinX = min(prev.x, curr.x) - pluckRadius
+        let segMaxX = max(prev.x, curr.x) + pluckRadius
+        let segMinY = min(prev.y, curr.y) - pluckRadius
+        let segMaxY = max(prev.y, curr.y) + pluckRadius
         var strongestEvent: WebVibrationEvent?
 
         for i in strands.indices {
             guard strands[i].isActive else { continue }
             let aPos = nodes[strands[i].a].position
             let bPos = nodes[strands[i].b].position
+            // Fast AABB reject before segment intersection / distance
+            if max(aPos.x, bPos.x) < segMinX || min(aPos.x, bPos.x) > segMaxX ||
+               max(aPos.y, bPos.y) < segMinY || min(aPos.y, bPos.y) > segMaxY {
+                continue
+            }
 
             let crossed = Math2D.segmentsIntersect(prev, curr, aPos, bPos)
-            let distInfo = Math2D.pointToSegmentDistance(point: curr, a: aPos, b: bPos)
-            guard crossed || distInfo.distance < pluckRadius else { continue }
+            let distInfo = Math2D.pointToSegmentDistanceSquared(point: curr, a: aPos, b: bPos)
+            guard crossed || distInfo.distanceSquared < pluckRadiusSq else { continue }
+            needsPhysicsWake = true
 
             if speed >= tearSpeedThreshold && strands[i].kind == .spiral && crossed {
                 strands[i].isTorn = true
@@ -806,10 +836,13 @@ public struct WebSystem: Sendable {
         for strand in strands where strand.isActive && strand.kind == .spiral {
             let aPos = nodes[strand.a].position
             let bPos = nodes[strand.b].position
-            let info = Math2D.pointToSegmentDistance(point: position, a: aPos, b: bPos)
-            let dSq = info.distance * info.distance
-            if dSq < bestDistSq {
-                bestDistSq = dSq
+            if position.x < min(aPos.x, bPos.x) - radius || position.x > max(aPos.x, bPos.x) + radius ||
+               position.y < min(aPos.y, bPos.y) - radius || position.y > max(aPos.y, bPos.y) + radius {
+                continue
+            }
+            let info = Math2D.pointToSegmentDistanceSquared(point: position, a: aPos, b: bPos)
+            if info.distanceSquared < bestDistSq {
+                bestDistSq = info.distanceSquared
                 bestNode = info.t < 0.5 ? strand.a : strand.b
             }
         }
@@ -839,10 +872,26 @@ public struct WebSystem: Sendable {
     }
 
     public mutating func step(dt: Double) {
-        let clampedDt = Math2D.clamp(dt, min: 1.0 / 240.0, max: 1.0 / 30.0)
+        let clampedDt = Math2D.clamp(dt, min: 1.0 / 240.0, max: 1.0 / 20.0)
         ambientWindTime += clampedDt
-        let damping = 0.90
-        let restoreStiffness = 0.14
+
+        // Short-circuit expensive Verlet + 3x constraint solver when web is completely settled!
+        if !needsPhysicsWake && kineticEnergy < 1e-4 && danglingThreads.isEmpty {
+            for s in strands.indices where strands[s].glow > 0 {
+                strands[s].glow = max(0, strands[s].glow - clampedDt * 1.6)
+            }
+            for i in (0..<cachedCocoons.count).reversed() {
+                cachedCocoons[i].life -= clampedDt
+                if cachedCocoons[i].life <= 0 { cachedCocoons.remove(at: i) }
+            }
+            return
+        }
+        needsPhysicsWake = false
+
+        // Frame-rate independent damping & restore stiffness
+        let step60 = clampedDt * 60.0
+        let damping = pow(0.90, step60)
+        let restoreStiffness = min(0.45, 0.14 * step60)
 
         for i in nodes.indices {
             if nodes[i].isPinned {

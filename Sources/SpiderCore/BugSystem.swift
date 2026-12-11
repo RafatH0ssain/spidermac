@@ -124,13 +124,30 @@ public struct BugSystem: Sendable {
         }
     }
 
-    public func nearestTrappedBug(to position: Vec2) -> DesktopBug? {
-        bugs
-            .filter {
-                if case .trapped = $0.state { return true }
-                return false
+    public mutating func releaseTrappedBugs() {
+        for i in bugs.indices {
+            if case .trapped = bugs[i].state {
+                bugs[i].state = .flying
             }
-            .min { $0.position.distanceSquared(to: position) < $1.position.distanceSquared(to: position) }
+        }
+    }
+
+    public func nearestTrappedBug(to position: Vec2) -> DesktopBug? {
+        var best: DesktopBug? = nil
+        var bestDistSq = Double.infinity
+        for bug in bugs {
+            switch bug.state {
+            case .trapped, .wrapped:
+                let dSq = bug.position.distanceSquared(to: position)
+                if dSq < bestDistSq {
+                    bestDistSq = dSq
+                    best = bug
+                }
+            default:
+                continue
+            }
+        }
+        return best
     }
 
     public mutating func step(
@@ -230,7 +247,10 @@ public struct BugSystem: Sendable {
                 }
 
             case .wrapped:
-                break
+                // Prevent abandoned wrapped bugs from leaking permanently if spider was interrupted
+                if bugs[i].life <= 0 {
+                    bugs.remove(at: i)
+                }
 
             case .consumed:
                 bugs.remove(at: i)

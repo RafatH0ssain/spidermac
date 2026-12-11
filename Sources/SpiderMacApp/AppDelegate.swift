@@ -12,14 +12,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var simulation: WorldSimulation!
     private var viewModel: SpiderAppViewModel!
     private var tickTimer: Timer?
+    private var isTimerHighRate: Bool = false
     private var lastTickTime: CFTimeInterval = CACurrentMediaTime()
-    private var idleTickDivider: Int = 0
-    private var fullscreenCheckCounter: Int = 0
     private var statsSyncCounter: Int = 0
     private var isAutoHiddenForFullscreen: Bool = false
     private var isDraggingSpider: Bool = false
     private var isExpandedForDrag: Bool = false
     private var preDragWindowFrame: NSRect? = nil
+    private var observerTokens: [NSObjectProtocol] = []
 
     private let settingsKey = "spidermac.settings.v2"
     private let statsKey = "spidermac.stats.v2"
@@ -29,7 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let savedSettings = loadSettings()
         let savedStats = loadStats()
-        let overlayRect = computeOverlayFrame(for: savedSettings)
+        let overlayRect = computeOverlayFrame(for: savedSettings) ?? NSRect(x: 0, y: 0, width: 400, height: 400)
         let localBounds = Rect2(x: 0, y: 0, width: Double(overlayRect.width), height: Double(overlayRect.height))
 
         simulation = WorldSimulation(
@@ -43,21 +43,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setupViewModelCallbacks()
         setupOverlayWindow(frame: overlayRect)
         setupMenuBarItem()
-        observeScreenChanges()
-        startSimulationLoop()
+        observeSystemEvents()
+        updateTimerCadence()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         tickTimer?.invalidate()
-        saveStats(simulation.stats)
+        tickTimer = nil
+        for token in observerTokens {
+            NotificationCenter.default.removeObserver(token)
+            NSWorkspace.shared.notificationCenter.removeObserver(token)
+        }
+        observerTokens.removeAll()
+        if let sim = simulation {
+            saveStats(sim.stats)
+        }
     }
 
-    // MARK: - Territory Window Sizing (Top Priority: Minimal Graphics Memory!)
+    // MARK: - Territory Window Sizing (Minimal VRAM Footprint, Safe Multi-Monitor)
 
-    /// Computes the leanest possible NSWindow frame for the selected TerritorySpan.
-    /// In Corner mode this is only 340×340 (~1.8 MB Retina buffer vs ~48 MB fullscreen!).
-    private func computeOverlayFrame(for settings: SpiderSettings) -> NSRect {
-        let mainScreen = NSScreen.main ?? NSScreen.screens.first!
+    private func computeOverlayFrame(for settings: SpiderSettings) -> NSRect? {
+        guard let mainScreen = NSScreen.main ?? NSScreen.screens.first else { return nil }
         let vf = mainScreen.visibleFrame
 
         switch settings.territorySpan {
@@ -81,16 +87,56 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         case .allMonitors:
             let screens = NSScreen.screens
+            guard !screens.isEmpty else { return nil }
             var minX = vf.minX
             var maxX = vf.maxX
-            var topY = vf.maxY
+            var minTopY = vf.maxY
+            var maxTopY = vf.maxY
+            var minBottomY = vf.minY
+            var maxBottomY = vf.minY
             for sc in screens {
                 minX = min(minX, sc.visibleFrame.minX)
                 maxX = max(maxX, sc.visibleFrame.maxX)
-                topY = max(topY, sc.visibleFrame.maxY)
+                minTopY = min(minTopY, sc.visibleFrame.maxY)
+                maxTopY = max(maxTopY, sc.visibleFrame.maxY)
+                minBottomY = min(minBottomY, sc.visibleFrame.minY)
+                maxBottomY = max(maxBottomY, sc.visibleFrame.minY)
             }
-            let h = min(380.0, vf.height * 0.52)
-            return NSRect(x: minX, y: topY - h, width: maxX - minX, height: h)
+            let bandH = min(380.0, vf.height * 0.52)
+            if settings.homeCorner.isTop {
+                let bottomY = minTopY - bandH
+                return NSRect(x: minX, y: bottomY, width: maxX - minX, height: maxTopY - bottomY)
+            } else {
+                let topY = maxBottomY + bandH
+                return NSRect(x: minX, y: minBottomY, width: maxX - minX, height: topY - minBottomY)
+            }
+        }
+    }
+
+    private func screenContainingCursor() -> NSScreen? {
+        let mouse = NSEvent.mouseLocation
+        return NSScreen.screens.first { $0.frame.contains(mouse) } ?? overlayWindow?.screen ?? NSScreen.main ?? NSScreen.screens.first
+    }
+
+    private func cancelActiveDrag() {
+        canvasView?.cancelActiveDrag()
+        if isDraggingSpider {
+            isDraggingSpider = false
+            simulation.endSpiderDrag()
+        }
+        overlayWindow?.ignoresMouseEvents = true
+        if isExpandedForDrag, let restore = preDragWindowFrame, let window = overlayWindow {
+            let delta = Vec2(
+                x: Double(window.frame.origin.x - restore.origin.x),
+                y: Double(window.frame.origin.y - restore.origin.y)
+            )
+            isExpandedForDrag = false
+            preDragWindowFrame = nil
+            window.setFrame(restore, display: false)
+            simulation.shiftOrigin(
+                by: delta,
+                newBounds: Rect2(x: 0, y: 0, width: Double(restore.width), height: Double(restore.height))
+            )
         }
     }
 
@@ -100,34 +146,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         viewModel.onSettingsChanged = { [weak self] newSettings in
             guard let self else { return }
             let oldSettings = self.simulation.settings
+            if !newSettings.interactiveDragEnabled && self.isDraggingSpider {
+                self.cancelActiveDrag()
+            }
+
             let needsResize =
                 oldSettings.homeCorner != newSettings.homeCorner ||
                 oldSettings.territorySpan != newSettings.territorySpan
 
-            if needsResize {
-                let newFrame = self.computeOverlayFrame(for: newSettings)
-                self.overlayWindow?.setFrame(newFrame, display: true)
+            if needsResize, let newFrame = self.computeOverlayFrame(for: newSettings) {
+                self.isExpandedForDrag = false
+                self.preDragWindowFrame = nil
+                self.overlayWindow?.setFrame(newFrame, display: false)
                 self.simulation.bounds = Rect2(x: 0, y: 0, width: Double(newFrame.width), height: Double(newFrame.height))
             }
 
             self.simulation.applySettings(newSettings)
             self.saveSettings(newSettings)
             self.updateOverlayVisibility()
-            self.canvasView?.simulation = self.simulation
+            self.updateTimerCadence()
             self.canvasView?.needsDisplay = true
         }
 
         viewModel.onSpawnBug = { [weak self] in
             guard let self else { return }
             _ = self.simulation.spawnBug()
-            self.canvasView?.simulation = self.simulation
+            self.updateTimerCadence()
             self.canvasView?.needsDisplay = true
         }
 
         viewModel.onSetWebFill = { [weak self] fraction in
             guard let self else { return }
             self.simulation.setWebFill(fraction)
-            self.canvasView?.simulation = self.simulation
+            self.updateTimerCadence()
             self.canvasView?.needsDisplay = true
         }
 
@@ -140,17 +191,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let window = OverlayWindow(frame: frame)
         let canvas = SpiderCanvasView(frame: NSRect(origin: .zero, size: frame.size))
         canvas.autoresizingMask = [.width, .height]
-        canvas.simulation = simulation
+
+        // Zero-copy closures: AppDelegate stays sole unique owner of WorldSimulation (zero Swift CoW copies!)
+        canvas.renderSimulation = { [weak self] ctx, viewBounds, isDark in
+            guard let self, !self.simulation.settings.isHidden else { return }
+            SpiderRenderer.render(
+                simulation: self.simulation,
+                in: ctx,
+                viewBounds: viewBounds,
+                isDarkMode: isDark
+            )
+        }
+        canvas.hitTestSpider = { [weak self] pt in
+            self?.simulation.isCursorOverSpider(pt) ?? false
+        }
 
         canvas.onDragBegan = { [weak self] pt in
-            guard let self, let window = self.overlayWindow else { return }
+            guard let self, let window = self.overlayWindow, let screen = self.screenContainingCursor() else { return }
             self.isDraggingSpider = true
 
-            // Temporarily expand overlay to full screen so user can drag/dangle spider ANYWHERE on screen!
-            let screen = NSScreen.main ?? NSScreen.screens.first!
-            let fullFrame = screen.visibleFrame
+            // Expand to union of current frame and cursor screen (or all screens) so spider can be dragged anywhere!
             let oldFrame = window.frame
             self.preDragWindowFrame = oldFrame
+            var fullFrame = screen.visibleFrame.union(oldFrame)
+            if self.simulation.settings.territorySpan == .allMonitors {
+                for sc in NSScreen.screens {
+                    fullFrame = fullFrame.union(sc.visibleFrame)
+                }
+            }
 
             if oldFrame != fullFrame {
                 let delta = Vec2(
@@ -167,9 +235,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             } else {
                 self.simulation.beginSpiderDrag(at: pt)
             }
-            self.canvasView?.simulation = self.simulation
+            self.updateTimerCadence()
             self.canvasView?.needsDisplay = true
         }
+
         canvas.onDragMoved = { [weak self] _ in
             guard let self, let window = self.overlayWindow else { return }
             let globalPt = NSEvent.mouseLocation
@@ -178,17 +247,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 y: Double(globalPt.y - window.frame.origin.y)
             )
             self.simulation.updateSpiderDrag(to: localPt)
-            self.canvasView?.simulation = self.simulation
             self.canvasView?.needsDisplay = true
         }
+
         canvas.onDragEnded = { [weak self] in
             guard let self, let window = self.overlayWindow else { return }
             self.isDraggingSpider = false
             window.ignoresMouseEvents = true
 
-            if self.simulation.settings.stayWhereDropped {
-                // Keep spider right where dropped & shrink window cleanly around the new spot!
-                let screen = NSScreen.main ?? NSScreen.screens.first!
+            if self.simulation.settings.stayWhereDropped, let screen = self.screenContainingCursor() {
                 let vf = screen.visibleFrame
                 let dropGlobal = NSPoint(
                     x: window.frame.origin.x + CGFloat(self.simulation.spider.position.x),
@@ -202,16 +269,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
                 self.isExpandedForDrag = false
                 self.preDragWindowFrame = nil
-                window.setFrame(newFrame, display: true)
+                window.setFrame(newFrame, display: false)
                 self.simulation.settleWebAtDropPoint(
                     localDrop,
                     newBounds: Rect2(x: 0, y: 0, width: Double(boxSize), height: Double(boxSize))
                 )
             } else {
-                // Release into silk pendulum swing & return to original territory!
                 self.simulation.endSpiderDrag()
             }
-            self.canvasView?.simulation = self.simulation
+            self.updateTimerCadence()
             self.canvasView?.needsDisplay = true
         }
 
@@ -232,29 +298,57 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             button.target = self
             button.toolTip = "spidermac"
         }
-
         // Lazy-create SwiftUI popover only when clicked to keep startup RAM minimal!
         self.statusItem = item
     }
 
-    private func observeScreenChanges() {
-        NotificationCenter.default.addObserver(
+    private func observeSystemEvents() {
+        let screenObs = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification,
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in
+            MainActor.assumeIsolated {
                 self?.handleScreenChange()
             }
         }
+        observerTokens.append(screenObs)
+
+        // Event-driven fullscreen checks on app switch & Space switch (zero wasted polling when idle!)
+        let wsCenter = NSWorkspace.shared.notificationCenter
+        let appObs = wsCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.updateFullscreenAutoHide()
+            }
+        }
+        let spaceObs = wsCenter.addObserver(
+            forName: NSWorkspace.activeSpaceDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.updateFullscreenAutoHide()
+            }
+        }
+        observerTokens.append(appObs)
+        observerTokens.append(spaceObs)
     }
 
     private func handleScreenChange() {
-        guard let window = overlayWindow else { return }
-        let frame = computeOverlayFrame(for: simulation.settings)
-        window.setFrame(frame, display: true)
+        cancelActiveDrag()
+        guard let window = overlayWindow, let frame = computeOverlayFrame(for: simulation.settings) else {
+            overlayWindow?.orderOut(nil)
+            return
+        }
+        isExpandedForDrag = false
+        preDragWindowFrame = nil
+        window.setFrame(frame, display: false)
         simulation.resize(bounds: Rect2(x: 0, y: 0, width: Double(frame.width), height: Double(frame.height)))
-        canvasView?.simulation = simulation
+        updateOverlayVisibility()
         canvasView?.needsDisplay = true
     }
 
@@ -275,56 +369,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else {
             viewModel.stats = simulation.stats
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-            NSApp.activate(ignoringOtherApps: true)
+            NSApp.activate()
         }
     }
 
-    // MARK: - Ultra-Low-Power Adaptive Simulation Loop
+    // MARK: - Dynamic Low-Power Timer (36Hz Active / 5Hz Idle / 0Hz Hidden — Zero Task Allocations)
 
-    private func startSimulationLoop() {
+    private func updateTimerCadence() {
+        if simulation.settings.isHidden || isAutoHiddenForFullscreen {
+            tickTimer?.invalidate()
+            tickTimer = nil
+            isTimerHighRate = false
+            return
+        }
+
+        let wantHighRate = simulation.needsActiveRendering || isDraggingSpider
+        if tickTimer != nil && wantHighRate == isTimerHighRate {
+            return
+        }
+
+        tickTimer?.invalidate()
+        isTimerHighRate = wantHighRate
         lastTickTime = CACurrentMediaTime()
-        // 36Hz active cadence (silky smooth for small corner spider, ~40% lower CPU than 60Hz)
-        // Automatically drops to ~6Hz proximity polling & 0 FPS redraws when perched!
-        tickTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 36.0, repeats: true) { [weak self] _ in
-            Task { @MainActor in
+
+        let interval = wantHighRate ? (1.0 / 36.0) : 0.20 // 36Hz active vs 5Hz idle sleep!
+        let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
                 self?.tick()
             }
         }
-        if let tickTimer {
-            tickTimer.tolerance = 0.008
-            RunLoop.main.add(tickTimer, forMode: .common)
-        }
+        timer.tolerance = wantHighRate ? 0.006 : 0.06
+        RunLoop.main.add(timer, forMode: .common)
+        tickTimer = timer
     }
 
     private func tick() {
         let now = CACurrentMediaTime()
-        let dt = min(0.05, max(1.0 / 240.0, now - lastTickTime))
-
-        // Fullscreen auto-hide check (~once per second)
-        fullscreenCheckCounter += 1
-        if fullscreenCheckCounter >= 60 {
-            fullscreenCheckCounter = 0
-            updateFullscreenAutoHide()
-        }
+        let rawDt = max(1.0 / 240.0, now - lastTickTime)
+        lastTickTime = now
 
         guard !simulation.settings.isHidden && !isAutoHiddenForFullscreen else {
-            lastTickTime = now
+            updateTimerCadence()
             return
         }
-
-        // True 0-FPS idle sleep when perched & web settled: only check mouse proximity at ~8Hz
-        let active = simulation.needsActiveRendering
-        if !active {
-            idleTickDivider += 1
-            if idleTickDivider < 8 {
-                return
-            }
-            idleTickDivider = 0
-        } else {
-            idleTickDivider = 0
-        }
-
-        lastTickTime = now
 
         if let window = overlayWindow {
             let mouseGlobal = NSEvent.mouseLocation
@@ -332,7 +419,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 x: Double(mouseGlobal.x - window.frame.origin.x),
                 y: Double(mouseGlobal.y - window.frame.origin.y)
             )
-            simulation.updateCursor(to: localPt, dt: active ? dt : dt * 8.0)
+            simulation.updateCursor(to: localPt, dt: min(0.25, rawDt))
 
             if simulation.settings.interactiveDragEnabled {
                 let optionHeld = NSEvent.modifierFlags.contains(.option)
@@ -345,10 +432,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
-        // Only step physics & redraw if active or woken by cursor/bugs
-        if active || simulation.needsActiveRendering {
-            simulation.step(dt: active ? dt : 1.0 / 36.0)
-            // If we expanded full-screen for a drag and spider finished returning home, shrink right back to lean territory!
+        if simulation.needsActiveRendering || isDraggingSpider {
+            simulation.step(dt: min(0.05, rawDt))
+
+            // Shrink full-screen drag overlay back to lean territory once spider returns home
             if isExpandedForDrag && !isDraggingSpider,
                let targetFrame = preDragWindowFrame,
                let window = overlayWindow,
@@ -359,21 +446,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 )
                 isExpandedForDrag = false
                 preDragWindowFrame = nil
-                window.setFrame(targetFrame, display: true)
+                window.setFrame(targetFrame, display: false)
                 simulation.shiftOrigin(
                     by: delta,
                     newBounds: Rect2(x: 0, y: 0, width: Double(targetFrame.width), height: Double(targetFrame.height))
                 )
             }
-            canvasView?.simulation = simulation
             canvasView?.needsDisplay = true
-        } else if simulation.settings.ambientBugsEnabled {
-            // Advance ambient bug spawn timer cheaply while sleeping (0 redraws!)
-            simulation.step(dt: dt * 8.0)
+        } else {
+            // True 0-FPS idle sleep: advance bug timer with real elapsed time, zero redraws!
+            simulation.advanceIdleTime(dt: rawDt)
         }
 
+        // Smoothly switch between 36Hz active and 5Hz idle timer
+        updateTimerCadence()
+
         statsSyncCounter += 1
-        if statsSyncCounter >= 120 {
+        if statsSyncCounter >= 100 {
             statsSyncCounter = 0
             if viewModel.stats != simulation.stats {
                 viewModel.stats = simulation.stats
@@ -383,10 +472,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func updateFullscreenAutoHide() {
+        guard !simulation.settings.isHidden, !isDraggingSpider else { return }
         guard simulation.settings.autoHideFullscreen else {
             if isAutoHiddenForFullscreen {
                 isAutoHiddenForFullscreen = false
                 updateOverlayVisibility()
+                updateTimerCadence()
             }
             return
         }
@@ -395,11 +486,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if detected != isAutoHiddenForFullscreen {
             isAutoHiddenForFullscreen = detected
             updateOverlayVisibility()
+            updateTimerCadence()
         }
     }
 
     private func isActiveAppFullscreen() -> Bool {
-        guard let screen = NSScreen.main ?? NSScreen.screens.first,
+        guard let window = overlayWindow,
+              let targetScreen = window.screen ?? NSScreen.main ?? NSScreen.screens.first,
               let frontApp = NSWorkspace.shared.frontmostApplication,
               frontApp.bundleIdentifier != Bundle.main.bundleIdentifier else {
             return false
@@ -410,19 +503,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return false
         }
 
-        let screenW = screen.frame.width
-        let screenH = screen.frame.height
+        let primaryH = NSScreen.screens.first?.frame.height ?? targetScreen.frame.height
+        let targetFrame = targetScreen.frame
+
         for info in infoList {
             guard let ownerPID = info[kCGWindowOwnerPID as String] as? pid_t,
                   ownerPID == frontApp.processIdentifier,
                   let layer = info[kCGWindowLayer as String] as? Int,
                   layer == 0,
                   let boundsDict = info[kCGWindowBounds as String] as? [String: CGFloat],
+                  let x = boundsDict["X"],
+                  let yTop = boundsDict["Y"],
                   let w = boundsDict["Width"],
                   let h = boundsDict["Height"] else {
                 continue
             }
-            if w >= screenW - 2 && h >= screenH - 2 {
+            // Convert CG top-left Y to AppKit bottom-left Y and check if this window covers our overlay's screen
+            let appKitY = primaryH - yTop - h
+            let winRect = NSRect(x: x, y: appKitY, width: w, height: h)
+            if winRect.intersects(targetFrame) && w >= targetFrame.width - 2 && h >= targetFrame.height - 2 {
                 return true
             }
         }
@@ -432,6 +531,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func updateOverlayVisibility() {
         guard let window = overlayWindow else { return }
         if simulation.settings.isHidden || isAutoHiddenForFullscreen {
+            cancelActiveDrag()
             window.orderOut(nil)
         } else {
             window.orderFrontRegardless()

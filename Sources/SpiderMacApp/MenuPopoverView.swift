@@ -16,10 +16,14 @@ final class SpiderAppViewModel: ObservableObject {
         self.stats = stats
     }
 
-    func update(_ transform: (inout SpiderSettings) -> Void) {
+    func update(animated: Bool = true, _ transform: (inout SpiderSettings) -> Void) {
         var next = settings
         transform(&next)
-        withAnimation(.spring(response: 0.26, dampingFraction: 1.0)) {
+        if animated {
+            withAnimation(.spring(response: 0.26, dampingFraction: 1.0)) {
+                settings = next
+            }
+        } else {
             settings = next
         }
         onSettingsChanged?(next)
@@ -151,15 +155,15 @@ struct MenuPopoverView: View {
                 VStack(spacing: 7) {
                     sliderRow("Size", value: Binding(
                         get: { viewModel.settings.sizeScale },
-                        set: { v in viewModel.update { $0.sizeScale = v } }
+                        set: { v in viewModel.update(animated: false) { $0.sizeScale = v } }
                     ), range: 0.7...1.5)
                     sliderRow("Opacity", value: Binding(
                         get: { viewModel.settings.webOpacity },
-                        set: { v in viewModel.update { $0.webOpacity = v } }
+                        set: { v in viewModel.update(animated: false) { $0.webOpacity = v } }
                     ), range: 0.15...1.0)
                     sliderRow("Curiosity", value: Binding(
                         get: { viewModel.settings.curiosity },
-                        set: { v in viewModel.update { $0.curiosity = v } }
+                        set: { v in viewModel.update(animated: false) { $0.curiosity = v } }
                     ), range: 0.0...1.0)
 
                     toggleRow("Ambient Bugs", isOn: Binding(

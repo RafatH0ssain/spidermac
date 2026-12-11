@@ -10,6 +10,7 @@ public struct WorldSimulation: Sendable {
 
     public private(set) var cursorPosition: Vec2
     public private(set) var prevCursorPosition: Vec2
+    private var lastSteppedCursorPosition: Vec2
     public private(set) var cursorSpeed: Double = 0
     public private(set) var elapsedTime: Double = 0
 
@@ -43,6 +44,7 @@ public struct WorldSimulation: Sendable {
         self.bugs = BugSystem()
         self.cursorPosition = Vec2(x: -9999, y: -9999)
         self.prevCursorPosition = self.cursorPosition
+        self.lastSteppedCursorPosition = self.cursorPosition
     }
 
     public mutating func resize(bounds newBounds: Rect2) {
@@ -69,10 +71,15 @@ public struct WorldSimulation: Sendable {
             rebuildWeb(prebuildFraction: 0.0)
         } else {
             web.setBuiltFraction(fraction)
+            if case .weaving = spider.activity {
+                spider.activity = .perched
+                spider.draglineAnchor = nil
+            }
         }
     }
 
     public mutating func rebuildWeb(prebuildFraction: Double = 0.0) {
+        bugs.releaseTrappedBugs()
         web.generateLayout(
             in: bounds,
             corner: settings.homeCorner,
@@ -105,20 +112,27 @@ public struct WorldSimulation: Sendable {
     /// Translates all world coordinates when the overlay window temporarily expands or shrinks (e.g. full-screen Option-drag!).
     public mutating func shiftOrigin(by delta: Vec2, newBounds: Rect2) {
         bounds = newBounds
-        spider.position += delta
-        spider.lookTarget += delta
-        if let anchor = spider.draglineAnchor { spider.draglineAnchor = anchor + delta }
-        if let zip = spider.webZipLineEnd { spider.webZipLineEnd = zip + delta }
-        spider.ik.reset(bodyPosition: spider.position, heading: spider.heading, species: settings.species, sizeScale: settings.sizeScale)
-
-        // Rebuild web in new coordinate space only when needed; during drag we shift existing web nodes seamlessly!
         web.shiftAllCoordinates(by: delta)
         bugs.shiftAllCoordinates(by: delta)
+        spider.shiftAllCoordinates(by: delta)
+        if cursorPosition.x > -5000 {
+            cursorPosition += delta
+            prevCursorPosition += delta
+            lastSteppedCursorPosition += delta
+        }
+        spider.ik.reset(
+            bodyPosition: spider.position,
+            heading: spider.heading,
+            species: settings.species,
+            sizeScale: settings.sizeScale,
+            web: web
+        )
     }
 
     /// Anchors a fresh local web right where the user dropped the spider (when Stay Where Dropped is enabled).
     public mutating func settleWebAtDropPoint(_ point: Vec2, newBounds: Rect2) {
         bounds = newBounds
+        bugs.releaseTrappedBugs()
         web.generateFloatingWeb(
             in: newBounds,
             center: point,
@@ -131,12 +145,19 @@ public struct WorldSimulation: Sendable {
         spider.draglineAnchor = nil
         spider.webZipLineEnd = nil
         spider.activity = .perched
-        spider.ik.reset(bodyPosition: spider.position, heading: spider.heading, species: settings.species, sizeScale: settings.sizeScale)
+        spider.ik.reset(
+            bodyPosition: spider.position,
+            heading: spider.heading,
+            species: settings.species,
+            sizeScale: settings.sizeScale,
+            web: web
+        )
     }
 
     public mutating func updateCursor(to newPosition: Vec2, dt: Double) {
         if prevCursorPosition.x < -5000 {
             prevCursorPosition = newPosition
+            lastSteppedCursorPosition = newPosition
             cursorPosition = newPosition
             cursorSpeed = 0
             return
@@ -146,6 +167,15 @@ public struct WorldSimulation: Sendable {
         let safeDt = max(1.0 / 240.0, dt)
         let instantSpeed = cursorPosition.distance(to: prevCursorPosition) / safeDt
         cursorSpeed = Math2D.lerp(cursorSpeed, instantSpeed, t: 0.45)
+    }
+
+    /// Advances ambient bug timers cheaply during 0-FPS idle sleep without stepping full physics.
+    public mutating func advanceIdleTime(dt: Double) {
+        guard !settings.isHidden && !settings.isPaused else { return }
+        elapsedTime += dt
+        if settings.ambientBugsEnabled {
+            _ = bugs.step(dt: min(0.5, dt), bounds: bounds, settings: settings, web: &web)
+        }
     }
 
     public func isCursorOverSpider(_ point: Vec2) -> Bool {
@@ -184,12 +214,13 @@ public struct WorldSimulation: Sendable {
         elapsedTime += clampedDt
 
         var vibrations = web.interactWithCursor(
-            from: prevCursorPosition,
+            from: lastSteppedCursorPosition,
             to: cursorPosition,
             speed: cursorSpeed
         )
+        lastSteppedCursorPosition = cursorPosition
         prevCursorPosition = cursorPosition
-        cursorSpeed *= 0.86
+        cursorSpeed *= pow(0.86, clampedDt * 60.0)
 
         let bugVibrations = bugs.step(dt: clampedDt, bounds: bounds, settings: settings, web: &web)
         vibrations.append(contentsOf: bugVibrations)
