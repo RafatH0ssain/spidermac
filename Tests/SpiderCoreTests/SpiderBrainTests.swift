@@ -666,4 +666,79 @@ final class SpiderBrainTests: XCTestCase {
         XCTAssertLessThanOrEqual(sim.web.cachedCocoons.count, 4)
         XCTAssertLessThanOrEqual(sim.spider.venomSplatters.count, 18)
     }
+
+    func testReduceMotionSuppressesVenomAndPlayfulBursts() {
+        var sim = WorldSimulation(
+            bounds: screen,
+            settings: SpiderSettings(species: .radioactiveOrigin, homeCorner: .topRight, ambientBugsEnabled: false),
+            prebuildWebFraction: 1.0
+        )
+        sim.reduceMotion = true
+        let hub = sim.web.hubPosition
+        sim.updateCursor(to: hub + Vec2(x: -20, y: -10), dt: 1.0 / 60.0)
+        sim.updateCursor(to: hub + Vec2(x: 15, y: 10), dt: 1.0 / 60.0)
+        sim.step(dt: 1.0 / 60.0)
+
+        XCTAssertEqual(sim.stats.venomShots, 0, "Reduce Motion must not fire venom")
+        XCTAssertTrue(sim.spider.venomProjectiles.isEmpty)
+        XCTAssertTrue(sim.spider.venomSplatters.isEmpty)
+
+        sim.triggerPlayfulReaction()
+        for _ in 0..<30 {
+            sim.step(dt: 1.0 / 60.0)
+        }
+        XCTAssertEqual(sim.stats.venomShots, 0, "Playful reaction must not fire venom under Reduce Motion")
+        XCTAssertTrue(sim.spider.venomProjectiles.isEmpty)
+        XCTAssertTrue(sim.spider.venomSplatters.isEmpty)
+    }
+
+    func testReduceMotionSuppressesInkRipples() {
+        var sim = WorldSimulation(
+            bounds: screen,
+            settings: SpiderSettings(species: .inkMinimal, homeCorner: .topRight, ambientBugsEnabled: false),
+            prebuildWebFraction: 1.0
+        )
+        sim.reduceMotion = true
+        let pos = sim.spider.position
+        sim.updateCursor(to: pos + Vec2(x: -40, y: 0), dt: 1.0 / 60.0)
+        sim.updateCursor(to: pos + Vec2(x: 40, y: 0), dt: 1.0 / 60.0)
+        sim.step(dt: 1.0 / 60.0)
+        sim.triggerPlayfulReaction()
+        for _ in 0..<60 {
+            sim.step(dt: 1.0 / 60.0)
+        }
+        XCTAssertTrue(sim.spider.inkRipples.isEmpty, "Reduce Motion must not spawn ink ripples")
+    }
+
+    func testReduceMotionCapsSpiderSpeedAtSixtyPercent() {
+        func maxStepSpeed(reduceMotion: Bool) -> Double {
+            var sim = WorldSimulation(
+                bounds: Rect2(x: 0, y: 0, width: 1200, height: 800),
+                settings: SpiderSettings(species: .orbWeaver, homeCorner: .topRight, territorySpan: .fullTop, ambientBugsEnabled: false),
+                prebuildWebFraction: 1.0
+            )
+            sim.reduceMotion = reduceMotion
+            let target = Vec2(x: 40, y: 40)
+            let dt = 1.0 / 60.0
+            var maxSpeed = 0.0
+            var prev = sim.spider.position
+            for _ in 0..<300 {
+                sim.spider.activity = .roaming(target: target)
+                sim.spider.idleTimer = 0
+                sim.step(dt: dt)
+                maxSpeed = max(maxSpeed, sim.spider.position.distance(to: prev) / dt)
+                prev = sim.spider.position
+            }
+            return maxSpeed
+        }
+
+        let normalMax = maxStepSpeed(reduceMotion: false)
+        let reducedMax = maxStepSpeed(reduceMotion: true)
+        XCTAssertGreaterThan(normalMax, 1.0)
+        XCTAssertLessThanOrEqual(
+            reducedMax,
+            normalMax * 0.6 + 0.5,
+            "Reduce Motion spider speed \(reducedMax) exceeded 0.6x normal max \(normalMax)"
+        )
+    }
 }
