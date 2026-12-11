@@ -1,0 +1,19 @@
+# Build & package artifacts (kept local)
+.build/
+.swiftpm/
+build/
+dist/
+*.app/
+*.dmg
+*.zip
+*.log
+
+# Local scratch / private notes
+private/
+
+# macOS & Xcode
+.DS_Store
+*.xcodeproj/
+*.xcworkspace/
+xcuserdata/
+DerivedData/
