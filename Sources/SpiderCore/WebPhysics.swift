@@ -118,6 +118,22 @@ public struct WebSystem: Sendable {
     public private(set) var isUniformCanopy: Bool = false
     private var sagDirectionY: Double = -1.0
     private var ambientWindTime: Double = 0
+    private var rngState: UInt64 = 0xA5A5_1234_9876_5432
+
+    private mutating func randUnit() -> Double {
+        var x = rngState
+        if x == 0 { x = 0x9E37_79B9_7F4A_7C15 }
+        x ^= x >> 12
+        x ^= x << 25
+        x ^= x >> 27
+        rngState = x
+        let v = x &* 2685821657736338717
+        return Double(v >> 11) / Double(1 << 53)
+    }
+
+    private mutating func randRange(_ lo: Double, _ hi: Double) -> Double {
+        lo + randUnit() * (hi - lo)
+    }
 
     public struct DanglingThread: Equatable, Sendable {
         public let anchorNode: Int
@@ -147,6 +163,8 @@ public struct WebSystem: Sendable {
         kineticEnergy = 0
 
         let profile = species.profile
+        // Fresh random seed on every build so every single web is genuinely unique!
+        rngState = UInt64.random(in: 1...UInt64.max)
         hasStabilimentum = profile.hasStabilimentum && territorySpan == .corner
         sagDirectionY = corner.isTop ? -1.0 : 1.0
 
@@ -195,15 +213,16 @@ public struct WebSystem: Sendable {
         profile: SpeciesProfile,
         sizeScale: Double
     ) {
-        let maxAllowed = min(bounds.width, bounds.height) * 0.86
-        let radius = Math2D.clamp(profile.webRadius * (0.78 + 0.22 * sizeScale), min: 85, max: maxAllowed)
+        let maxAllowed = min(bounds.width, bounds.height) * 0.72
+        let radius = Math2D.clamp(profile.webRadius * (0.76 + 0.22 * sizeScale) * randRange(0.88, 1.12), min: 80, max: maxAllowed)
         self.webRadius = radius
 
         let cornerPt = corner.cornerPoint(in: bounds)
         let inward = corner.inwardDiagonal
-        let hubOffset = radius * (profile.prefersHammock ? 0.24 : 0.28)
-        let hubPos = bounds.clamped(cornerPt + inward * hubOffset, inset: 12)
-        self.retreatPosition = bounds.clamped(cornerPt + inward * 14, inset: 6)
+        let hubOffset = radius * (profile.prefersHammock ? randRange(0.22, 0.30) : randRange(0.25, 0.34))
+        let hubJitter = Vec2(x: randRange(-10, 10), y: randRange(-10, 10))
+        let hubPos = bounds.clamped(cornerPt + inward * hubOffset + hubJitter, inset: 46)
+        self.retreatPosition = bounds.clamped(cornerPt + inward * 24, inset: 22)
 
         hubNodeIndex = nodes.count
         nodes.append(WebNode(id: hubNodeIndex, position: hubPos, isPinned: false, isHub: true, ringIndex: 0, spokeIndex: -1, mass: 1.5))
@@ -214,7 +233,7 @@ public struct WebSystem: Sendable {
         let wallDirV = Vec2(x: 0, y: corner.isTop ? 1 : -1)
         for wallDir in [wallDirH, wallDirV] {
             let wallDist = abs(wallDir.x) > 0.5 ? abs(cornerPt.x - hubPos.x) : abs(cornerPt.y - hubPos.y)
-            let wallAnchorPos = bounds.clamped(hubPos + wallDir * max(12, wallDist), inset: 1)
+            let wallAnchorPos = bounds.clamped(hubPos + wallDir * max(12, wallDist), inset: 2)
             let anchorIdx = nodes.count
             nodes.append(WebNode(id: anchorIdx, position: wallAnchorPos, isPinned: true, isHub: false, ringIndex: 0, spokeIndex: -1, mass: 1.0))
             strands.append(WebStrand(
@@ -224,32 +243,32 @@ public struct WebSystem: Sendable {
             ))
         }
 
-        let spokeCount = max(5, profile.spokeCount)
-        let ringCount = max(3, profile.ringCount)
+        let spokeCount = max(5, profile.spokeCount + (randUnit() < 0.35 ? -1 : (randUnit() > 0.65 ? 1 : 0)))
+        let ringCount = max(3, profile.ringCount + (randUnit() < 0.3 ? -1 : 0))
         let sweep = corner.sweepAngles
         var ringNodes: [[Int]] = Array(repeating: [], count: spokeCount)
 
         for s in 0..<spokeCount {
             let frac = Double(s) / Double(spokeCount - 1)
-            let angleJitter = (s == 0 || s == spokeCount - 1) ? 0.0 : sin(Double(s) * 2.67 + 0.9) * 0.04
+            let angleJitter = (s == 0 || s == spokeCount - 1) ? 0.0 : randRange(-0.085, 0.085)
             let angle = Math2D.lerp(sweep.start, sweep.end, t: frac) + angleJitter
             let dir = Vec2.fromAngle(angle)
 
             let outerPos: Vec2
             if s == 0 || s == spokeCount - 1 {
-                outerPos = bounds.clamped(cornerPt + dir * radius, inset: 2)
+                outerPos = bounds.clamped(cornerPt + dir * (radius * randRange(0.88, 1.06)), inset: 4)
             } else {
-                let organic = 0.88 + 0.14 * sin(Double(s) * 1.93 + 0.4)
-                outerPos = bounds.clamped(hubPos + dir * (radius * 0.72 * organic), inset: 4)
+                let organic = randRange(0.76, 1.06)
+                outerPos = bounds.clamped(hubPos + dir * (radius * 0.72 * organic), inset: 42)
             }
 
             var prevNodeIdx = hubNodeIndex
             for r in 1...ringCount {
-                let t = pow(Double(r) / Double(ringCount), 1.25)
+                let t = pow(Double(r) / Double(ringCount), randRange(1.16, 1.32))
                 var pos = Vec2.lerp(hubPos, outerPos, t: t)
                 let isOuter = (r == ringCount)
                 if !isOuter {
-                    pos += dir.perpendicular() * (sin(Double(s * 11 + r * 7)) * 1.5)
+                    pos += dir.perpendicular() * randRange(-3.2, 3.2)
                 }
                 let nodeIdx = nodes.count
                 nodes.append(WebNode(id: nodeIdx, position: pos, isPinned: isOuter, isHub: false, ringIndex: r, spokeIndex: s, mass: isOuter ? 1.0 : 0.9))
@@ -272,10 +291,12 @@ public struct WebSystem: Sendable {
             let forward = (r % 2 == 0)
             let spokePairs: [Int] = forward ? Array(0..<(spokeCount - 1)) : Array((0..<(spokeCount - 1)).reversed())
             for s in spokePairs {
+                // Occasional organic gap on outermost interior spiral gives handmade realism
+                if !isOutermost && r > 1 && randUnit() < 0.06 { continue }
                 let a = ringNodes[s][r]
                 let b = ringNodes[s + 1][r]
                 let strandId = strands.count
-                let sag = isOutermost ? profile.catenarySag * 0.45 : profile.catenarySag * (0.85 + 0.3 * sin(Double(r * 3 + s)))
+                let sag = isOutermost ? profile.catenarySag * randRange(0.4, 0.7) : profile.catenarySag * randRange(0.7, 1.45)
                 strands.append(WebStrand(
                     id: strandId, a: a, b: b,
                     restLength: nodes[a].position.distance(to: nodes[b].position),
@@ -301,34 +322,43 @@ public struct WebSystem: Sendable {
         let sagDir: Double = corner.isTop ? -1.0 : 1.0
         let width = bounds.width
         let baseDepth = Math2D.clamp(
-            (profile.prefersHammock ? 96.0 : 158.0) * (0.82 + 0.18 * sizeScale),
-            min: 80,
-            max: bounds.height * 0.64
+            (profile.prefersHammock ? 96.0 : 154.0) * (0.82 + 0.18 * sizeScale),
+            min: 76,
+            max: bounds.height - 62
         )
         self.webRadius = baseDepth
 
-        // Organic overlapping fanned arches across the whole width (angled diagonal ribs, never vertical columns!)
-        let archCount = max(3, min(11, Int(round(width / 155.0))))
-        let spokesPerArch = 4 // Fan ribs per arch that angle diagonally outward & connect smoothly to neighbors
-        let ringCount = profile.prefersHammock ? 4 : 5
+        // Randomized organic overlapping arches (variable widths, depths, and spoke counts per build!)
+        let archCount = max(3, min(10, Int(round(width / randRange(145, 195)))))
+        var splitPoints: [Double] = [bounds.minX + 6]
+        var weights: [Double] = []
+        for _ in 0..<archCount { weights.append(randRange(0.65, 1.45)) }
+        let totalW = weights.reduce(0, +)
+        var acc = 0.0
+        for w in weights {
+            acc += w
+            splitPoints.append(Math2D.lerp(bounds.minX + 6, bounds.maxX - 6, t: acc / totalW))
+        }
 
-        // Track edge-most spoke nodes of previous arch so adjacent arches stitch seamlessly together!
+        let ringCount = profile.prefersHammock ? 4 : 5
         var prevRightEdgeNodes: [Int] = []
         var allArchColumnOrder: [[Int]] = []
 
         for a in 0..<archCount {
-            let leftX = Math2D.lerp(bounds.minX + 4, bounds.maxX - 4, t: Double(a) / Double(archCount))
-            let rightX = Math2D.lerp(bounds.minX + 4, bounds.maxX - 4, t: Double(a + 1) / Double(archCount))
+            let leftX = splitPoints[a]
+            let rightX = splitPoints[a + 1]
             let midX = (leftX + rightX) * 0.5
             let archWidth = rightX - leftX
+            let spokesPerArch = randUnit() < 0.4 ? 3 : (randUnit() < 0.75 ? 4 : 5)
 
-            // Slight organic variation in arch depth (deeper near screen corners, flowing naturally across middle)
             let normPos = (Double(a) + 0.5) / Double(archCount)
-            let edgeBoost = (1.0 - sin(normPos * .pi)) * 0.26
-            let archDepth = baseDepth * (0.78 + edgeBoost + 0.12 * sin(Double(a) * 2.1 + 0.5))
+            let edgeBoost = (1.0 - sin(normPos * .pi)) * 0.22
+            let archDepth = min(bounds.height - 54, baseDepth * (0.64 + edgeBoost + randRange(0.0, 0.42)))
 
-            // Apex hub sits tucked near the top edge (not straight down), radiating diagonal silk ribs outward!
-            let apexPos = Vec2(x: midX + sin(Double(a) * 1.7) * (archWidth * 0.08), y: edgeY + sagDir * 10.0)
+            let apexPos = Vec2(
+                x: Math2D.clamp(midX + randRange(-archWidth * 0.22, archWidth * 0.22), min: leftX + 12, max: rightX - 12),
+                y: edgeY + sagDir * randRange(4.0, 18.0)
+            )
             let apexIdx = nodes.count
             nodes.append(WebNode(id: apexIdx, position: apexPos, isPinned: true, isHub: false, ringIndex: 0, spokeIndex: a, mass: 1.0))
 
@@ -337,24 +367,22 @@ public struct WebSystem: Sendable {
 
             for s in 0..<spokesPerArch {
                 let sFrac = Double(s) / Double(spokesPerArch - 1)
-                // Diagonal fan angles from left-downward to right-downward (never straight vertical!)
                 let targetX = Math2D.lerp(leftX, rightX, t: sFrac)
-                let spokeDepth = archDepth * (0.72 + 0.34 * sin(sFrac * .pi))
+                let spokeDepth = archDepth * (0.62 + 0.40 * sin(sFrac * .pi) * randRange(0.82, 1.18))
                 let outerPos = Vec2(
-                    x: Math2D.clamp(targetX + (sFrac - 0.5) * 14.0, min: bounds.minX + 3, max: bounds.maxX - 3),
-                    y: edgeY + sagDir * spokeDepth
+                    x: Math2D.clamp(targetX + randRange(-14, 14), min: bounds.minX + 6, max: bounds.maxX - 6),
+                    y: Math2D.clamp(edgeY + sagDir * spokeDepth, min: bounds.minY + 46, max: bounds.maxY - 6)
                 )
 
                 var prevIdx = apexIdx
                 for r in 1...ringCount {
-                    // Reuse neighbor's right-edge node on the leftmost spoke so arches merge into ONE continuous web!
                     let nodeIdx: Int
                     if s == 0 && !prevRightEdgeNodes.isEmpty && r - 1 < prevRightEdgeNodes.count {
                         nodeIdx = prevRightEdgeNodes[r - 1]
                     } else {
-                        let t = pow(Double(r) / Double(ringCount), 1.18)
-                        let organicShift = sin(Double(a * 5 + s * 7 + r * 11)) * 2.6
-                        let pos = Vec2.lerp(apexPos, outerPos, t: t) + Vec2(x: organicShift, y: 0)
+                        let t = pow(Double(r) / Double(ringCount), randRange(1.08, 1.28))
+                        let organicShift = Vec2(x: randRange(-4.5, 4.5), y: randRange(-3.0, 3.0))
+                        let pos = bounds.clamped(Vec2.lerp(apexPos, outerPos, t: t) + organicShift, inset: 6)
                         let isPinned = (r == ringCount && (a == 0 && s == 0 || a == archCount - 1 && s == spokesPerArch - 1))
                         nodeIdx = nodes.count
                         nodes.append(WebNode(
@@ -364,7 +392,6 @@ public struct WebSystem: Sendable {
                     }
                     archGrid[s].append(nodeIdx)
 
-                    // Only add spoke if not already created by neighbor
                     if !(s == 0 && !prevRightEdgeNodes.isEmpty && r > 1) {
                         let strandId = strands.count
                         strands.append(WebStrand(
@@ -379,10 +406,11 @@ public struct WebSystem: Sendable {
                 }
             }
 
-            // Connect curved scalloped capture arcs across the diagonal fan ribs
             for r in 0..<ringCount {
                 let isOuterEdge = (r == ringCount - 1)
                 for s in 0..<(spokesPerArch - 1) {
+                    // Occasional organic missing inner cross-strand breaks grid uniformity!
+                    if !isOuterEdge && r > 0 && randUnit() < 0.09 { continue }
                     let nodeA = archGrid[s][r]
                     let nodeB = archGrid[s + 1][r]
                     let strandId = strands.count
@@ -390,7 +418,7 @@ public struct WebSystem: Sendable {
                         id: strandId, a: nodeA, b: nodeB,
                         restLength: nodes[nodeA].position.distance(to: nodes[nodeB].position),
                         kind: isOuterEdge ? .anchor : .spiral,
-                        catenarySag: isOuterEdge ? 0.22 : 0.14,
+                        catenarySag: isOuterEdge ? randRange(0.16, 0.28) : randRange(0.08, 0.19),
                         isBuilt: false
                     ))
                     archStrands.append(strandId)
@@ -400,7 +428,6 @@ public struct WebSystem: Sendable {
             prevRightEdgeNodes = archGrid[spokesPerArch - 1]
             allArchColumnOrder.append(archStrands)
 
-            // Add organic patrol/jump waypoint near center of each arch
             let midSpoke = spokesPerArch / 2
             let midRing = max(1, ringCount / 2)
             patrolWaypoints.append(nodes[archGrid[midSpoke][midRing]].position)
@@ -456,11 +483,14 @@ public struct WebSystem: Sendable {
         isUniformCanopy = false
 
         let profile = species.profile
+        rngState = UInt64.random(in: 1...UInt64.max)
         hasStabilimentum = profile.hasStabilimentum
-        let radius = Math2D.clamp(profile.webRadius * 0.56 * (0.8 + 0.2 * sizeScale), min: 65, max: min(bounds.width, bounds.height) * 0.44)
+        // Keep floating web well inside window margin so spider legs never clip at window borders!
+        let maxSafeRadius = max(55.0, min(bounds.width, bounds.height) * 0.5 - 52.0)
+        let radius = Math2D.clamp(profile.webRadius * 0.54 * (0.8 + 0.2 * sizeScale), min: 55, max: maxSafeRadius)
         self.webRadius = radius
 
-        let hubPos = bounds.clamped(center, inset: 24)
+        let hubPos = bounds.clamped(center, inset: 56)
         self.cornerAnchor = hubPos
         self.retreatPosition = hubPos
 
@@ -468,14 +498,14 @@ public struct WebSystem: Sendable {
         nodes.append(WebNode(id: hubNodeIndex, position: hubPos, isPinned: false, isHub: true, ringIndex: 0, spokeIndex: -1, mass: 1.5))
         patrolWaypoints.append(hubPos)
 
-        let spokeCount = max(7, profile.spokeCount)
-        let ringCount = max(4, min(7, profile.ringCount))
+        let spokeCount = max(6, profile.spokeCount + (randUnit() < 0.4 ? -1 : 0))
+        let ringCount = max(4, min(6, profile.ringCount))
         var ringNodes: [[Int]] = Array(repeating: [], count: spokeCount)
 
         for s in 0..<spokeCount {
-            let angle = (Double(s) / Double(spokeCount)) * 2.0 * .pi + sin(Double(s) * 2.1) * 0.06
+            let angle = (Double(s) / Double(spokeCount)) * 2.0 * .pi + randRange(-0.14, 0.14)
             let dir = Vec2.fromAngle(angle)
-            let outerPos = bounds.clamped(hubPos + dir * (radius * (0.88 + 0.14 * sin(Double(s) * 1.9))), inset: 4)
+            let outerPos = bounds.clamped(hubPos + dir * (radius * randRange(0.78, 1.08)), inset: 46)
 
             var prevIdx = hubNodeIndex
             for r in 1...ringCount {

@@ -275,17 +275,12 @@ public struct SpiderAgent: Sendable {
             }
         }
 
-        // Fast swipe startle
+        // Only allow top-edge peek-off when actually anchored to a top screen edge (never clip mid-screen!)
         if distToCursor < dangerRadius && cursorSpeed > fleeSpeedThreshold {
             if settings.species == .inkMinimal {
                 let away = (position - cursor).normalized
                 spawnInkRipple()
-                activity = .roaming(target: bounds.clamped(position + away * 65, inset: 16))
-            } else if cursorSpeed > fleeSpeedThreshold * 1.55 && settings.homeCorner.isTop {
-                let edgeX = Math2D.clamp(position.x, min: bounds.minX + 36, max: bounds.maxX - 36)
-                activity = .peeking(edgePos: Vec2(x: edgeX, y: bounds.maxY + 18), timer: 2.0, phase: .dartingOut)
-                draglineAnchor = nil
-                webZipLineEnd = nil
+                activity = .roaming(target: bounds.clamped(position + away * 65, inset: 44))
             } else if case .fleeing = activity {
                 // already fleeing
             } else {
@@ -757,8 +752,10 @@ public struct SpiderAgent: Sendable {
         eyeSquint = Math2D.lerp(eyeSquint, desiredSquint, t: min(1.0, dt * 7.0))
         headTilt = Math2D.lerp(headTilt, desiredHeadTilt, t: min(1.0, dt * 6.0))
 
+        // Keep spider body AND all 8 legs strictly inside the overlay window so it NEVER gets sliced off at an edge!
         if !allowOutOfBounds {
-            position = bounds.clamped(position, inset: 10)
+            let legSafeMargin = min(min(bounds.width, bounds.height) * 0.22, 42.0 * settings.sizeScale)
+            position = bounds.clamped(position, inset: legSafeMargin)
         }
 
         if hopOffset == 0 && !allowOutOfBounds {

@@ -64,9 +64,10 @@ public struct WorldSimulation: Sendable {
     }
 
     public mutating func setWebFill(_ fraction: Double) {
-        web.setBuiltFraction(fraction)
         if fraction <= 0.01 {
-            spider.activity = .perched
+            rebuildWeb(prebuildFraction: 0.0)
+        } else {
+            web.setBuiltFraction(fraction)
         }
     }
 

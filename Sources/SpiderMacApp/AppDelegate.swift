@@ -62,20 +62,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         switch settings.territorySpan {
         case .corner:
-            let size = min(340.0, min(vf.width, vf.height) * 0.6)
+            let size = min(400.0, min(vf.width, vf.height) * 0.65)
             let x = settings.homeCorner.isLeft ? vf.minX : (vf.maxX - size)
             let y = settings.homeCorner.isTop ? (vf.maxY - size) : vf.minY
             return NSRect(x: x, y: y, width: size, height: size)
 
         case .halfTop:
-            let w = vf.width * 0.52
-            let h = min(320.0, vf.height * 0.45)
+            let w = vf.width * 0.54
+            let h = min(380.0, vf.height * 0.52)
             let x = settings.homeCorner.isLeft ? vf.minX : (vf.maxX - w)
             let y = settings.homeCorner.isTop ? (vf.maxY - h) : vf.minY
             return NSRect(x: x, y: y, width: w, height: h)
 
         case .fullTop:
-            let h = min(320.0, vf.height * 0.45)
+            let h = min(380.0, vf.height * 0.52)
             let y = settings.homeCorner.isTop ? (vf.maxY - h) : vf.minY
             return NSRect(x: vf.minX, y: y, width: vf.width, height: h)
 
@@ -89,7 +89,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 maxX = max(maxX, sc.visibleFrame.maxX)
                 topY = max(topY, sc.visibleFrame.maxY)
             }
-            let h = min(320.0, vf.height * 0.45)
+            let h = min(380.0, vf.height * 0.52)
             return NSRect(x: minX, y: topY - h, width: maxX - minX, height: h)
         }
     }
@@ -194,7 +194,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     x: window.frame.origin.x + CGFloat(self.simulation.spider.position.x),
                     y: window.frame.origin.y + CGFloat(self.simulation.spider.position.y)
                 )
-                let boxSize = min(340.0, min(vf.width, vf.height) * 0.6)
+                let boxSize = min(400.0, min(vf.width, vf.height) * 0.65)
                 let newX = max(vf.minX, min(vf.maxX - boxSize, dropGlobal.x - boxSize * 0.5))
                 let newY = max(vf.minY, min(vf.maxY - boxSize, dropGlobal.y - boxSize * 0.5))
                 let newFrame = NSRect(x: newX, y: newY, width: boxSize, height: boxSize)
