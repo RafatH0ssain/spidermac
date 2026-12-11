@@ -177,4 +177,27 @@ final class SpiderBrainTests: XCTestCase {
         let dist = sim.spider.position.distance(to: sim.companions[0].agent.position)
         XCTAssertGreaterThan(dist, 30.0, "Personal-space separation should prevent spiders from stacking on the same pixel")
     }
+
+    func testOptionDragBugDropsAndSnagsIntoWeb() {
+        var sim = WorldSimulation(bounds: Rect2(x: 0, y: 0, width: 400, height: 400), prebuildWebFraction: 1.0)
+        let bug = sim.spawnBug(kind: .moth)
+        XCTAssertTrue(sim.isCursorOverDraggable(bug.position))
+        let isSpider = sim.beginInteractiveDrag(at: bug.position)
+        XCTAssertFalse(isSpider)
+        XCTAssertEqual(sim.draggedBugId, bug.id)
+
+        // Drag bug directly onto an active spiral strand and drop it
+        if let spiral = sim.web.strands.first(where: { $0.kind == .spiral && $0.isActive }) {
+            let strandPt = sim.web.nodes[spiral.a].position
+            sim.updateInteractiveDrag(to: strandPt)
+            _ = sim.endInteractiveDrag()
+            XCTAssertNil(sim.draggedBugId)
+            let updatedBug = sim.bugs.bugs.first(where: { $0.id == bug.id })
+            if case .trapped = updatedBug?.state {
+                // Expected: bug snagged right into the web!
+            } else {
+                XCTFail("Expected dropped bug to snag into the web, got \(String(describing: updatedBug?.state))")
+            }
+        }
+    }
 }

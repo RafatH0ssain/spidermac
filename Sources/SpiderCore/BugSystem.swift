@@ -11,6 +11,7 @@ public enum BugKind: String, CaseIterable, Sendable {
 
 public enum BugState: Equatable, Sendable {
     case flying
+    case dragged
     case trapped(nodeIndex: Int)
     case wrapped(progress: Double)
     case consumed
@@ -128,6 +129,48 @@ public struct BugSystem: Sendable {
         nextId += 1
         bugs.append(bug)
         return bug
+    }
+
+    public func bugId(at point: Vec2, hitRadius: Double = 24.0) -> Int? {
+        let rSq = hitRadius * hitRadius
+        return bugs.first(where: { $0.position.distanceSquared(to: point) <= rSq && $0.state != .consumed })?.id
+    }
+
+    public mutating func beginDrag(id: Int, at point: Vec2) {
+        guard let idx = bugs.firstIndex(where: { $0.id == id }) else { return }
+        bugs[idx].state = .dragged
+        bugs[idx].position = point
+        bugs[idx].velocity = .zero
+        bugs[idx].life = max(bugs[idx].life, 25.0)
+    }
+
+    public mutating func updateDrag(id: Int, to point: Vec2) {
+        guard let idx = bugs.firstIndex(where: { $0.id == id }) else { return }
+        bugs[idx].position = point
+    }
+
+    @discardableResult
+    public mutating func endDrag(id: Int, web: inout WebSystem) -> WebVibrationEvent? {
+        guard let idx = bugs.firstIndex(where: { $0.id == id }) else { return nil }
+        let pos = bugs[idx].position
+        // If dropped onto the web, snag it immediately and pluck the silk so spiders rush over!
+        if let snagNode = web.findSnagNode(near: pos, radius: 28.0) {
+            bugs[idx].state = .trapped(nodeIndex: snagNode)
+            bugs[idx].velocity = .zero
+            bugs[idx].struggleTimer = 0.0
+            bugs[idx].life = max(bugs[idx].life, 28.0)
+            web.pluckNode(snagNode, impulse: Vec2(x: 2.4, y: -2.4))
+            return WebVibrationEvent(
+                position: web.nodes[snagNode].position,
+                intensity: 0.95,
+                nodeIndex: snagNode,
+                source: .bug
+            )
+        } else {
+            bugs[idx].state = .flying
+            bugs[idx].velocity = Vec2(x: 20, y: 15)
+            return nil
+        }
     }
 
     public mutating func setBugWrapped(id: Int, progress: Double) {
@@ -271,6 +314,10 @@ public struct BugSystem: Sendable {
                     // Escapes if ignored for too long
                     bugs.remove(at: i)
                 }
+
+            case .dragged:
+                // Glued under user's cursor with fluttering wings until released
+                break
 
             case .wrapped:
                 // Prevent abandoned wrapped bugs from leaking permanently if spider was interrupted

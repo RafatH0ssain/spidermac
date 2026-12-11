@@ -126,7 +126,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         canvasView?.cancelActiveDrag()
         if isDraggingSpider {
             isDraggingSpider = false
-            simulation.endSpiderDrag()
+            _ = simulation.endInteractiveDrag()
         }
         overlayWindow?.ignoresMouseEvents = true
         if isExpandedForDrag, let restore = preDragWindowFrame, let window = overlayWindow {
@@ -210,7 +210,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             )
         }
         canvas.hitTestSpider = { [weak self] pt in
-            self?.simulation.isCursorOverSpider(pt) ?? false
+            self?.simulation.isCursorOverDraggable(pt) ?? false
         }
 
         canvas.onDragBegan = { [weak self] pt in
@@ -220,7 +220,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
             }
 
-            // Expand to union of current frame and cursor screen (or all screens) so spider can be dragged anywhere!
+            // Expand to full screen when dragging a spider (or bug across screen) so user can drag freely!
             let oldFrame = window.frame
             self.preDragWindowFrame = oldFrame
             var fullFrame = screen.visibleFrame.union(oldFrame)
@@ -241,9 +241,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     by: delta,
                     newBounds: Rect2(x: 0, y: 0, width: Double(fullFrame.width), height: Double(fullFrame.height))
                 )
-                self.simulation.beginSpiderDrag(at: pt + delta)
+                self.simulation.beginInteractiveDrag(at: pt + delta)
             } else {
-                self.simulation.beginSpiderDrag(at: pt)
+                self.simulation.beginInteractiveDrag(at: pt)
             }
             self.updateTimerCadence()
             self.canvasView?.needsDisplay = true
@@ -256,7 +256,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 x: Double(globalPt.x - window.frame.origin.x),
                 y: Double(globalPt.y - window.frame.origin.y)
             )
-            self.simulation.updateSpiderDrag(to: localPt)
+            self.simulation.updateInteractiveDrag(to: localPt)
             self.canvasView?.needsDisplay = true
         }
 
@@ -265,7 +265,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.isDraggingSpider = false
             window.ignoresMouseEvents = true
 
-            if self.simulation.settings.stayWhereDropped, let screen = self.screenContainingCursor() {
+            let wasSpiderDrag = (self.simulation.draggedBugId == nil)
+            if wasSpiderDrag && self.simulation.settings.stayWhereDropped, let screen = self.screenContainingCursor() {
                 let vf = screen.visibleFrame
                 let dropGlobal = NSPoint(
                     x: window.frame.origin.x + CGFloat(self.simulation.spider.position.x),
@@ -285,7 +286,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     newBounds: Rect2(x: 0, y: 0, width: Double(boxSize), height: Double(boxSize))
                 )
             } else {
-                self.simulation.endSpiderDrag()
+                _ = self.simulation.endInteractiveDrag()
+                // If we dragged a bug (not the spider), immediately shrink window back to lean territory frame
+                if !wasSpiderDrag, self.isExpandedForDrag, let restore = self.preDragWindowFrame {
+                    let delta = Vec2(
+                        x: Double(window.frame.origin.x - restore.origin.x),
+                        y: Double(window.frame.origin.y - restore.origin.y)
+                    )
+                    self.isExpandedForDrag = false
+                    self.preDragWindowFrame = nil
+                    window.setFrame(restore, display: false)
+                    self.simulation.shiftOrigin(
+                        by: delta,
+                        newBounds: Rect2(x: 0, y: 0, width: Double(restore.width), height: Double(restore.height))
+                    )
+                }
             }
             self.updateTimerCadence()
             self.canvasView?.needsDisplay = true
@@ -450,7 +465,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
             if simulation.settings.interactiveDragEnabled {
                 let optionHeld = flags.contains(.option)
-                let shouldCapture = isDraggingSpider || (optionHeld && simulation.isCursorOverSpider(localPt))
+                let shouldCapture = isDraggingSpider || (optionHeld && simulation.isCursorOverDraggable(localPt))
                 if window.ignoresMouseEvents == shouldCapture {
                     window.ignoresMouseEvents = !shouldCapture
                 }

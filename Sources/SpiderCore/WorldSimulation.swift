@@ -15,6 +15,7 @@ public struct WorldSimulation: Sendable {
     private var lastSteppedCursorPosition: Vec2
     public private(set) var cursorSpeed: Double = 0
     public var isLureActive: Bool = false
+    public private(set) var draggedBugId: Int? = nil
     public private(set) var lastFrameEvents: FrameFeedbackEvents = FrameFeedbackEvents()
     public private(set) var elapsedTime: Double = 0
 
@@ -254,7 +255,46 @@ public struct WorldSimulation: Sendable {
         return point.distance(to: spider.position) <= hitRadius
     }
 
+    public func isCursorOverDraggable(_ point: Vec2) -> Bool {
+        if isCursorOverSpider(point) { return true }
+        return bugs.bugId(at: point, hitRadius: 24.0) != nil
+    }
+
+    /// Starts dragging either a bug (if directly under cursor) or the spider. Returns true if dragging the spider.
+    @discardableResult
+    public mutating func beginInteractiveDrag(at point: Vec2) -> Bool {
+        if let bugId = bugs.bugId(at: point, hitRadius: 24.0) {
+            draggedBugId = bugId
+            bugs.beginDrag(id: bugId, at: point)
+            return false
+        }
+        draggedBugId = nil
+        spider.beginDangle(at: point, anchor: web.hubPosition)
+        return true
+    }
+
+    public mutating func updateInteractiveDrag(to point: Vec2, dt: Double = 1.0 / 36.0) {
+        if let bugId = draggedBugId {
+            bugs.updateDrag(id: bugId, to: point)
+        } else {
+            spider.updateDangle(to: point, dt: dt)
+        }
+    }
+
+    /// Ends active drag. Returns true if a spider was being dragged (false if a bug was dropped).
+    @discardableResult
+    public mutating func endInteractiveDrag() -> Bool {
+        if let bugId = draggedBugId {
+            draggedBugId = nil
+            _ = bugs.endDrag(id: bugId, web: &web)
+            return false
+        }
+        spider.releaseDangle()
+        return true
+    }
+
     public mutating func beginSpiderDrag(at point: Vec2) {
+        draggedBugId = nil
         spider.beginDangle(at: point, anchor: web.hubPosition)
     }
 
