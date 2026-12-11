@@ -34,7 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             bounds: localBounds,
             settings: savedSettings,
             stats: savedStats,
-            prebuildWebFraction: 0.88
+            prebuildWebFraction: 0.25
         )
 
         viewModel = SpiderAppViewModel(settings: savedSettings, stats: savedStats)
@@ -122,16 +122,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.canvasView?.needsDisplay = true
         }
 
-        viewModel.onRebuildWeb = { [weak self] in
+        viewModel.onSetWebFill = { [weak self] fraction in
             guard let self else { return }
-            self.simulation.rebuildWeb(prebuildFraction: 0.0)
-            self.canvasView?.simulation = self.simulation
-            self.canvasView?.needsDisplay = true
-        }
-
-        viewModel.onClearWeb = { [weak self] in
-            guard let self else { return }
-            self.simulation.clearWeb()
+            self.simulation.setWebFill(fraction)
             self.canvasView?.simulation = self.simulation
             self.canvasView?.needsDisplay = true
         }

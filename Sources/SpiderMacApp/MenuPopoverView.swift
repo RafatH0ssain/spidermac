@@ -8,8 +8,7 @@ final class SpiderAppViewModel: ObservableObject {
 
     var onSettingsChanged: ((SpiderSettings) -> Void)?
     var onSpawnBug: (() -> Void)?
-    var onRebuildWeb: (() -> Void)?
-    var onClearWeb: (() -> Void)?
+    var onSetWebFill: ((Double) -> Void)?
     var onQuit: (() -> Void)?
 
     init(settings: SpiderSettings, stats: SpiderStats) {
@@ -20,234 +19,191 @@ final class SpiderAppViewModel: ObservableObject {
     func update(_ transform: (inout SpiderSettings) -> Void) {
         var next = settings
         transform(&next)
-        withAnimation(.spring(response: 0.28, dampingFraction: 1.0)) {
+        withAnimation(.spring(response: 0.26, dampingFraction: 1.0)) {
             settings = next
         }
         onSettingsChanged?(next)
     }
 }
 
-/// Native macOS Control-Center-style popover following Apple design principles:
-/// translucent material, spatial mini-display territory mapping, critically damped springs, zero clipping.
+/// Minimal native macOS menu bar popover: clean hierarchy, custom 5-species spider icons,
+/// instant web-fill presets, zero heavy card clutter, zero text clipping.
 struct MenuPopoverView: View {
     @ObservedObject var viewModel: SpiderAppViewModel
-    @State private var showTuning = false
+    @State private var showOptions = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            // Header
-            HStack(alignment: .center, spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("spidermac")
-                        .font(.system(size: 14, weight: .semibold))
-                        .tracking(-0.2)
-                    Text(viewModel.settings.species.displayName)
-                        .font(.system(size: 11))
+        VStack(alignment: .leading, spacing: 10) {
+            // 1. Species (5 custom spider vector icons, clean native rows)
+            VStack(spacing: 1) {
+                ForEach(SpiderSpecies.allCases) { species in
+                    speciesRow(species)
+                }
+            }
+
+            Divider()
+
+            // 2. Territory & Corner
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    Text("Corner")
+                        .font(.system(size: 12))
                         .foregroundStyle(.secondary)
+                    Spacer()
+                    ForEach(HomeCorner.allCases) { corner in
+                        let selected = viewModel.settings.homeCorner == corner
+                        Button {
+                            viewModel.update { $0.homeCorner = corner }
+                        } label: {
+                            Image(systemName: cornerSymbol(corner))
+                                .font(.system(size: 10, weight: .semibold))
+                                .frame(width: 24, height: 20)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                        .fill(selected ? Color.accentColor : Color.primary.opacity(0.07))
+                                )
+                                .foregroundStyle(selected ? Color.white : Color.primary)
+                        }
+                        .buttonStyle(.plain)
+                        .help(corner.displayName)
+                    }
                 }
-                Spacer()
-                Button {
-                    viewModel.update { $0.isHidden.toggle() }
-                } label: {
-                    Label(viewModel.settings.isHidden ? "Show" : "Hide",
-                          systemImage: viewModel.settings.isHidden ? "eye" : "eye.slash")
-                        .font(.system(size: 11, weight: .medium))
+
+                Picker("", selection: Binding(
+                    get: { viewModel.settings.territorySpan },
+                    set: { span in viewModel.update { $0.territorySpan = span } }
+                )) {
+                    Text("Corner").tag(TerritorySpan.corner)
+                    Text("Half").tag(TerritorySpan.halfTop)
+                    Text("Full").tag(TerritorySpan.fullTop)
+                    Text("All").tag(TerritorySpan.allMonitors)
                 }
-                .buttonStyle(.bordered)
+                .pickerStyle(.segmented)
+                .labelsHidden()
                 .controlSize(.small)
             }
 
-            // Species Selector Card
-            VStack(alignment: .leading, spacing: 4) {
-                sectionHeader("SPECIES")
-                VStack(spacing: 2) {
-                    ForEach(SpiderSpecies.allCases) { species in
-                        speciesRow(species)
-                    }
-                }
-                .padding(4)
-                .background(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(Color.primary.opacity(0.05))
-                )
-            }
+            Divider()
 
-            // Spatial Territory & Corner Card (Visual macOS Display Map — never clips!)
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    sectionHeader("TERRITORY & CORNER")
+            // 3. Instant Web Fill & Bug Action
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 4) {
+                    Text("Web")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
                     Spacer()
-                    Text(viewModel.settings.territorySpan.displayName)
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(.secondary)
-                }
-
-                VStack(spacing: 8) {
-                    MiniDisplayMap(
-                        corner: viewModel.settings.homeCorner,
-                        span: viewModel.settings.territorySpan,
-                        onSelectCorner: { c in viewModel.update { $0.homeCorner = c } }
-                    )
-
-                    // 4 clean span chips
-                    HStack(spacing: 4) {
-                        ForEach(TerritorySpan.allCases) { span in
-                            let active = viewModel.settings.territorySpan == span
-                            Button {
-                                viewModel.update { $0.territorySpan = span }
-                            } label: {
-                                Text(span.displayName)
-                                    .font(.system(size: 10.5, weight: active ? .semibold : .medium))
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 5)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                            .fill(active ? Color.accentColor : Color.primary.opacity(0.06))
-                                    )
-                                    .foregroundStyle(active ? Color.white : Color.primary)
-                            }
-                            .buttonStyle(.plain)
+                    ForEach([(0.0, "0%"), (0.25, "25%"), (0.5, "50%"), (1.0, "100%")], id: \.1) { frac, label in
+                        Button(label) {
+                            viewModel.onSetWebFill?(frac)
                         }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
                     }
-
-                    Text(viewModel.settings.territorySpan.shortDescription)
-                        .font(.system(size: 10))
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(8)
-                .background(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(Color.primary.opacity(0.05))
-                )
-            }
 
-            // Collapsible Fine Tuning (Simplicity first, advanced one click deeper)
-            VStack(alignment: .leading, spacing: 6) {
-                Button {
-                    withAnimation(.spring(response: 0.30, dampingFraction: 1.0)) {
-                        showTuning.toggle()
-                    }
-                } label: {
-                    HStack {
-                        sectionHeader("TUNING & BEHAVIOR")
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(.secondary)
-                            .rotationEffect(.degrees(showTuning ? 90 : 0))
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-
-                if showTuning {
-                    VStack(spacing: 8) {
-                        sliderRow(
-                            label: "Size",
-                            value: Binding(
-                                get: { viewModel.settings.sizeScale },
-                                set: { v in viewModel.update { $0.sizeScale = v } }
-                            ),
-                            range: 0.7...1.5
-                        )
-                        sliderRow(
-                            label: "Web",
-                            value: Binding(
-                                get: { viewModel.settings.webOpacity },
-                                set: { v in viewModel.update { $0.webOpacity = v } }
-                            ),
-                            range: 0.15...1.0
-                        )
-                        sliderRow(
-                            label: "Curiosity",
-                            value: Binding(
-                                get: { viewModel.settings.curiosity },
-                                set: { v in viewModel.update { $0.curiosity = v } }
-                            ),
-                            range: 0.0...1.0
-                        )
-
-                        Divider().opacity(0.4)
-
-                        toggleRow("Ambient Bugs", isOn: Binding(
-                            get: { viewModel.settings.ambientBugsEnabled },
-                            set: { v in viewModel.update { $0.ambientBugsEnabled = v } }
-                        ))
-                        toggleRow("Auto-Hide in Fullscreen", isOn: Binding(
-                            get: { viewModel.settings.autoHideFullscreen },
-                            set: { v in viewModel.update { $0.autoHideFullscreen = v } }
-                        ))
-                        toggleRow("Option-Drag to Dangle (⌥)", isOn: Binding(
-                            get: { viewModel.settings.interactiveDragEnabled },
-                            set: { v in viewModel.update { $0.interactiveDragEnabled = v } }
-                        ))
-                    }
-                    .padding(10)
-                    .background(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(Color.primary.opacity(0.05))
-                    )
-                    .transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
-                }
-            }
-
-            // Quick Actions
-            HStack(spacing: 6) {
                 Button {
                     viewModel.onSpawnBug?()
                 } label: {
-                    Label("Spawn Bug", systemImage: "ant.fill")
-                        .font(.system(size: 11, weight: .medium))
-                        .frame(maxWidth: .infinity)
+                    HStack {
+                        Image(systemName: "ant")
+                            .font(.system(size: 11))
+                        Text("Spawn Bug")
+                            .font(.system(size: 12, weight: .medium))
+                        Spacer()
+                        if viewModel.stats.bugsCaught > 0 {
+                            Text("\(viewModel.stats.bugsCaught)")
+                                .font(.system(size: 11).monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(Color.primary.opacity(0.06))
+                    )
+                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-
-                Button {
-                    viewModel.onRebuildWeb?()
-                } label: {
-                    Label("Rebuild", systemImage: "arrow.clockwise")
-                        .font(.system(size: 11, weight: .medium))
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-
-                Button {
-                    viewModel.onClearWeb?()
-                } label: {
-                    Image(systemName: "trash")
-                        .font(.system(size: 11, weight: .medium))
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .help("Clear Web")
+                .buttonStyle(.plain)
             }
 
-            // Subtle Stats & Quit Footer
-            HStack(spacing: 6) {
-                Text("Caught \(viewModel.stats.bugsCaught) · Spun \(viewModel.stats.strandsSpun) · Repaired \(viewModel.stats.strandsRepaired)")
-                    .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+            Divider()
+
+            // 4. Collapsible Options
+            Button {
+                withAnimation(.spring(response: 0.28, dampingFraction: 1.0)) {
+                    showOptions.toggle()
+                }
+            } label: {
+                HStack {
+                    Text("Options")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.tertiary)
+                        .rotationEffect(.degrees(showOptions ? 90 : 0))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if showOptions {
+                VStack(spacing: 7) {
+                    sliderRow("Size", value: Binding(
+                        get: { viewModel.settings.sizeScale },
+                        set: { v in viewModel.update { $0.sizeScale = v } }
+                    ), range: 0.7...1.5)
+                    sliderRow("Opacity", value: Binding(
+                        get: { viewModel.settings.webOpacity },
+                        set: { v in viewModel.update { $0.webOpacity = v } }
+                    ), range: 0.15...1.0)
+                    sliderRow("Curiosity", value: Binding(
+                        get: { viewModel.settings.curiosity },
+                        set: { v in viewModel.update { $0.curiosity = v } }
+                    ), range: 0.0...1.0)
+
+                    toggleRow("Ambient Bugs", isOn: Binding(
+                        get: { viewModel.settings.ambientBugsEnabled },
+                        set: { v in viewModel.update { $0.ambientBugsEnabled = v } }
+                    ))
+                    toggleRow("Auto-Hide Fullscreen", isOn: Binding(
+                        get: { viewModel.settings.autoHideFullscreen },
+                        set: { v in viewModel.update { $0.autoHideFullscreen = v } }
+                    ))
+                    toggleRow("Option-Drag Dangle", isOn: Binding(
+                        get: { viewModel.settings.interactiveDragEnabled },
+                        set: { v in viewModel.update { $0.interactiveDragEnabled = v } }
+                    ))
+                }
+                .padding(.top, 2)
+                .transition(.opacity)
+            }
+
+            Divider()
+
+            // 5. Minimal Footer
+            HStack {
+                Button(viewModel.settings.isHidden ? "Show Spider" : "Hide Spider") {
+                    viewModel.update { $0.isHidden.toggle() }
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+
                 Spacer()
+
                 Button("Quit") {
                     viewModel.onQuit?()
                 }
                 .buttonStyle(.plain)
-                .font(.system(size: 11, weight: .medium))
+                .font(.system(size: 12))
                 .foregroundStyle(.secondary)
             }
         }
-        .padding(14)
-        .frame(width: 316)
-    }
-
-    private func sectionHeader(_ title: String) -> some View {
-        Text(title)
-            .font(.system(size: 10, weight: .semibold))
-            .tracking(0.5)
-            .foregroundStyle(.secondary)
+        .padding(12)
+        .frame(width: 264)
     }
 
     private func speciesRow(_ species: SpiderSpecies) -> some View {
@@ -255,43 +211,47 @@ struct MenuPopoverView: View {
         return Button {
             viewModel.update { $0.species = species }
         } label: {
-            HStack(spacing: 9) {
-                speciesSwatch(species)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(species.displayName)
-                        .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
-                        .foregroundStyle(.primary)
-                    Text(species.subtitle)
-                        .font(.system(size: 10))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 4)
+            HStack(spacing: 8) {
+                SpiderMiniIcon(species: species)
+                    .frame(width: 20, height: 20)
+                Text(species.displayName)
+                    .font(.system(size: 12.5, weight: isSelected ? .medium : .regular))
+                    .foregroundStyle(.primary)
+                Spacer()
                 if isSelected {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 13))
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(Color.accentColor)
                 }
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 4)
             .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(isSelected ? Color.accentColor.opacity(0.14) : Color.clear)
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(isSelected ? Color.primary.opacity(0.08) : Color.clear)
             )
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
 
-    private func sliderRow(label: String, value: Binding<Double>, range: ClosedRange<Double>) -> some View {
+    private func cornerSymbol(_ corner: HomeCorner) -> String {
+        switch corner {
+        case .topLeft: return "arrow.up.left"
+        case .topRight: return "arrow.up.right"
+        case .bottomLeft: return "arrow.down.left"
+        case .bottomRight: return "arrow.down.right"
+        }
+    }
+
+    private func sliderRow(_ label: String, value: Binding<Double>, range: ClosedRange<Double>) -> some View {
         HStack(spacing: 8) {
             Text(label)
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
-                .frame(width: 56, alignment: .leading)
+                .frame(width: 52, alignment: .leading)
             Slider(value: value, in: range)
-                .controlSize(.small)
+                .controlSize(.mini)
         }
     }
 
@@ -303,123 +263,118 @@ struct MenuPopoverView: View {
         .toggleStyle(.switch)
         .controlSize(.mini)
     }
-
-    @ViewBuilder
-    private func speciesSwatch(_ species: SpiderSpecies) -> some View {
-        switch species {
-        case .orbWeaver:
-            Circle()
-                .fill(LinearGradient(colors: [Color(red: 0.12, green: 0.08, blue: 0.06), Color(red: 0.72, green: 0.54, blue: 0.30)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                .frame(width: 14, height: 14)
-        case .jumpingSpider:
-            Circle()
-                .fill(LinearGradient(colors: [Color(red: 0.06, green: 0.08, blue: 0.10), Color(red: 0.08, green: 0.72, blue: 0.62)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                .frame(width: 14, height: 14)
-        case .inkMinimal:
-            Circle()
-                .fill(Color.primary)
-                .frame(width: 14, height: 14)
-        case .radioactiveOrigin:
-            Circle()
-                .fill(LinearGradient(colors: [Color(red: 0.06, green: 0.18, blue: 0.52), Color(red: 0.92, green: 0.12, blue: 0.18), Color(red: 0.22, green: 0.85, blue: 1.0)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                .frame(width: 14, height: 14)
-        case .suitSpider:
-            Circle()
-                .fill(LinearGradient(colors: [Color(red: 0.86, green: 0.10, blue: 0.16), Color(red: 0.09, green: 0.29, blue: 0.77)], startPoint: .leading, endPoint: .trailing))
-                .frame(width: 14, height: 14)
-        }
-    }
 }
 
-/// Visual spatial mini-display diagram so corner & territory selection maps 1:1 to your screen.
-private struct MiniDisplayMap: View {
-    let corner: HomeCorner
-    let span: TerritorySpan
-    let onSelectCorner: (HomeCorner) -> Void
+/// Custom crisp 20×20 vector spider icon tailored to each of the 5 species.
+private struct SpiderMiniIcon: View {
+    let species: SpiderSpecies
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        GeometryReader { geo in
-            let w = geo.size.width
-            let h = geo.size.height
+        Canvas { ctx, size in
+            let cx = size.width * 0.5
+            let cy = size.height * 0.52
 
-            ZStack {
-                // Screen bezel
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.primary.opacity(0.06))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .strokeBorder(Color.primary.opacity(0.14), lineWidth: 1)
+            let (legColor, abdColor, headColor, accentColor): (Color, Color, Color, Color) = {
+                switch species {
+                case .orbWeaver:
+                    return (
+                        Color(red: 0.24, green: 0.16, blue: 0.11),
+                        Color(red: 0.16, green: 0.11, blue: 0.08),
+                        Color(red: 0.12, green: 0.08, blue: 0.06),
+                        Color(red: 0.80, green: 0.62, blue: 0.34)
                     )
+                case .jumpingSpider:
+                    return (
+                        Color(red: 0.14, green: 0.18, blue: 0.22),
+                        Color(red: 0.10, green: 0.13, blue: 0.16),
+                        Color(red: 0.08, green: 0.20, blue: 0.22),
+                        Color(red: 0.12, green: 0.82, blue: 0.68)
+                    )
+                case .inkMinimal:
+                    let ink = colorScheme == .dark ? Color.white.opacity(0.92) : Color.black.opacity(0.88)
+                    return (ink, ink, ink, Color.clear)
+                case .radioactiveOrigin:
+                    return (
+                        Color(red: 0.10, green: 0.28, blue: 0.72),
+                        Color(red: 0.08, green: 0.20, blue: 0.54),
+                        Color(red: 0.10, green: 0.26, blue: 0.68),
+                        Color(red: 0.94, green: 0.14, blue: 0.20)
+                    )
+                case .suitSpider:
+                    return (
+                        Color(red: 0.86, green: 0.12, blue: 0.18),
+                        Color(red: 0.10, green: 0.30, blue: 0.78),
+                        Color(red: 0.88, green: 0.12, blue: 0.18),
+                        Color.white
+                    )
+                }
+            }()
 
-                // Active territory zone preview
-                territoryZone(w: w, h: h)
+            // 8 bilateral crisp legs
+            let legWidth: CGFloat = species == .jumpingSpider ? 1.5 : 1.15
+            var legs = Path()
+            let pairs: [(CGFloat, CGFloat, CGFloat, CGFloat)] = [
+                (-1.5, -5.5, -6.5, -7.2),
+                (-0.5, -1.8, -7.4, -2.6),
+                ( 0.8,  1.6, -7.2,  2.4),
+                ( 2.0,  4.8, -6.0,  7.4)
+            ]
+            for side in [-1.0, 1.0] {
+                let s = CGFloat(side)
+                for (hy, ky, fx, fy) in pairs {
+                    let start = CGPoint(x: cx + s * 1.6, y: cy + hy)
+                    let knee = CGPoint(x: cx + s * abs(fx) * 0.62, y: cy + ky)
+                    let foot = CGPoint(x: cx + s * abs(fx), y: cy + fy)
+                    legs.move(to: start)
+                    legs.addLine(to: knee)
+                    legs.addLine(to: foot)
+                }
+            }
+            ctx.stroke(legs, with: .color(legColor), style: StrokeStyle(lineWidth: legWidth, lineCap: .round, lineJoin: .round))
 
-                // Subtle macOS menu bar notch hint
-                Capsule()
-                    .fill(Color.primary.opacity(0.22))
-                    .frame(width: 24, height: 3.5)
-                    .position(x: w * 0.5, y: 4)
+            // Abdomen
+            let abdW: CGFloat = species == .jumpingSpider ? 5.6 : 5.4
+            let abdH: CGFloat = species == .jumpingSpider ? 5.8 : 6.8
+            let abdRect = CGRect(x: cx - abdW * 0.5, y: cy + 0.4, width: abdW, height: abdH)
+            ctx.fill(Path(ellipseIn: abdRect), with: .color(abdColor))
 
-                // 4 tappable corner dots
-                cornerDot(.topLeft, x: 16, y: 15)
-                cornerDot(.topRight, x: w - 16, y: 15)
-                cornerDot(.bottomLeft, x: 16, y: h - 14)
-                cornerDot(.bottomRight, x: w - 16, y: h - 14)
+            // Head
+            let headW: CGFloat = species == .jumpingSpider ? 6.0 : 4.4
+            let headH: CGFloat = species == .jumpingSpider ? 4.8 : 4.4
+            let headRect = CGRect(x: cx - headW * 0.5, y: cy - headH + 0.6, width: headW, height: headH)
+            ctx.fill(Path(ellipseIn: headRect), with: .color(headColor))
+
+            // Species signature micro-detail
+            switch species {
+            case .orbWeaver:
+                // Tiny antique-gold cross on back
+                var cross = Path()
+                cross.move(to: CGPoint(x: cx, y: cy + 2.0))
+                cross.addLine(to: CGPoint(x: cx, y: cy + 5.4))
+                cross.move(to: CGPoint(x: cx - 1.4, y: cy + 3.4))
+                cross.addLine(to: CGPoint(x: cx + 1.4, y: cy + 3.4))
+                ctx.stroke(cross, with: .color(accentColor), lineWidth: 1.0)
+            case .jumpingSpider:
+                // Emerald fangs + bright front eyes
+                ctx.fill(Path(ellipseIn: CGRect(x: cx - 2.0, y: cy - 4.0, width: 1.6, height: 1.6)), with: .color(accentColor))
+                ctx.fill(Path(ellipseIn: CGRect(x: cx + 0.4, y: cy - 4.0, width: 1.6, height: 1.6)), with: .color(accentColor))
+            case .inkMinimal:
+                break
+            case .radioactiveOrigin:
+                // Scarlet diamond hourglass on back
+                var d = Path()
+                d.move(to: CGPoint(x: cx, y: cy + 1.8))
+                d.addLine(to: CGPoint(x: cx + 1.7, y: cy + 3.8))
+                d.addLine(to: CGPoint(x: cx, y: cy + 5.8))
+                d.addLine(to: CGPoint(x: cx - 1.7, y: cy + 3.8))
+                d.closeSubpath()
+                ctx.fill(d, with: .color(accentColor))
+            case .suitSpider:
+                // Tiny white Spider-Man lenses on red head
+                ctx.fill(Path(ellipseIn: CGRect(x: cx - 1.9, y: cy - 3.2, width: 1.5, height: 1.2)), with: .color(accentColor))
+                ctx.fill(Path(ellipseIn: CGRect(x: cx + 0.4, y: cy - 3.2, width: 1.5, height: 1.2)), with: .color(accentColor))
             }
         }
-        .frame(height: 62)
-    }
-
-    @ViewBuilder
-    private func territoryZone(w: CGFloat, h: CGFloat) -> some View {
-        switch span {
-        case .corner:
-            let cx: CGFloat = corner.isLeft ? w * 0.18 : w * 0.82
-            let cy: CGFloat = corner.isTop ? h * 0.30 : h * 0.70
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(Color.accentColor.opacity(0.22))
-                .frame(width: w * 0.34, height: h * 0.54)
-                .position(x: cx, y: cy)
-        case .halfTop:
-            let cx: CGFloat = corner.isLeft ? w * 0.26 : w * 0.74
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(Color.accentColor.opacity(0.22))
-                .frame(width: w * 0.50, height: h * 0.44)
-                .position(x: cx, y: h * 0.25)
-        case .fullTop:
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(Color.accentColor.opacity(0.22))
-                .frame(width: w - 6, height: h * 0.44)
-                .position(x: w * 0.5, y: h * 0.25)
-        case .allMonitors:
-            HStack(spacing: 4) {
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .fill(Color.accentColor.opacity(0.24))
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .fill(Color.accentColor.opacity(0.24))
-            }
-            .frame(width: w - 6, height: h * 0.44)
-            .position(x: w * 0.5, y: h * 0.25)
-        }
-    }
-
-    private func cornerDot(_ target: HomeCorner, x: CGFloat, y: CGFloat) -> some View {
-        let isSelected = corner == target
-        return Button {
-            onSelectCorner(target)
-        } label: {
-            Circle()
-                .fill(isSelected ? Color.accentColor : Color.primary.opacity(0.24))
-                .frame(width: isSelected ? 11 : 8, height: isSelected ? 11 : 8)
-                .overlay(
-                    Circle()
-                        .strokeBorder(Color.white.opacity(isSelected ? 0.9 : 0), lineWidth: 1.5)
-                )
-                .frame(width: 24, height: 24)
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .position(x: x, y: y)
-        .help(target.displayName)
     }
 }

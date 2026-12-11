@@ -17,7 +17,7 @@ public struct WorldSimulation: Sendable {
         bounds: Rect2,
         settings: SpiderSettings = SpiderSettings(),
         stats: SpiderStats = SpiderStats(),
-        prebuildWebFraction: Double = 0.88
+        prebuildWebFraction: Double = 0.25
     ) {
         self.bounds = bounds
         self.settings = settings
@@ -47,7 +47,7 @@ public struct WorldSimulation: Sendable {
     public mutating func resize(bounds newBounds: Rect2) {
         guard newBounds != bounds, newBounds.width > 80, newBounds.height > 80 else { return }
         bounds = newBounds
-        rebuildWeb(prebuildFraction: 0.85)
+        rebuildWeb(prebuildFraction: 0.25)
     }
 
     public mutating func applySettings(_ newSettings: SpiderSettings) {
@@ -59,7 +59,14 @@ public struct WorldSimulation: Sendable {
 
         settings = newSettings
         if needsLayoutRebuild {
-            rebuildWeb(prebuildFraction: 0.85)
+            rebuildWeb(prebuildFraction: 0.25)
+        }
+    }
+
+    public mutating func setWebFill(_ fraction: Double) {
+        web.setBuiltFraction(fraction)
+        if fraction <= 0.01 {
+            spider.activity = .perched
         }
     }
 

@@ -3,6 +3,7 @@ import Foundation
 public enum WeavePhase: Equatable, Sendable {
     case movingToStart
     case spinningToEnd
+    case pause(Double)
 }
 
 public enum PeekPhase: Equatable, Sendable {
@@ -19,6 +20,7 @@ public enum SpiderActivity: Equatable, Sendable {
     case peeking(edgePos: Vec2, timer: Double, phase: PeekPhase)
     case roaming(target: Vec2)
     case silkPatrol(target: Vec2)
+    case leaping(start: Vec2, target: Vec2, progress: Double, duration: Double, arcHeight: Double)
     case investigating(target: Vec2, timer: Double)
     case stalking(target: Vec2, hopCooldown: Double)
     case fleeing(timer: Double)
@@ -56,7 +58,6 @@ public struct SpiderAgent: Sendable {
     public var position: Vec2
     public var velocity: Vec2 = .zero
     public var heading: Double = 0
-    /// Secondary articulated spring angle for the abdomen — lags naturally behind cephalothorax turns!
     public var abdomenAngle: Double = 0
     public var headTilt: Double = 0
     public var eyeSquint: Double = 0
@@ -78,9 +79,8 @@ public struct SpiderAgent: Sendable {
 
     private var repairDelay: Double = 0
     private var venomCooldown: Double = 0
-    private var quirkCooldown: Double = 3.2
+    private var quirkCooldown: Double = 3.5
     private var shakeCooldown: Double = 0
-    private var burstPhase: Double = 0
     private var gentleHoverTimer: Double = 0
     private var rippleCooldown: Double = 0
 
@@ -135,14 +135,23 @@ public struct SpiderAgent: Sendable {
         position = cursor
     }
 
-    /// Apple-style velocity handoff: releasing a dragged spider launches it into a real silk pendulum swing!
     public mutating func releaseDangle() {
         guard case .dangling(let anchor) = activity else { return }
         let ropeLen = Math2D.clamp(position.distance(to: anchor), min: 35, max: 240)
-        // Clamp fling speed so it swings gracefully without flying off screen
         let clampedSpeed = min(420.0, velocity.length)
         velocity = velocity.length > 1.0 ? velocity.normalized * clampedSpeed : .zero
         activity = .pendulumSwing(anchor: anchor, ropeLength: ropeLen, timer: 1.8)
+    }
+
+    /// Launches a clean parabolic jump without deploying any silk travel line.
+    public mutating func launchLeap(to target: Vec2) {
+        let dist = position.distance(to: target)
+        guard dist > 18 else { return }
+        let duration = Math2D.clamp(dist / 360.0, min: 0.24, max: 0.62)
+        let arcHeight = Math2D.clamp(dist * 0.24, min: 18, max: 58)
+        draglineAnchor = nil
+        webZipLineEnd = nil
+        activity = .leaping(start: position, target: target, progress: 0, duration: duration, arcHeight: arcHeight)
     }
 
     public mutating func fireVenom(at target: Vec2, stats: inout SpiderStats) {
@@ -178,7 +187,6 @@ public struct SpiderAgent: Sendable {
     ) {
         let profile = settings.species.profile
         breathPhase += dt * 2.2
-        burstPhase += dt * 6.5
         venomCooldown = max(0, venomCooldown - dt)
         quirkCooldown = max(0, quirkCooldown - dt)
         shakeCooldown = max(0, shakeCooldown - dt)
@@ -188,7 +196,6 @@ public struct SpiderAgent: Sendable {
         stepVenom(dt: dt)
         stepInkRipples(dt: dt)
 
-        // Ink Minimal quirk: smoothly dim when user works fast
         if profile.autoDimsOnWork {
             let targetOpacity = cursorSpeed > 320 ? 0.22 : 1.0
             calmOpacity = Math2D.lerp(calmOpacity, targetOpacity, t: min(1.0, dt * 3.5))
@@ -196,13 +203,16 @@ public struct SpiderAgent: Sendable {
             calmOpacity = 1.0
         }
 
-        // Hop arc physics
         if hopOffset > 0 || hopVelocity > 0 {
-            hopOffset += hopVelocity * dt
-            hopVelocity -= 420.0 * dt
-            if hopOffset <= 0 {
-                hopOffset = 0
-                hopVelocity = 0
+            if case .leaping = activity {
+                // leaping manages hopOffset directly
+            } else {
+                hopOffset += hopVelocity * dt
+                hopVelocity -= 420.0 * dt
+                if hopOffset <= 0 {
+                    hopOffset = 0
+                    hopVelocity = 0
+                }
             }
         }
 
@@ -238,7 +248,7 @@ public struct SpiderAgent: Sendable {
         let fleeSpeedThreshold = Math2D.lerp(820.0, 380.0, t: profile.shynessBias * (1.15 - settings.curiosity * 0.5))
         let dangerRadius = 82.0 * settings.sizeScale
 
-        // --- Gentle "boop" hover detection (curious non-threatening cursor right near spider) ---
+        // Gentle hover greeting
         if distToCursor < 56 * settings.sizeScale && cursorSpeed < 75 && bounds.contains(cursor) {
             gentleHoverTimer += dt
             if gentleHoverTimer > 0.55 {
@@ -256,7 +266,7 @@ public struct SpiderAgent: Sendable {
             gentleHoverTimer = max(0, gentleHoverTimer - dt * 2.0)
         }
 
-        // --- Radioactive Origin shoots venom if cursor threatens web or tears it ---
+        // Radioactive Origin shoots venom if cursor threatens or tears web
         if profile.shootsVenom && venomCooldown <= 0 {
             let toreWeb = vibrations.contains(where: { $0.source == .tear })
             let threateningWeb = distCursorToHub < web.webRadius * 0.65 && cursorSpeed > 180
@@ -265,14 +275,13 @@ public struct SpiderAgent: Sendable {
             }
         }
 
-        // 1. High-priority reaction: very hard swipe right over spider -> Spook & Peek-Back off screen edge!
+        // Fast swipe startle
         if distToCursor < dangerRadius && cursorSpeed > fleeSpeedThreshold {
             if settings.species == .inkMinimal {
                 let away = (position - cursor).normalized
                 spawnInkRipple()
                 activity = .roaming(target: bounds.clamped(position + away * 65, inset: 16))
             } else if cursorSpeed > fleeSpeedThreshold * 1.55 && settings.homeCorner.isTop {
-                // Dart completely off the top edge, pause, then cautiously peek back out!
                 let edgeX = Math2D.clamp(position.x, min: bounds.minX + 36, max: bounds.maxX - 36)
                 activity = .peeking(edgePos: Vec2(x: edgeX, y: bounds.maxY + 18), timer: 2.0, phase: .dartingOut)
                 draglineAnchor = nil
@@ -286,11 +295,13 @@ public struct SpiderAgent: Sendable {
             }
         }
 
-        // 2. React to trapped bugs or web vibrations
+        // React to bugs or web vibrations
         if case .fleeing = activity {
             // stay safe
         } else if case .peeking = activity {
             // stay hidden/peeking
+        } else if case .leaping = activity {
+            // finish airborne jump
         } else if let trappedBug = bugs.nearestTrappedBug(to: position) {
             if case .hunting(let currentId, _) = activity, currentId == trappedBug.id {
                 // continue hunting
@@ -333,7 +344,7 @@ public struct SpiderAgent: Sendable {
             }
         }
 
-        // 3. State Machine Execution
+        // State machine
         var desiredSquint = 0.0
         var desiredHeadTilt = 0.0
         var limbPosture: LimbPosture = .normal
@@ -344,19 +355,12 @@ public struct SpiderAgent: Sendable {
             idleTimer += dt
             draglineAnchor = nil
             webZipLineEnd = nil
-
-            let hub = web.hubPosition
-            if position.distance(to: hub) > 6.0 {
-                moveTowardRealistic(hub, speed: profile.walkSpeed * 0.80, useBursts: true, dt: dt, species: settings.species)
-            } else {
-                velocity = .zero
-            }
+            velocity = Vec2.lerp(velocity, .zero, t: min(1.0, dt * 10.0))
 
             let awarenessRadius = max(web.webRadius * 1.5, 220)
             if distToCursor < awarenessRadius && bounds.contains(cursor) {
                 lookTarget = cursor
-                let targetAngle = (cursor - position).angle
-                turnToward(targetAngle, maxRate: 4.5, dt: dt)
+                turnToward((cursor - position).angle, maxRate: 4.0, dt: dt)
                 if settings.species == .jumpingSpider {
                     desiredHeadTilt = sin(breathPhase * 1.3) * 0.20
                 }
@@ -370,14 +374,39 @@ public struct SpiderAgent: Sendable {
 
             if repairDelay > 0 { repairDelay -= dt }
 
-            if let nextUnbuilt = web.nextStrandToBuild(), idleTimer > 0.3 {
+            // Patiently weave remaining strands one by one (calm pace, taking its time!)
+            if let nextUnbuilt = web.nextStrandToBuild(), idleTimer > 0.35 {
                 activity = .weaving(strandId: nextUnbuilt, isRepair: false, phase: .movingToStart)
                 idleTimer = 0
-            } else if repairDelay <= 0, let nextTorn = web.nextStrandToRepair(), idleTimer > 0.7 {
+            } else if repairDelay <= 0, let nextTorn = web.nextStrandToRepair(), idleTimer > 0.75 {
                 activity = .weaving(strandId: nextTorn, isRepair: true, phase: .movingToStart)
                 idleTimer = 0
-            } else if quirkCooldown <= 0 && idleTimer > 2.2 {
+            } else if quirkCooldown <= 0 && idleTimer > 2.4 {
                 triggerIdleQuirk(bounds: bounds, cursor: cursor, settings: settings, web: web)
+            }
+
+        case .leaping(let start, let target, var progress, let duration, let arcHeight):
+            draglineAnchor = nil
+            webZipLineEnd = nil
+            limbPosture = .leaping
+            desiredSquint = 0.35
+            lookTarget = target
+            progress = min(1.0, progress + dt / max(0.1, duration))
+            let eased = Math2D.smoothstep(progress)
+            let prevPos = position
+            position = Vec2.lerp(start, target, t: eased)
+            velocity = (position - prevPos) / max(1e-5, dt)
+            hopOffset = sin(progress * .pi) * arcHeight
+            turnToward((target - start).angle, maxRate: 12.0, dt: dt)
+
+            if progress >= 1.0 {
+                hopOffset = 0
+                velocity = .zero
+                activity = .perched
+                idleTimer = 0
+                quirkCooldown = 4.5
+            } else {
+                activity = .leaping(start: start, target: target, progress: progress, duration: duration, arcHeight: arcHeight)
             }
 
         case .grooming(var timer):
@@ -401,7 +430,7 @@ public struct SpiderAgent: Sendable {
             limbPosture = .waving
             desiredHeadTilt = sin(breathPhase * 3.0) * 0.24
             lookTarget = cursor
-            turnToward((cursor - position).angle, maxRate: 7.0, dt: dt)
+            turnToward((cursor - position).angle, maxRate: 6.5, dt: dt)
             timer -= dt
             if timer <= 0 {
                 activity = .perched
@@ -417,7 +446,7 @@ public struct SpiderAgent: Sendable {
             switch phase {
             case .dartingOut:
                 desiredSquint = -0.35
-                let dist = moveTowardRealistic(edgePos, speed: profile.sprintSpeed * 1.15, useBursts: false, dt: dt, species: settings.species)
+                let dist = moveSmooth(to: edgePos, speed: profile.sprintSpeed * 1.1, dt: dt, species: settings.species)
                 if dist < 6.0 {
                     velocity = .zero
                     activity = .peeking(edgePos: edgePos, timer: 1.8, phase: .hidden)
@@ -426,7 +455,6 @@ public struct SpiderAgent: Sendable {
                 velocity = .zero
                 timer -= dt
                 if timer <= 0 {
-                    // Cautiously peek front legs & eyes back down from the top edge!
                     activity = .peeking(edgePos: Vec2(x: edgePos.x, y: bounds.maxY - 6), timer: 1.6, phase: .peekingBack)
                 } else {
                     activity = .peeking(edgePos: edgePos, timer: timer, phase: .hidden)
@@ -434,7 +462,7 @@ public struct SpiderAgent: Sendable {
             case .peekingBack:
                 limbPosture = .probing
                 lookTarget = cursor
-                let dist = moveTowardRealistic(edgePos, speed: profile.walkSpeed * 0.55, useBursts: false, dt: dt, species: settings.species)
+                let dist = moveSmooth(to: edgePos, speed: profile.walkSpeed * 0.55, dt: dt, species: settings.species)
                 if dist < 5.0 {
                     velocity = .zero
                     turnToward((cursor - position).angle, maxRate: 4.0, dt: dt)
@@ -452,10 +480,10 @@ public struct SpiderAgent: Sendable {
             draglineAnchor = nil
             webZipLineEnd = nil
             lookTarget = target
-            let dist = moveTowardRealistic(target, speed: profile.walkSpeed, useBursts: true, dt: dt, species: settings.species)
+            let dist = moveSmooth(to: target, speed: profile.walkSpeed, dt: dt, species: settings.species)
             if dist < 10.0 {
                 velocity = .zero
-                activity = .grooming(timer: 2.0)
+                activity = .grooming(timer: 1.8)
                 idleTimer = 0
                 quirkCooldown = 5.5
             }
@@ -465,63 +493,57 @@ public struct SpiderAgent: Sendable {
             webZipLineEnd = nil
             limbPosture = .probing
             lookTarget = target
-            let dist = moveTowardRealistic(target, speed: profile.walkSpeed * 0.85, useBursts: true, dt: dt, species: settings.species)
+            let dist = moveSmooth(to: target, speed: profile.walkSpeed * 0.85, dt: dt, species: settings.species)
             if dist < 10.0 {
                 velocity = .zero
-                // Pause and groom or inspect along the bridge line before heading back
-                activity = .grooming(timer: 1.8)
+                activity = .grooming(timer: 1.6)
                 idleTimer = 0
                 quirkCooldown = 6.0
             }
 
         case .rappelling(let anchor, let targetY, let returning):
-            // Reel-in silk: ONLY drawn above the spider to anchor; vanishes below!
             draglineAnchor = nil
             webZipLineEnd = anchor
             desiredSquint = 0.22
             let target = returning ? anchor : Vec2(x: anchor.x, y: targetY)
-            let speed = returning ? profile.sprintSpeed * 0.92 : profile.walkSpeed * 0.82
+            let speed = returning ? profile.sprintSpeed * 0.88 : profile.walkSpeed * 0.78
             lookTarget = target
-            let dist = moveTowardRealistic(target, speed: speed, useBursts: false, dt: dt, species: settings.species)
+            let dist = moveSmooth(to: target, speed: speed, dt: dt, species: settings.species)
             if dist < 8.0 {
                 if returning {
                     webZipLineEnd = nil
                     activity = .perched
                     idleTimer = 0
-                    quirkCooldown = 7.5
+                    quirkCooldown = 8.0
                 } else {
                     activity = .rappelling(anchor: anchor, targetY: targetY, returning: true)
                 }
             }
 
         case .webZipping(let target):
-            // Reel-in fix: silk exists ONLY ahead of the spider (spider -> target), vanishing behind!
             draglineAnchor = nil
             webZipLineEnd = target
             desiredSquint = 0.45
             lookTarget = target
-            let dist = moveTowardRealistic(target, speed: profile.sprintSpeed * 1.48, useBursts: false, dt: dt, species: settings.species)
+            let dist = moveSmooth(to: target, speed: profile.sprintSpeed * 1.45, dt: dt, species: settings.species)
             if dist < 10.0 {
                 webZipLineEnd = nil
                 activity = .perched
                 idleTimer = 0
-                quirkCooldown = 5.5
+                quirkCooldown = 6.0
             }
 
         case .pendulumSwing(let anchor, let ropeLength, var timer):
-            // Real pendulum physics along silk tether!
             draglineAnchor = nil
             webZipLineEnd = anchor
             limbPosture = .dangling
             desiredSquint = 0.25
             timer -= dt
 
-            // Gravity + air drag
             velocity.y -= 520.0 * dt
             velocity = velocity * (1.0 - min(0.5, dt * 1.4))
             var nextPos = position + velocity * dt
 
-            // Constrain to taut silk tether from anchor
             let toSpider = nextPos - anchor
             let dist = toSpider.length
             if dist > ropeLength && dist > 1e-4 {
@@ -534,12 +556,10 @@ public struct SpiderAgent: Sendable {
             }
 
             position = bounds.clamped(nextPos, inset: 10)
-            let targetHeading = (anchor - position).angle
-            turnToward(targetHeading, maxRate: 8.0, dt: dt)
+            turnToward((anchor - position).angle, maxRate: 7.5, dt: dt)
             lookTarget = anchor
 
             if timer <= 0 || (velocity.length < 18 && timer < 1.2) {
-                // Reel cleanly back up the silk line to the anchor!
                 activity = .webZipping(target: anchor)
             } else {
                 activity = .pendulumSwing(anchor: anchor, ropeLength: ropeLength, timer: timer)
@@ -553,14 +573,15 @@ public struct SpiderAgent: Sendable {
             let strand = web.strands[strandId]
             let posA = web.nodes[strand.a].position
             let posB = web.nodes[strand.b].position
-            let weaveSpeed = profile.walkSpeed * 1.32
+            // Calm, deliberate weaving speed so spider takes its time building the canopy!
+            let weaveSpeed = profile.walkSpeed * 0.82
 
             switch phase {
             case .movingToStart:
                 draglineAnchor = nil
                 webZipLineEnd = nil
                 lookTarget = posA
-                if moveTowardRealistic(posA, speed: weaveSpeed, useBursts: false, dt: dt, species: settings.species) < 6.5 {
+                if moveSmooth(to: posA, speed: weaveSpeed * 1.15, dt: dt, species: settings.species) < 6.5 {
                     activity = .weaving(strandId: strandId, isRepair: isRepair, phase: .spinningToEnd)
                     draglineAnchor = posA
                 }
@@ -568,7 +589,7 @@ public struct SpiderAgent: Sendable {
                 draglineAnchor = posA
                 webZipLineEnd = nil
                 lookTarget = posB
-                if moveTowardRealistic(posB, speed: weaveSpeed * 0.92, useBursts: false, dt: dt, species: settings.species) < 6.5 {
+                if moveSmooth(to: posB, speed: weaveSpeed, dt: dt, species: settings.species) < 6.5 {
                     if isRepair {
                         web.repairStrand(strandId)
                         stats.strandsRepaired += 1
@@ -577,6 +598,15 @@ public struct SpiderAgent: Sendable {
                         stats.strandsSpun += 1
                     }
                     draglineAnchor = nil
+                    velocity = .zero
+                    // Brief natural pause between strands so building feels organic & unhurried
+                    activity = .weaving(strandId: strandId, isRepair: isRepair, phase: .pause(0.16))
+                }
+            case .pause(var t):
+                draglineAnchor = nil
+                velocity = .zero
+                t -= dt
+                if t <= 0 {
                     if !isRepair, let nextId = web.nextStrandToBuild() {
                         activity = .weaving(strandId: nextId, isRepair: false, phase: .movingToStart)
                     } else if isRepair, let nextTorn = web.nextStrandToRepair() {
@@ -585,6 +615,8 @@ public struct SpiderAgent: Sendable {
                         activity = .perched
                         idleTimer = 0
                     }
+                } else {
+                    activity = .weaving(strandId: strandId, isRepair: isRepair, phase: .pause(t))
                 }
             }
 
@@ -595,10 +627,10 @@ public struct SpiderAgent: Sendable {
             desiredSquint = 0.35
             lookTarget = target
             timer -= dt
-            let dist = moveTowardRealistic(target, speed: profile.sprintSpeed * 0.88, useBursts: true, dt: dt, species: settings.species)
+            let dist = moveSmooth(to: target, speed: profile.sprintSpeed * 0.85, dt: dt, species: settings.species)
             if dist < 15.0 {
                 velocity = .zero
-                turnToward((cursor - position).angle, maxRate: 6.5, dt: dt)
+                turnToward((cursor - position).angle, maxRate: 6.0, dt: dt)
                 if distToCursor < 52 && cursorSpeed > 180 {
                     activity = .fleeing(timer: 1.4)
                     break
@@ -626,7 +658,7 @@ public struct SpiderAgent: Sendable {
 
             if distToCursor < 32 {
                 velocity = .zero
-                turnToward((cursor - position).angle, maxRate: 7.5, dt: dt)
+                turnToward((cursor - position).angle, maxRate: 6.5, dt: dt)
                 if settings.species == .jumpingSpider {
                     desiredHeadTilt = 0.24
                 }
@@ -635,13 +667,13 @@ public struct SpiderAgent: Sendable {
                 }
             } else {
                 let creepTarget = cursor + (position - cursor).normalized * 34.0
-                let stalkSpeed = profile.walkSpeed * (profile.canHop ? 1.08 : 0.80)
-                _ = moveTowardRealistic(creepTarget, speed: stalkSpeed, useBursts: true, dt: dt, species: settings.species)
+                let stalkSpeed = profile.walkSpeed * (profile.canHop ? 1.05 : 0.78)
+                _ = moveSmooth(to: creepTarget, speed: stalkSpeed, dt: dt, species: settings.species)
 
                 hopCooldown -= dt
-                if profile.canHop && hopCooldown <= 0 && distToCursor < 115 && distToCursor > 44 && hopOffset == 0 {
-                    hopVelocity = 128.0
-                    hopCooldown = 1.9
+                if profile.canHop && hopCooldown <= 0 && distToCursor < 120 && distToCursor > 44 {
+                    launchLeap(to: Vec2.lerp(position, creepTarget, t: 0.65))
+                    break
                 }
                 activity = .stalking(target: cursor, hopCooldown: hopCooldown)
             }
@@ -653,7 +685,7 @@ public struct SpiderAgent: Sendable {
             webZipLineEnd = nil
             lookTarget = retreat
             timer -= dt
-            let dist = moveTowardRealistic(retreat, speed: profile.sprintSpeed, useBursts: false, dt: dt, species: settings.species)
+            let dist = moveSmooth(to: retreat, speed: profile.sprintSpeed, dt: dt, species: settings.species)
             if dist < 10.0 {
                 velocity = .zero
                 turnToward((cursor - position).angle, maxRate: 6.0, dt: dt)
@@ -677,17 +709,17 @@ public struct SpiderAgent: Sendable {
                 break
             }
             lookTarget = bug.position
-            if profile.canWebZip && position.distance(to: bug.position) > 22 {
+            if profile.canWebZip && position.distance(to: bug.position) > 26 {
                 webZipLineEnd = bug.position
             } else {
                 webZipLineEnd = nil
             }
-            let huntSpeed = profile.canWebZip ? profile.sprintSpeed * 1.25 : profile.sprintSpeed
-            let dist = moveTowardRealistic(bug.position, speed: huntSpeed, useBursts: false, dt: dt, species: settings.species)
+            let huntSpeed = profile.canWebZip ? profile.sprintSpeed * 1.2 : profile.sprintSpeed
+            let dist = moveSmooth(to: bug.position, speed: huntSpeed, dt: dt, species: settings.species)
             if dist < 15.0 {
                 velocity = .zero
                 webZipLineEnd = nil
-                heading = Math2D.normalizeAngle(heading + dt * 10.0)
+                heading = Math2D.normalizeAngle(heading + dt * 9.0)
                 wrapProgress += dt * 0.85
                 bugs.setBugWrapped(id: bugId, progress: wrapProgress)
                 if wrapProgress >= 1.0 {
@@ -708,8 +740,8 @@ public struct SpiderAgent: Sendable {
             break
         }
 
-        // Smooth secondary spring lag on the abdomen behind cephalothorax heading
-        abdomenAngle = Math2D.lerpAngle(abdomenAngle, heading, t: min(1.0, dt * 6.5))
+        // Smooth secondary lag on abdomen behind cephalothorax
+        abdomenAngle = Math2D.lerpAngle(abdomenAngle, heading, t: min(1.0, dt * 6.0))
         eyeSquint = Math2D.lerp(eyeSquint, desiredSquint, t: min(1.0, dt * 7.0))
         headTilt = Math2D.lerp(headTilt, desiredHeadTilt, t: min(1.0, dt * 6.0))
 
@@ -741,56 +773,40 @@ public struct SpiderAgent: Sendable {
         let profile = settings.species.profile
         let roll = abs(sin(breathPhase * 7.31 + Double(position.x) * 0.03))
 
-        // 1. Grooming (all species occasionally groom their front legs!)
-        if roll < 0.24 {
+        if roll < 0.22 {
             activity = .grooming(timer: 2.2)
             idleTimer = 0
             quirkCooldown = 7.0
             return
         }
 
-        // 2. Patrol along top-edge bridge silk lines or visit secondary satellite web!
-        if !web.bridgeWaypoints.isEmpty && roll < 0.56 {
-            let idx = Int(roll * 100.0) % web.bridgeWaypoints.count
-            let wp = web.bridgeWaypoints[idx]
-            if profile.canWebZip {
-                // Suit Spider swings or web-zips across the top bar!
-                if roll < 0.40 {
-                    let swingAnchor = Vec2(x: (position.x + wp.x) * 0.5, y: bounds.maxY - 6)
-                    let rope = Math2D.clamp(position.distance(to: swingAnchor), min: 50, max: 180)
-                    velocity = Vec2(x: (wp.x > position.x ? 220 : -220), y: -40)
-                    activity = .pendulumSwing(anchor: swingAnchor, ropeLength: rope, timer: 1.5)
-                } else {
-                    activity = .webZipping(target: wp)
-                }
+        // Patrol or JUMP across the canopy waypoints — no need to deploy a single web line every time!
+        if !web.patrolWaypoints.isEmpty && roll < 0.72 {
+            let idx = Int(roll * 100.0) % web.patrolWaypoints.count
+            let wp = web.patrolWaypoints[idx]
+            let dist = position.distance(to: wp)
+
+            if dist > 45 && dist < 240 && (profile.canHop || roll > 0.48) {
+                // Clean parabolic jump across the canopy!
+                launchLeap(to: wp)
+            } else if profile.canWebZip && dist >= 220 {
+                // Suit Spider web-zips only for long cross-screen leaps
+                activity = .webZipping(target: wp)
             } else {
+                // Smooth walk/patrol along the canopy
                 activity = .silkPatrol(target: wp)
             }
             idleTimer = 0
-            quirkCooldown = 6.5
+            quirkCooldown = 6.0
             return
         }
 
-        // 3. Species signature idle quirks
         if profile.canRappel && settings.homeCorner.isTop {
-            let dropDist = min(145.0, bounds.height * 0.48)
+            let dropDist = min(140.0, bounds.height * 0.46)
             let targetY = max(bounds.minY + 35, position.y - dropDist)
             activity = .rappelling(anchor: position, targetY: targetY, returning: false)
             idleTimer = 0
             quirkCooldown = 9.0
-        } else if profile.canWebZip && bounds.width > 380 {
-            let farX = abs(position.x - bounds.minX) > abs(position.x - bounds.maxX)
-                ? bounds.minX + 60
-                : bounds.maxX - 60
-            activity = .webZipping(target: Vec2(x: farX, y: bounds.maxY - 40))
-            idleTimer = 0
-            quirkCooldown = 7.5
-        } else if settings.species == .jumpingSpider && bounds.width > 360 {
-            let patrolX = bounds.minX + 45 + (bounds.width - 90) * (0.5 + 0.42 * sin(breathPhase * 3.7))
-            let patrolY = settings.homeCorner.isTop ? bounds.maxY - 26 : bounds.minY + 26
-            activity = .roaming(target: Vec2(x: patrolX, y: patrolY))
-            idleTimer = 0
-            quirkCooldown = 6.0
         } else {
             quirkCooldown = 5.0
         }
@@ -803,19 +819,18 @@ public struct SpiderAgent: Sendable {
         heading = Math2D.normalizeAngle(heading + step)
     }
 
-    /// Realistic arachnid locomotion: turns before accelerating, moves in organic scuttle micro-bursts with subtle lateral sway.
+    /// Butter-smooth, zero-jitter locomotion: smoothly turns toward destination and accelerates with damped velocity.
     @discardableResult
-    private mutating func moveTowardRealistic(
-        _ target: Vec2,
+    private mutating func moveSmooth(
+        to target: Vec2,
         speed: Double,
-        useBursts: Bool,
         dt: Double,
         species: SpiderSpecies
     ) -> Double {
         let delta = target - position
         let dist = delta.length
         guard dist > 1e-4 else {
-            velocity = .zero
+            velocity = Vec2.lerp(velocity, .zero, t: min(1.0, dt * 12.0))
             return 0
         }
 
@@ -823,36 +838,26 @@ public struct SpiderAgent: Sendable {
         let targetAngle = dir.angle
         let angleError = abs(Math2D.normalizeAngle(targetAngle - heading))
 
-        // Turn with natural angular velocity (fast enough to feel crisp, slow enough to pivot-step!)
-        let maxTurnRate = species == .inkMinimal ? 7.5 : 10.5
+        let maxTurnRate = species == .inkMinimal ? 7.0 : 9.0
         turnToward(targetAngle, maxRate: maxTurnRate, dt: dt)
 
-        // Ink Minimal emits a delicate fading ripple on sharp turns
         if species == .inkMinimal && angleError > 0.9 && rippleCooldown <= 0 {
             spawnInkRipple()
         }
 
-        // Turn-before-accelerate: slow forward speed when facing away from target so it pivots cleanly!
-        let alignFactor = Math2D.clamp(1.0 - (angleError / 1.45), min: 0.14, max: 1.0)
+        // Slow smoothly when turning sharply or arriving near target (zero jitter!)
+        let alignFactor = Math2D.clamp(1.0 - (angleError / 1.65), min: 0.18, max: 1.0)
+        let arrivalFactor = Math2D.clamp(dist / 22.0, min: 0.25, max: 1.0)
+        let desiredVel = dir * (speed * alignFactor * arrivalFactor)
+        velocity = Vec2.lerp(velocity, desiredVel, t: min(1.0, dt * 12.0))
 
-        // Organic scuttle micro-burst cadence (pulsed speed instead of flat robotic glide)
-        let burstFactor: Double
-        if useBursts && species != .inkMinimal {
-            let pulse = 0.5 + 0.5 * sin(burstPhase)
-            burstFactor = 0.42 + 0.72 * pow(pulse, 0.75)
-        } else {
-            burstFactor = 1.0
+        let stepVec = velocity * dt
+        if stepVec.length >= dist {
+            position = target
+            return 0
         }
-
-        let effectiveSpeed = speed * alignFactor * burstFactor
-        let stepDist = min(dist, effectiveSpeed * dt)
-
-        // Subtle lateral body sway synced to stride
-        let sway = (useBursts && dist > 16) ? dir.perpendicular() * (sin(burstPhase * 2.0) * 0.45) : .zero
-        let moveVec = dir * stepDist + sway * min(1.0, dt * 15.0)
-        velocity = moveVec / max(1e-5, dt)
-        position += moveVec
-        return max(0, dist - stepDist)
+        position += stepVec
+        return dist - stepVec.length
     }
 
     private mutating func spawnInkRipple() {

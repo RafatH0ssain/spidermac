@@ -2,20 +2,24 @@ import XCTest
 @testable import SpiderCore
 
 final class SpiderIKTests: XCTestCase {
-    func testThreeSegmentLegNeverProducesNaNAndBendsOutward() {
-        let hip = Vec2(x: 100, y: 100)
-        let foot = Vec2(x: 125, y: 120)
-        let (knee, ankle) = SpiderIK.solveThreeSegmentLeg(
-            hip: hip,
-            foot: foot,
-            heading: 0,
-            side: 1,
-            kneeBiasLocal: Vec2(x: 10, y: 12),
-            liftAmount: 0.5
+    func testBilateralLegSymmetryNeverTwistsIntoPinwheel() {
+        let hipL = Vec2(x: 100, y: 95)
+        let footL = Vec2(x: 125, y: 80)
+        let (kneeL, _) = SpiderIK.solveThreeSegmentLeg(
+            hip: hipL, foot: footL, heading: 0, side: -1,
+            archForward: 6, archOutward: 8, liftAmount: 0.3
         )
-        XCTAssertFalse(knee.x.isNaN || knee.y.isNaN)
-        XCTAssertFalse(ankle.x.isNaN || ankle.y.isNaN)
-        XCTAssertGreaterThan(knee.y, hip.y, "Right-side knee should arch outward (+Y)")
+
+        let hipR = Vec2(x: 100, y: 105)
+        let footR = Vec2(x: 125, y: 120)
+        let (kneeR, _) = SpiderIK.solveThreeSegmentLeg(
+            hip: hipR, foot: footR, heading: 0, side: 1,
+            archForward: 6, archOutward: 8, liftAmount: 0.3
+        )
+
+        // Exact bilateral symmetry: same forward X, mirrored Y around y=100!
+        XCTAssertEqual(kneeL.x, kneeR.x, accuracy: 0.01)
+        XCTAssertEqual(100 - kneeL.y, kneeR.y - 100, accuracy: 0.01)
     }
 
     func testEightLegsInitializeAndStepWhenMoving() {

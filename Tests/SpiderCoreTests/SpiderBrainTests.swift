@@ -84,4 +84,14 @@ final class SpiderBrainTests: XCTestCase {
         XCTAssertNil(sim.spider.draglineAnchor, "Web-zip must not leave a trailing silk line behind the spider")
         XCTAssertEqual(sim.spider.webZipLineEnd, target, "Web-zip silk must only exist ahead of the spider")
     }
+
+    func testParabolicLeapTravelsWithoutDeployingSilkLine() {
+        var sim = WorldSimulation(bounds: Rect2(x: 0, y: 0, width: 1200, height: 320), prebuildWebFraction: 0.5)
+        let dest = sim.spider.position + Vec2(x: -140, y: -20)
+        sim.spider.launchLeap(to: dest)
+        sim.step(dt: 0.1)
+        XCTAssertNil(sim.spider.draglineAnchor)
+        XCTAssertNil(sim.spider.webZipLineEnd)
+        XCTAssertGreaterThan(sim.spider.hopOffset, 0, "Spider should be airborne mid-leap")
+    }
 }

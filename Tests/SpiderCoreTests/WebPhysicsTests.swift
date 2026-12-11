@@ -57,7 +57,7 @@ final class WebPhysicsTests: XCTestCase {
         XCTAssertFalse(web.danglingThreads.isEmpty, "Tearing should leave dangling silk ends")
     }
 
-    func testFullTopTerritoryGeneratesBridgeWebsAndSecondaryHub() {
+    func testFullTopTerritoryGeneratesUniformCanopyAndInstantFillWorks() {
         var web = WebSystem()
         web.generateLayout(
             in: Rect2(x: 0, y: 0, width: 1440, height: 320),
@@ -65,10 +65,17 @@ final class WebPhysicsTests: XCTestCase {
             territorySpan: .fullTop,
             species: .orbWeaver,
             sizeScale: 1.0,
-            prebuildFraction: 0.85
+            prebuildFraction: 0.25
         )
-        XCTAssertFalse(web.bridgeWaypoints.isEmpty, "Full Top should generate top-edge bridge silk lines")
-        XCTAssertNotNil(web.secondaryHubPosition, "Full Top should generate a secondary satellite corner web")
-        XCTAssertTrue(web.strands.contains(where: { $0.kind == .bridge && $0.isActive }))
+        XCTAssertTrue(web.isUniformCanopy)
+        XCTAssertFalse(web.patrolWaypoints.isEmpty)
+        let builtAt25 = web.builtStrandCount
+
+        web.setBuiltFraction(1.0)
+        XCTAssertGreaterThan(web.builtStrandCount, builtAt25)
+        XCTAssertEqual(web.builtFraction, 1.0, accuracy: 0.01)
+
+        web.setBuiltFraction(0.0)
+        XCTAssertEqual(web.builtFraction, 0.0, accuracy: 0.01)
     }
 }
