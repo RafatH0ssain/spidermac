@@ -79,6 +79,37 @@ final class WebPhysicsTests: XCTestCase {
         XCTAssertEqual(web.builtFraction, 0.0, accuracy: 0.01)
     }
 
+    func testFullTopCanopyHasOrganicArchDropsAndStaysInsideBounds() {
+        let bounds = Rect2(x: 0, y: 0, width: 1440, height: 320)
+        var observedDrops: [Double] = []
+
+        for _ in 0..<5 {
+            var web = WebSystem()
+            web.generateLayout(
+                in: bounds,
+                corner: .topRight,
+                territorySpan: .fullTop,
+                species: .orbWeaver,
+                sizeScale: 1.0,
+                prebuildFraction: 1.0
+            )
+
+            XCTAssertTrue(web.nodes.allSatisfy { bounds.contains($0.position) }, "Full-top canopy node escaped bounds")
+
+            let archDrops = Dictionary(grouping: web.nodes.filter { $0.ringIndex > 0 }, by: { $0.spokeIndex })
+                .values
+                .compactMap { nodes in
+                    nodes.map(\.position.y).min().map { bounds.maxY - $0 }
+                }
+            XCTAssertGreaterThan(archDrops.count, 1)
+            observedDrops.append(contentsOf: archDrops)
+        }
+
+        let shallowest = observedDrops.min() ?? 0
+        let deepest = observedDrops.max() ?? 0
+        XCTAssertGreaterThan(deepest, shallowest * 1.10, "Arch drops should not all be within 10% of each other")
+    }
+
     func testMacBookNotchCanopyCradlesUnderNotchWithZeroNodesBehindHardware() {
         let bounds = Rect2(x: 0, y: 0, width: 1440, height: 320)
         let notch = Rect2(x: 610, y: 286, width: 220, height: 34)

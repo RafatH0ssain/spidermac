@@ -459,14 +459,14 @@ public struct WebSystem: Sendable {
             }
             let localEdgeY = spec.isNotchCradle ? notchBottomY : edgeY
 
-            let normPos = (Double(a) + 0.5) / Double(max(1, archCount))
-            let edgeBoost = (1.0 - sin(normPos * .pi)) * 0.24
             let archDepth: Double
             if spec.isNotchCradle {
                 // Lush scalloped hammock cradling right underneath the MacBook notch!
                 archDepth = min(bounds.height - 54, baseDepth * randRange(0.72, 0.96))
             } else {
-                archDepth = min(bounds.height - 54, baseDepth * (0.60 + edgeBoost + randRange(0.0, 0.48)))
+                // Give each scallop its own drop, with occasional shallow arches to break up the rhythm.
+                let shallowArchFactor = randUnit() < 0.25 ? randRange(0.52, 0.72) : 1.0
+                archDepth = min(bounds.height - 54, baseDepth * randRange(0.70, 1.30) * shallowArchFactor)
             }
 
             // Pin apex flush against top edge (or bottom of MacBook notch) — 0px gap!
