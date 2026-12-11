@@ -462,18 +462,51 @@ public struct WebSystem: Sendable {
         retreatPosition = bounds.clamped(corner.cornerPoint(in: bounds) + corner.inwardDiagonal * 18, inset: 8)
     }
 
-    /// Finds the closest point on any active web strand within `maxRadius` so spider feet physically grip silk!
-    public func nearestPointOnActiveStrand(to point: Vec2, maxRadius: Double = 24.0) -> Vec2? {
+    /// Finds the closest point on the ACTUAL drawn curved Bézier silk arc of any active strand,
+    /// so spider tarsus tips land pixel-exact on visible web strings instead of floating off the curve!
+    public func nearestPointOnActiveStrand(
+        to idealPoint: Vec2,
+        hip: Vec2,
+        maxReach: Double,
+        bodyPosition: Vec2,
+        heading: Double,
+        side: Double,
+        searchRadius: Double = 38.0
+    ) -> Vec2? {
         var bestPoint: Vec2? = nil
-        var bestDistSq = maxRadius * maxRadius
+        var bestScore = searchRadius * searchRadius
+        let maxReachSq = maxReach * maxReach
+        let minReachSq = 36.0 // at least 6pt from hip
+
         for strand in strands where strand.isActive {
             let a = nodes[strand.a].position
             let b = nodes[strand.b].position
-            let info = Math2D.pointToSegmentDistance(point: point, a: a, b: b)
-            let dSq = info.distance * info.distance
-            if dSq < bestDistSq {
-                bestDistSq = dSq
-                bestPoint = info.closest
+            // Quick bounding-box reject for speed
+            let mid = Vec2.lerp(a, b, t: 0.5)
+            let halfLen = a.distance(to: b) * 0.5 + searchRadius + 16.0
+            if mid.distanceSquared(to: idealPoint) > halfLen * halfLen { continue }
+
+            let ctrl = controlPoint(for: strand)
+            // Sample 4 sub-segments along the exact drawn quadratic Bézier curve Q(t)
+            var p0 = a
+            for step in 1...4 {
+                let t = Double(step) * 0.25
+                let omt = 1.0 - t
+                let p1 = a * (omt * omt) + ctrl * (2.0 * omt * t) + b * (t * t)
+                let info = Math2D.pointToSegmentDistance(point: idealPoint, a: p0, b: p1)
+                let dSq = info.distance * info.distance
+                if dSq < bestScore {
+                    let cand = info.closest
+                    let hipDistSq = cand.distanceSquared(to: hip)
+                    if hipDistSq >= minReachSq && hipDistSq <= maxReachSq {
+                        let local = (cand - bodyPosition).rotated(by: -heading)
+                        if local.y * side > 1.5 {
+                            bestScore = dSq
+                            bestPoint = cand
+                        }
+                    }
+                }
+                p0 = p1
             }
         }
         return bestPoint

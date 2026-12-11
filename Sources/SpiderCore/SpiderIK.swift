@@ -115,7 +115,8 @@ public struct SpiderIK: Sendable {
         bodyPosition: Vec2,
         heading: Double,
         species: SpiderSpecies,
-        sizeScale: Double
+        sizeScale: Double,
+        web: WebSystem? = nil
     ) {
         legs.removeAll()
         prevHeading = heading
@@ -129,7 +130,18 @@ public struct SpiderIK: Sendable {
                 let hipLocal = Vec2(x: spec.hipX, y: spec.hipY * side)
                 let footLocal = Vec2(x: spec.footX, y: spec.footY * side)
                 let worldHip = bodyPosition + hipLocal.rotated(by: heading)
-                let worldFoot = bodyPosition + footLocal.rotated(by: heading)
+                var worldFoot = bodyPosition + footLocal.rotated(by: heading)
+                if let web, let grip = web.nearestPointOnActiveStrand(
+                    to: worldFoot,
+                    hip: worldHip,
+                    maxReach: spec.maxReach * 0.96,
+                    bodyPosition: bodyPosition,
+                    heading: heading,
+                    side: side,
+                    searchRadius: 36.0 * sizeScale
+                ) {
+                    worldFoot = grip
+                }
                 let (knee, ankle) = Self.solveThreeSegmentLeg(
                     hip: worldHip,
                     foot: worldFoot,
@@ -260,14 +272,18 @@ public struct SpiderIK: Sendable {
             let lead = velocity * 0.055
             var idealWorld = bodyPosition + idealLocal.rotated(by: heading) + lead
 
-            // Grip actual silk strands when on the web so feet physically land on web strings!
+            // Grip the exact drawn curved Bézier silk strand so tarsus tips visibly hold web strings!
             if let web, forcedLift == nil {
-                if let silkGrip = web.nearestPointOnActiveStrand(to: idealWorld, maxRadius: 22.0 * sizeScale) {
-                    // Only grip if it stays safely on the leg's proper bilateral side and within reach
-                    let gripLocal = (silkGrip - bodyPosition).rotated(by: -heading)
-                    if gripLocal.y * leg.side > 3.5 * sizeScale && silkGrip.distance(to: worldHip) <= spec.maxReach * 0.96 {
-                        idealWorld = silkGrip
-                    }
+                if let silkGrip = web.nearestPointOnActiveStrand(
+                    to: idealWorld,
+                    hip: worldHip,
+                    maxReach: spec.maxReach * 0.96,
+                    bodyPosition: bodyPosition,
+                    heading: heading,
+                    side: leg.side,
+                    searchRadius: 38.0 * sizeScale
+                ) {
+                    idealWorld = silkGrip
                 }
             }
 
@@ -281,9 +297,17 @@ public struct SpiderIK: Sendable {
                 legs[i].worldFoot = Vec2.lerp(legs[i].stepStart, legs[i].stepTarget, t: p)
                 legs[i].liftAmount = sin(legs[i].stepProgress * .pi)
             } else {
-                // Keep planted foot gently anchored to the nearest silk strand if the web vibrates beneath it
-                if let web, speed < 8.0, let grip = web.nearestPointOnActiveStrand(to: legs[i].worldFoot, maxRadius: 10.0 * sizeScale) {
-                    legs[i].worldFoot = Vec2.lerp(legs[i].worldFoot, grip, t: min(1.0, dt * 14.0))
+                // Continuously anchor planted foot onto the curved silk strand beneath it!
+                if let web, let grip = web.nearestPointOnActiveStrand(
+                    to: legs[i].worldFoot,
+                    hip: worldHip,
+                    maxReach: spec.maxReach * 0.98,
+                    bodyPosition: bodyPosition,
+                    heading: heading,
+                    side: leg.side,
+                    searchRadius: 24.0 * sizeScale
+                ) {
+                    legs[i].worldFoot = Vec2.lerp(legs[i].worldFoot, grip, t: min(1.0, dt * 18.0))
                 }
 
                 let drift = legs[i].worldFoot.distance(to: idealWorld)

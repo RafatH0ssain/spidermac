@@ -37,7 +37,8 @@ public struct WorldSimulation: Sendable {
             bodyPosition: self.web.hubPosition,
             heading: startHeading,
             species: settings.species,
-            sizeScale: settings.sizeScale
+            sizeScale: settings.sizeScale,
+            web: self.web
         )
         self.bugs = BugSystem()
         self.cursorPosition = Vec2(x: -9999, y: -9999)
@@ -86,7 +87,8 @@ public struct WorldSimulation: Sendable {
             bodyPosition: web.hubPosition,
             heading: heading,
             species: settings.species,
-            sizeScale: settings.sizeScale
+            sizeScale: settings.sizeScale,
+            web: web
         )
     }
 
