@@ -34,8 +34,9 @@ enum SpiderRenderer {
         // 3. Ambient / trapped / wrapped bugs
         drawBugs(sim: sim, in: ctx)
 
-        // 4. Radioactive Origin venom projectiles & splatters
+        // 4. Radioactive Origin venom projectiles & splatters + Ink Minimal ripples
         drawVenom(sim: sim, in: ctx)
+        drawInkRipples(sim: sim, in: ctx, isDarkMode: isDarkMode)
 
         // 5. Spider (3-segment non-crossing legs + 5 distinct locked-in species silhouettes)
         drawSpider(sim: sim, in: ctx, isDarkMode: isDarkMode)
@@ -71,6 +72,7 @@ enum SpiderRenderer {
         let anchorPath = CGMutablePath()
         let spokePath = CGMutablePath()
         let spiralPath = CGMutablePath()
+        let bridgePath = CGMutablePath()
         var glowingIndices: [Int] = []
 
         for i in web.strands.indices {
@@ -88,6 +90,7 @@ enum SpiderRenderer {
             case .anchor: p = anchorPath
             case .spoke: p = spokePath
             case .spiral: p = spiralPath
+            case .bridge: p = bridgePath
             }
             p.move(to: CGPoint(x: a.x, y: a.y))
             p.addQuadCurve(to: CGPoint(x: b.x, y: b.y), control: CGPoint(x: ctrl.x, y: ctrl.y))
@@ -106,6 +109,11 @@ enum SpiderRenderer {
         ctx.setStrokeColor(CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: spiralAlpha))
         ctx.setLineWidth(spiralWidth)
         ctx.addPath(spiralPath)
+        ctx.strokePath()
+
+        ctx.setStrokeColor(CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: spokeAlpha * 0.9))
+        ctx.setLineWidth(0.95)
+        ctx.addPath(bridgePath)
         ctx.strokePath()
 
         // Draw only actively vibrating/glowing strands individually for crisp pluck highlights
@@ -266,6 +274,20 @@ enum SpiderRenderer {
         }
     }
 
+    private static func drawInkRipples(sim: WorldSimulation, in ctx: CGContext, isDarkMode: Bool) {
+        guard !sim.spider.inkRipples.isEmpty else { return }
+        for ripple in sim.spider.inkRipples {
+            let alpha = Math2D.clamp(ripple.life / ripple.maxLife, min: 0, max: 1) * 0.35
+            let r = CGFloat(ripple.radius)
+            let color = isDarkMode
+                ? CGColor(srgbRed: 0.94, green: 0.95, blue: 0.97, alpha: CGFloat(alpha))
+                : CGColor(srgbRed: 0.08, green: 0.09, blue: 0.12, alpha: CGFloat(alpha))
+            ctx.setStrokeColor(color)
+            ctx.setLineWidth(0.9)
+            ctx.strokeEllipse(in: CGRect(x: ripple.position.x - r, y: ripple.position.y - r, width: r * 2, height: r * 2))
+        }
+    }
+
     // MARK: - 5 Locked-In Species Renderers (3-Segment Legs)
 
     private struct LegStyle {
@@ -406,25 +428,26 @@ enum SpiderRenderer {
             }
         }
 
-        // 2. Draw species-specific body silhouette in spider-local coordinates (+X forward)
+        // 2. Draw articulated two-part body (abdomen trails cephalothorax with subtle spring lag!)
         ctx.saveGState()
         ctx.translateBy(x: bodyPos.x, y: bodyPos.y)
         ctx.rotate(by: CGFloat(spider.heading))
 
         let localLook = (spider.lookTarget - spider.position).rotated(by: -spider.heading).normalized
+        let abdomenLag = CGFloat(Math2D.clamp(Math2D.normalizeAngle(spider.abdomenAngle - spider.heading), min: -0.45, max: 0.45))
         let s = CGFloat(scale)
 
         switch species {
         case .orbWeaver:
-            drawOrbWeaverBody(in: ctx, s: s, breath: CGFloat(breath), look: localLook)
+            drawOrbWeaverBody(in: ctx, s: s, breath: CGFloat(breath), look: localLook, abdomenLag: abdomenLag)
         case .jumpingSpider:
-            drawJumpingSpiderBody(in: ctx, s: s, breath: CGFloat(breath), look: localLook, headTilt: CGFloat(spider.headTilt))
+            drawJumpingSpiderBody(in: ctx, s: s, breath: CGFloat(breath), look: localLook, headTilt: CGFloat(spider.headTilt), abdomenLag: abdomenLag)
         case .inkMinimal:
-            drawInkMinimalBody(in: ctx, s: s, breath: CGFloat(breath), isDarkMode: isDarkMode)
+            drawInkMinimalBody(in: ctx, s: s, breath: CGFloat(breath), isDarkMode: isDarkMode, abdomenLag: abdomenLag)
         case .radioactiveOrigin:
-            drawRadioactiveOriginBody(in: ctx, s: s, breath: CGFloat(breath), look: localLook, bioPulse: CGFloat(spider.bioPulse))
+            drawRadioactiveOriginBody(in: ctx, s: s, breath: CGFloat(breath), look: localLook, bioPulse: CGFloat(spider.bioPulse), abdomenLag: abdomenLag)
         case .suitSpider:
-            drawSuitSpiderBody(in: ctx, s: s, breath: CGFloat(breath), squint: CGFloat(spider.eyeSquint))
+            drawSuitSpiderBody(in: ctx, s: s, breath: CGFloat(breath), squint: CGFloat(spider.eyeSquint), abdomenLag: abdomenLag)
         }
 
         ctx.restoreGState()
@@ -432,10 +455,15 @@ enum SpiderRenderer {
 
     // MARK: - 1A: Orb Weaver (Midnight Cross — Upgraded Gold Cross + Tapered Ribs)
 
-    private static func drawOrbWeaverBody(in ctx: CGContext, s: CGFloat, breath: CGFloat, look: Vec2) {
+    private static func drawOrbWeaverBody(in ctx: CGContext, s: CGFloat, breath: CGFloat, look: Vec2, abdomenLag: CGFloat) {
         let abdLen = 15.0 * s * breath
         let abdWid = 11.8 * s * breath
         let abdX = -11.5 * s
+
+        ctx.saveGState()
+        ctx.translateBy(x: -4.5 * s, y: 0)
+        ctx.rotate(by: abdomenLag)
+        ctx.translateBy(x: 4.5 * s, y: 0)
 
         // Teardrop deep espresso-black abdomen
         let abdRect = CGRect(x: abdX - abdLen * 0.5, y: -abdWid * 0.5, width: abdLen, height: abdWid)
@@ -483,6 +511,7 @@ enum SpiderRenderer {
         ctx.closePath()
         ctx.fillPath()
         ctx.restoreGState()
+        ctx.restoreGState()
 
         // Cephalothorax
         let cephRect = CGRect(x: -5.0 * s, y: -5.4 * s, width: 11.4 * s, height: 10.8 * s)
@@ -495,10 +524,15 @@ enum SpiderRenderer {
 
     // MARK: - 2C: Jumping Spider (Nocturne Emerald — Upgraded V-Chevron & Crown Spots)
 
-    private static func drawJumpingSpiderBody(in ctx: CGContext, s: CGFloat, breath: CGFloat, look: Vec2, headTilt: CGFloat) {
+    private static func drawJumpingSpiderBody(in ctx: CGContext, s: CGFloat, breath: CGFloat, look: Vec2, headTilt: CGFloat, abdomenLag: CGFloat) {
         let abdLen = 10.8 * s * breath
         let abdWid = 9.8 * s * breath
         let abdX = -9.2 * s
+
+        ctx.saveGState()
+        ctx.translateBy(x: -4.0 * s, y: 0)
+        ctx.rotate(by: abdomenLag)
+        ctx.translateBy(x: 4.0 * s, y: 0)
 
         // Deep onyx compact abdomen
         let abdRect = CGRect(x: abdX - abdLen * 0.5, y: -abdWid * 0.5, width: abdLen, height: abdWid)
@@ -532,6 +566,7 @@ enum SpiderRenderer {
         ctx.fillEllipse(in: CGRect(x: abdX + abdLen * 0.25 - cr, y: -cr, width: cr * 2, height: cr * 2))
         ctx.fillEllipse(in: CGRect(x: abdX + abdLen * 0.14 - cr * 0.8, y: -2.6 * s - cr * 0.8, width: cr * 1.6, height: cr * 1.6))
         ctx.fillEllipse(in: CGRect(x: abdX + abdLen * 0.14 - cr * 0.8, y: 2.6 * s - cr * 0.8, width: cr * 1.6, height: cr * 1.6))
+        ctx.restoreGState()
         ctx.restoreGState()
 
         // Wide square-ish salticid head (tilts curiously when watching cursor!)
@@ -577,11 +612,16 @@ enum SpiderRenderer {
 
     // MARK: - 3A: Ink Minimal (Sumi-e Brush)
 
-    private static func drawInkMinimalBody(in ctx: CGContext, s: CGFloat, breath: CGFloat, isDarkMode: Bool) {
+    private static func drawInkMinimalBody(in ctx: CGContext, s: CGFloat, breath: CGFloat, isDarkMode: Bool, abdomenLag: CGFloat) {
         let ink = isDarkMode
             ? CGColor(srgbRed: 0.94, green: 0.95, blue: 0.97, alpha: 0.96)
             : CGColor(srgbRed: 0.07, green: 0.08, blue: 0.10, alpha: 0.96)
         ctx.setFillColor(ink)
+
+        ctx.saveGState()
+        ctx.translateBy(x: -5.2 * s, y: 0)
+        ctx.rotate(by: abdomenLag)
+        ctx.translateBy(x: 5.2 * s, y: 0)
 
         // Sharp calligraphic teardrop abdomen with deliberate negative-space waist gap
         let len = 14.5 * s * breath
@@ -601,6 +641,7 @@ enum SpiderRenderer {
         )
         ctx.closePath()
         ctx.fillPath()
+        ctx.restoreGState()
 
         // Clean cephalothorax oval separated by crisp negative space
         ctx.fillEllipse(in: CGRect(x: -3.2 * s, y: -4.4 * s, width: 9.8 * s, height: 8.8 * s))
@@ -608,11 +649,16 @@ enum SpiderRenderer {
 
     // MARK: - 4A: Radioactive Origin (2002 Raimi Lab)
 
-    private static func drawRadioactiveOriginBody(in ctx: CGContext, s: CGFloat, breath: CGFloat, look: Vec2, bioPulse: CGFloat) {
+    private static func drawRadioactiveOriginBody(in ctx: CGContext, s: CGFloat, breath: CGFloat, look: Vec2, bioPulse: CGFloat, abdomenLag: CGFloat) {
         let abdLen = 14.2 * s * breath
         let abdWid = 10.6 * s * breath
         let abdX = -11.0 * s
         let abdRect = CGRect(x: abdX - abdLen * 0.5, y: -abdWid * 0.5, width: abdLen, height: abdWid)
+
+        ctx.saveGState()
+        ctx.translateBy(x: -4.5 * s, y: 0)
+        ctx.rotate(by: abdomenLag)
+        ctx.translateBy(x: 4.5 * s, y: 0)
 
         // Deep glossy metallic cobalt-blue abdomen
         ctx.setFillColor(CGColor(srgbRed: 0.05, green: 0.15, blue: 0.42, alpha: 0.99))
@@ -634,6 +680,7 @@ enum SpiderRenderer {
         ctx.addLine(to: CGPoint(x: abdX + abdLen * 0.08, y: -3.2 * s))
         ctx.closePath()
         ctx.fillPath()
+        ctx.restoreGState()
 
         // Metallic cobalt cephalothorax with crimson trim
         let cephRect = CGRect(x: -4.8 * s, y: -5.4 * s, width: 11.4 * s, height: 10.8 * s)
@@ -654,11 +701,16 @@ enum SpiderRenderer {
 
     // MARK: - 5A: Suit Spider (Classic Suit + Dynamic Squinting Lenses)
 
-    private static func drawSuitSpiderBody(in ctx: CGContext, s: CGFloat, breath: CGFloat, squint: CGFloat) {
+    private static func drawSuitSpiderBody(in ctx: CGContext, s: CGFloat, breath: CGFloat, squint: CGFloat, abdomenLag: CGFloat) {
         let abdLen = 13.6 * s * breath
         let abdWid = 10.8 * s * breath
         let abdX = -10.8 * s
         let abdRect = CGRect(x: abdX - abdLen * 0.5, y: -abdWid * 0.5, width: abdLen, height: abdWid)
+
+        ctx.saveGState()
+        ctx.translateBy(x: -4.5 * s, y: 0)
+        ctx.rotate(by: abdomenLag)
+        ctx.translateBy(x: 4.5 * s, y: 0)
 
         // Royal cobalt-blue abdomen with vibrant crimson webbed center stripe
         ctx.setFillColor(CGColor(srgbRed: 0.09, green: 0.29, blue: 0.77, alpha: 0.99))
@@ -689,6 +741,7 @@ enum SpiderRenderer {
         ctx.setStrokeColor(CGColor(srgbRed: 0.06, green: 0.06, blue: 0.08, alpha: 0.92))
         ctx.setLineWidth(0.95 * s)
         ctx.strokeEllipse(in: abdRect)
+        ctx.restoreGState()
 
         // Crimson cephalothorax with subtle black web lines
         let cephRect = CGRect(x: -5.2 * s, y: -6.2 * s, width: 12.6 * s, height: 12.4 * s)

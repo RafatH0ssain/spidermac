@@ -10,7 +10,8 @@ final class SpiderIKTests: XCTestCase {
             foot: foot,
             heading: 0,
             side: 1,
-            kneeBiasLocal: Vec2(x: 10, y: 12)
+            kneeBiasLocal: Vec2(x: 10, y: 12),
+            liftAmount: 0.5
         )
         XCTAssertFalse(knee.x.isNaN || knee.y.isNaN)
         XCTAssertFalse(ankle.x.isNaN || ankle.y.isNaN)
@@ -32,8 +33,7 @@ final class SpiderIKTests: XCTestCase {
                 velocity: Vec2(x: 150, y: 0),
                 species: .suitSpider,
                 sizeScale: 1.0,
-                isDangling: false,
-                isSleeping: false,
+                posture: .normal,
                 dt: 1.0 / 60.0
             )
             if ik.legs.contains(where: { $0.isStepping }) {

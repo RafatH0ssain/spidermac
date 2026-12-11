@@ -29,10 +29,11 @@ final class SpiderBrainTests: XCTestCase {
         sim.updateCursor(to: spiderPos + Vec2(x: 40, y: 0), dt: 1.0 / 60.0)
         sim.step(dt: 1.0 / 60.0)
 
-        if case .fleeing = sim.spider.activity {
-            // Expected
-        } else {
-            XCTFail("Expected spider to flee on fast nearby swipe, got \(sim.spider.activity)")
+        switch sim.spider.activity {
+        case .fleeing, .peeking:
+            break // Expected startle response (flee or dart-off-edge & peek back)
+        default:
+            XCTFail("Expected spider to flee or dart off edge on fast nearby swipe, got \(sim.spider.activity)")
         }
     }
 
@@ -56,14 +57,31 @@ final class SpiderBrainTests: XCTestCase {
         XCTAssertEqual(TerritorySpan.allCases.count, 4)
     }
 
-    func testDangleLifecycle() {
+    func testDangleReleaseEntersPendulumSwing() {
         var sim = WorldSimulation(bounds: screen, prebuildWebFraction: 1.0)
         let pullPoint = sim.spider.position + Vec2(x: -50, y: -90)
         sim.beginSpiderDrag(at: pullPoint)
         XCTAssertTrue(sim.spider.isDangling)
-        sim.step(dt: 1.0 / 60.0)
-        XCTAssertEqual(sim.spider.position, pullPoint)
+        sim.updateSpiderDrag(to: pullPoint + Vec2(x: -20, y: 0), dt: 1.0 / 60.0)
         sim.endSpiderDrag()
         XCTAssertFalse(sim.spider.isDangling)
+        if case .pendulumSwing = sim.spider.activity {
+            // Expected Apple-style velocity handoff into silk pendulum swing
+        } else {
+            XCTFail("Expected pendulumSwing on release, got \(sim.spider.activity)")
+        }
+    }
+
+    func testWebZipDrawsLineOnlyAheadNotBehind() {
+        var sim = WorldSimulation(
+            bounds: Rect2(x: 0, y: 0, width: 1200, height: 320),
+            settings: SpiderSettings(species: .suitSpider, homeCorner: .topRight, territorySpan: .fullTop),
+            prebuildWebFraction: 1.0
+        )
+        let target = Vec2(x: 120, y: 280)
+        sim.spider.activity = .webZipping(target: target)
+        sim.step(dt: 1.0 / 60.0)
+        XCTAssertNil(sim.spider.draglineAnchor, "Web-zip must not leave a trailing silk line behind the spider")
+        XCTAssertEqual(sim.spider.webZipLineEnd, target, "Web-zip silk must only exist ahead of the spider")
     }
 }

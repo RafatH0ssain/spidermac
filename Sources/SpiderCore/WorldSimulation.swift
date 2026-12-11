@@ -17,7 +17,7 @@ public struct WorldSimulation: Sendable {
         bounds: Rect2,
         settings: SpiderSettings = SpiderSettings(),
         stats: SpiderStats = SpiderStats(),
-        prebuildWebFraction: Double = 0.35
+        prebuildWebFraction: Double = 0.88
     ) {
         self.bounds = bounds
         self.settings = settings
@@ -26,6 +26,7 @@ public struct WorldSimulation: Sendable {
         self.web.generateLayout(
             in: bounds,
             corner: settings.homeCorner,
+            territorySpan: settings.territorySpan,
             species: settings.species,
             sizeScale: settings.sizeScale,
             prebuildFraction: prebuildWebFraction
@@ -46,7 +47,7 @@ public struct WorldSimulation: Sendable {
     public mutating func resize(bounds newBounds: Rect2) {
         guard newBounds != bounds, newBounds.width > 80, newBounds.height > 80 else { return }
         bounds = newBounds
-        rebuildWeb(prebuildFraction: 0.45)
+        rebuildWeb(prebuildFraction: 0.85)
     }
 
     public mutating func applySettings(_ newSettings: SpiderSettings) {
@@ -58,7 +59,7 @@ public struct WorldSimulation: Sendable {
 
         settings = newSettings
         if needsLayoutRebuild {
-            rebuildWeb(prebuildFraction: 0.45)
+            rebuildWeb(prebuildFraction: 0.85)
         }
     }
 
@@ -66,6 +67,7 @@ public struct WorldSimulation: Sendable {
         web.generateLayout(
             in: bounds,
             corner: settings.homeCorner,
+            territorySpan: settings.territorySpan,
             species: settings.species,
             sizeScale: settings.sizeScale,
             prebuildFraction: prebuildFraction
@@ -113,15 +115,14 @@ public struct WorldSimulation: Sendable {
         spider.beginDangle(at: point, anchor: web.hubPosition)
     }
 
-    public mutating func updateSpiderDrag(to point: Vec2) {
-        spider.updateDangle(to: point)
+    public mutating func updateSpiderDrag(to point: Vec2, dt: Double = 1.0 / 60.0) {
+        spider.updateDangle(to: point, dt: dt)
     }
 
     public mutating func endSpiderDrag() {
         spider.releaseDangle()
     }
 
-    /// True when 60fps animation is needed; false lets the host enter ultra-low-power idle sleep (0 FPS redraws!).
     public var needsActiveRendering: Bool {
         if settings.isHidden || settings.isPaused { return false }
         if spider.isMoving { return true }
