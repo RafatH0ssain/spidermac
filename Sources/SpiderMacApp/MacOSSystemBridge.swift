@@ -13,6 +13,8 @@ final class MacOSSystemBridge {
     private var hotKeyBugRef: EventHotKeyRef?
     private var eventHandlerRef: EventHandlerRef?
 
+    private(set) var unavailableHotkeys: [String] = []
+
     var onToggleHide: (() -> Void)?
     var onSpawnBug: (() -> Void)?
 
@@ -80,14 +82,25 @@ final class MacOSSystemBridge {
 
         // ⌥⌘S -> Toggle spider visibility
         let toggleID = EventHotKeyID(signature: signature, id: 1)
-        RegisterEventHotKey(UInt32(kVK_ANSI_S), modifiers, toggleID, GetApplicationEventTarget(), 0, &hotKeyToggleRef)
+        let toggleStatus = RegisterEventHotKey(UInt32(kVK_ANSI_S), modifiers, toggleID, GetApplicationEventTarget(), 0, &hotKeyToggleRef)
+        if toggleStatus != noErr {
+            hotKeyToggleRef = nil
+            unavailableHotkeys.append("⌥⌘S")
+            NSLog("spidermac: failed to register global hotkey ⌥⌘S (OSStatus %d)", toggleStatus)
+        }
 
         // ⌥⌘B -> Spawn a bug immediately
         let bugID = EventHotKeyID(signature: signature, id: 2)
-        RegisterEventHotKey(UInt32(kVK_ANSI_B), modifiers, bugID, GetApplicationEventTarget(), 0, &hotKeyBugRef)
+        let bugStatus = RegisterEventHotKey(UInt32(kVK_ANSI_B), modifiers, bugID, GetApplicationEventTarget(), 0, &hotKeyBugRef)
+        if bugStatus != noErr {
+            hotKeyBugRef = nil
+            unavailableHotkeys.append("⌥⌘B")
+            NSLog("spidermac: failed to register global hotkey ⌥⌘B (OSStatus %d)", bugStatus)
+        }
     }
 
     func unregisterGlobalHotkeys() {
+        unavailableHotkeys.removeAll()
         if let ref = hotKeyToggleRef {
             UnregisterEventHotKey(ref)
             hotKeyToggleRef = nil
@@ -158,7 +171,7 @@ final class MacOSSystemBridge {
 
     // MARK: - Screen Sharing & Fullscreen Detection
 
-    /// Detects active screen sharing (macOS Screen Sharing, Zoom, Meet, Discord, Teams, OBS) without Screen Recording permission.
+    /// Detects active screen sharing (macOS Screen Sharing agents, Zoom, Microsoft Teams) without Screen Recording permission.
     static func isScreenSharingActive() -> Bool {
         let options: CGWindowListOption = [.optionOnScreenOnly]
         guard let infoList = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else {
