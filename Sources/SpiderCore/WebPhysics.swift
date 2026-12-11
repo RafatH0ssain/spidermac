@@ -50,7 +50,11 @@ public struct WebStrand: Equatable, Sendable {
     public let kind: StrandKind
     public var isBuilt: Bool
     public var isTorn: Bool
-    public var tension: Double
+    /// Inward catenary curve factor (0 = straight, 0.1..0.2 = organic sagged silk arc)
+    public let catenarySag: Double
+    /// Guitar-string transverse harmonic oscillation amplitude & velocity (no rubber-band vertex dragging!)
+    public var vibrationAmp: Double
+    public var vibrationVel: Double
     public var glow: Double
 
     public init(
@@ -59,6 +63,7 @@ public struct WebStrand: Equatable, Sendable {
         b: Int,
         restLength: Double,
         kind: StrandKind,
+        catenarySag: Double = 0.0,
         isBuilt: Bool = false,
         isTorn: Bool = false
     ) {
@@ -67,9 +72,11 @@ public struct WebStrand: Equatable, Sendable {
         self.b = b
         self.restLength = restLength
         self.kind = kind
+        self.catenarySag = catenarySag
         self.isBuilt = isBuilt
         self.isTorn = isTorn
-        self.tension = 0
+        self.vibrationAmp = 0
+        self.vibrationVel = 0
         self.glow = 0
     }
 
@@ -91,17 +98,24 @@ public struct WebVibrationEvent: Equatable, Sendable {
     public let source: VibrationSource
 }
 
+public struct CachedCocoon: Equatable, Sendable {
+    public let position: Vec2
+    public let radius: Double
+    public var life: Double
+}
+
 public struct WebSystem: Sendable {
     public private(set) var nodes: [WebNode] = []
     public private(set) var strands: [WebStrand] = []
     public private(set) var hubNodeIndex: Int = 0
     public private(set) var retreatPosition: Vec2 = .zero
     public private(set) var cornerAnchor: Vec2 = .zero
-    public private(set) var webRadius: Double = 220
+    public private(set) var webRadius: Double = 210
     public private(set) var kineticEnergy: Double = 0
     public private(set) var buildQueue: [Int] = []
+    public private(set) var hasStabilimentum: Bool = false
+    public private(set) var cachedCocoons: [CachedCocoon] = []
 
-    /// Dangling loose ends left behind when a strand tears.
     public struct DanglingThread: Equatable, Sendable {
         public let anchorNode: Int
         public var tip: Vec2
@@ -124,102 +138,93 @@ public struct WebSystem: Sendable {
         strands.removeAll()
         buildQueue.removeAll()
         danglingThreads.removeAll()
+        cachedCocoons.removeAll()
         kineticEnergy = 0
 
         let profile = species.profile
-        let maxAllowed = min(bounds.width, bounds.height) * 0.42
-        let radius = Math2D.clamp(profile.webRadius * (0.75 + 0.25 * sizeScale), min: 110, max: maxAllowed)
+        hasStabilimentum = profile.hasStabilimentum
+
+        let maxAllowed = min(bounds.width, bounds.height) * 0.86
+        let radius = Math2D.clamp(profile.webRadius * (0.78 + 0.22 * sizeScale), min: 85, max: maxAllowed)
         self.webRadius = radius
 
         let cornerPt = corner.cornerPoint(in: bounds)
         self.cornerAnchor = cornerPt
 
         let inward = corner.inwardDiagonal
-        // Hub sits slightly inside the corner so spokes fan cleanly to both screen edges.
-        let hubOffset = radius * (profile.prefersHammock ? 0.30 : 0.34)
-        let hubPos = bounds.clamped(cornerPt + inward * hubOffset, inset: 14)
-
-        // Retreat sits tucked near the corner tip.
-        self.retreatPosition = bounds.clamped(cornerPt + inward * 24, inset: 10)
+        let hubOffset = radius * (profile.prefersHammock ? 0.28 : 0.34)
+        let hubPos = bounds.clamped(cornerPt + inward * hubOffset, inset: 12)
+        self.retreatPosition = bounds.clamped(cornerPt + inward * 20, inset: 8)
 
         let spokeCount = max(4, profile.spokeCount)
-        let ringCount = max(2, profile.ringCount)
+        let ringCount = max(3, profile.ringCount)
         let sweep = corner.sweepAngles
 
         // Node 0: Hub
         hubNodeIndex = 0
-        nodes.append(WebNode(id: 0, position: hubPos, isPinned: false, isHub: true, ringIndex: 0, spokeIndex: -1, mass: 1.4))
+        nodes.append(WebNode(id: 0, position: hubPos, isPinned: false, isHub: true, ringIndex: 0, spokeIndex: -1, mass: 1.5))
 
-        // Node 1: Corner anchor pinned directly at screen corner
+        // Node 1: Corner anchor
         let cornerNodeIdx = nodes.count
         nodes.append(WebNode(id: cornerNodeIdx, position: cornerPt, isPinned: true, isHub: false, ringIndex: 0, spokeIndex: -1, mass: 1.0))
 
-        // Add corner support strand from corner to hub
-        let cornerStrandId = strands.count
         strands.append(WebStrand(
-            id: cornerStrandId,
+            id: strands.count,
             a: cornerNodeIdx,
             b: hubNodeIndex,
             restLength: cornerPt.distance(to: hubPos),
             kind: .anchor,
+            catenarySag: 0,
             isBuilt: true
         ))
 
-        // Create spokes fanning from corner edge to adjacent edge
-        // ringNodes[spoke][ring] -> node index (ring 0 is innermost, ringCount is outer pinned anchor)
         var ringNodes: [[Int]] = Array(repeating: [], count: spokeCount)
 
         for s in 0..<spokeCount {
             let frac = Double(s) / Double(spokeCount - 1)
-            // Keep edge spokes flush with screen borders, interior spokes smoothly fanned
-            let angle = Math2D.lerp(sweep.start, sweep.end, t: frac)
+            // Organic slight spoke angle variation on interior spokes
+            let angleJitter = (s == 0 || s == spokeCount - 1) ? 0.0 : sin(Double(s) * 2.67 + 0.9) * 0.045
+            let angle = Math2D.lerp(sweep.start, sweep.end, t: frac) + angleJitter
             let dir = Vec2.fromAngle(angle)
 
-            // Compute outer anchor point from corner along edge or out to radius
             let outerPos: Vec2
             if s == 0 || s == spokeCount - 1 {
                 outerPos = bounds.clamped(cornerPt + dir * radius, inset: 2)
             } else {
-                // Organic subtle radius variation per spoke
-                let organic = 0.90 + 0.14 * sin(Double(s) * 2.17 + 0.6)
-                let candidate = hubPos + dir * (radius * 0.72 * organic)
-                outerPos = bounds.clamped(candidate, inset: 4)
+                let organic = 0.86 + 0.16 * sin(Double(s) * 1.93 + 0.4)
+                outerPos = bounds.clamped(hubPos + dir * (radius * 0.68 * organic), inset: 4)
             }
 
             var prevNodeIdx = hubNodeIndex
             for r in 1...ringCount {
-                let t = Double(r) / Double(ringCount)
-                // Slightly denser rings near center, wider toward edge
-                let curvedT = pow(t, 1.12)
-                var pos = Vec2.lerp(hubPos, outerPos, t: curvedT)
+                // Tighter packing near hub, gently widening outward like a real orb web
+                let t = pow(Double(r) / Double(ringCount), 1.28)
+                var pos = Vec2.lerp(hubPos, outerPos, t: t)
                 let isOuter = (r == ringCount)
                 if !isOuter {
-                    // Subtle organic irregularity
-                    let jitter = sin(Double(s * 7 + r * 13)) * 2.5
+                    let jitter = sin(Double(s * 11 + r * 7)) * 1.8
                     pos += dir.perpendicular() * jitter
                 }
                 let nodeIdx = nodes.count
-                // Pin outer anchors and the two edge spokes' outermost nodes so web stays taut in corner
-                let isPinned = isOuter
                 nodes.append(WebNode(
                     id: nodeIdx,
                     position: pos,
-                    isPinned: isPinned,
+                    isPinned: isOuter,
                     isHub: false,
                     ringIndex: r,
                     spokeIndex: s,
-                    mass: isOuter ? 1.0 : 0.85
+                    mass: isOuter ? 1.0 : 0.9
                 ))
                 ringNodes[s].append(nodeIdx)
 
                 let strandId = strands.count
-                let restLen = nodes[prevNodeIdx].position.distance(to: pos)
                 strands.append(WebStrand(
                     id: strandId,
                     a: prevNodeIdx,
                     b: nodeIdx,
-                    restLength: restLen,
+                    restLength: nodes[prevNodeIdx].position.distance(to: pos),
                     kind: (s == 0 || s == spokeCount - 1) ? .anchor : .spoke,
+                    catenarySag: 0,
                     isBuilt: false
                 ))
                 buildQueue.append(strandId)
@@ -227,7 +232,7 @@ public struct WebSystem: Sendable {
             }
         }
 
-        // Connect concentric spiral rings between adjacent spokes
+        // Concentric catenary spiral rings
         for r in 0..<ringCount {
             let isOutermost = (r == ringCount - 1)
             let forward = (r % 2 == 0)
@@ -235,21 +240,23 @@ public struct WebSystem: Sendable {
             for s in spokePairs {
                 let a = ringNodes[s][r]
                 let b = ringNodes[s + 1][r]
-                let restLen = nodes[a].position.distance(to: nodes[b].position)
                 let strandId = strands.count
+                let sag = isOutermost
+                    ? profile.catenarySag * 0.45
+                    : profile.catenarySag * (0.82 + 0.35 * sin(Double(r * 3 + s)))
                 strands.append(WebStrand(
                     id: strandId,
                     a: a,
                     b: b,
-                    restLength: restLen,
+                    restLength: nodes[a].position.distance(to: nodes[b].position),
                     kind: isOutermost ? .anchor : .spiral,
+                    catenarySag: sag,
                     isBuilt: false
                 ))
                 buildQueue.append(strandId)
             }
         }
 
-        // Optionally pre-build initial fraction so user sees a partial or full web immediately
         let prebuildCount = Int(Double(buildQueue.count) * Math2D.clamp(prebuildFraction, min: 0, max: 1))
         for i in 0..<prebuildCount {
             strands[buildQueue[i]].isBuilt = true
@@ -261,9 +268,36 @@ public struct WebSystem: Sendable {
             if strands[i].kind != .anchor {
                 strands[i].isBuilt = false
                 strands[i].isTorn = false
+                strands[i].vibrationAmp = 0
+                strands[i].vibrationVel = 0
             }
         }
         danglingThreads.removeAll()
+        cachedCocoons.removeAll()
+    }
+
+    public mutating func addCachedCocoon(near pos: Vec2) {
+        if cachedCocoons.count >= 4 {
+            cachedCocoons.removeFirst()
+        }
+        let offset = Vec2(
+            x: cos(Double(cachedCocoons.count) * 2.1) * 14.0,
+            y: sin(Double(cachedCocoons.count) * 2.1) * 14.0
+        )
+        cachedCocoons.append(CachedCocoon(
+            position: Vec2.lerp(retreatPosition, pos, t: 0.25) + offset,
+            radius: 4.5,
+            life: 180.0
+        ))
+    }
+
+    /// Orb Weaver defense quirk: shakes the whole web rhythmically!
+    public mutating func shakeWebDefense(intensity: Double = 3.2) {
+        for i in strands.indices where strands[i].isActive {
+            let sign = (i % 2 == 0) ? 1.0 : -1.0
+            strands[i].vibrationVel += intensity * sign
+            strands[i].glow = max(strands[i].glow, 0.45)
+        }
     }
 
     public var hubPosition: Vec2 {
@@ -277,10 +311,6 @@ public struct WebSystem: Sendable {
 
     public var tornStrandCount: Int {
         strands.reduce(0) { $0 + ($1.isTorn ? 1 : 0) }
-    }
-
-    public var unbuiltStrandCount: Int {
-        strands.reduce(0) { $0 + ((!$1.isBuilt && !$1.isTorn) ? 1 : 0) }
     }
 
     public func nextStrandToBuild() -> Int? {
@@ -305,20 +335,25 @@ public struct WebSystem: Sendable {
         guard id >= 0 && id < strands.count else { return }
         strands[id].isBuilt = true
         strands[id].isTorn = false
-        strands[id].glow = 0.6
+        strands[id].glow = 0.55
     }
 
     public mutating func repairStrand(_ id: Int) {
         guard id >= 0 && id < strands.count else { return }
         strands[id].isTorn = false
         strands[id].isBuilt = true
-        strands[id].glow = 0.85
+        strands[id].glow = 0.8
     }
 
     public mutating func pluckNode(_ nodeIndex: Int, impulse: Vec2) {
         guard nodeIndex >= 0 && nodeIndex < nodes.count, !nodes[nodeIndex].isPinned else { return }
-        // In Verlet integration, subtracting impulse from prevPosition adds velocity
-        nodes[nodeIndex].prevPosition -= impulse
+        // Subtle taut displacement (never stretches into giant rubber-band triangles)
+        let clamped = impulse.length > 2.2 ? impulse.normalized * 2.2 : impulse
+        nodes[nodeIndex].prevPosition -= clamped
+        for s in strands.indices where strands[s].isActive && (strands[s].a == nodeIndex || strands[s].b == nodeIndex) {
+            strands[s].vibrationVel += clamped.length * 1.4
+            strands[s].glow = max(strands[s].glow, 0.55)
+        }
     }
 
     public mutating func applyWeight(at position: Vec2, radius: Double, forceY: Double, dt: Double) {
@@ -327,24 +362,23 @@ public struct WebSystem: Sendable {
             let dSq = nodes[i].position.distanceSquared(to: position)
             if dSq < rSq {
                 let falloff = 1.0 - sqrt(dSq) / radius
-                nodes[i].position.y += forceY * falloff * dt * dt
+                nodes[i].position.y += forceY * 0.45 * falloff * dt * dt
             }
         }
     }
 
-    /// Interacts cursor movement segment with active web strands.
-    /// Gentle brushes pluck & ripple the web; fast swipes tear non-anchor spiral strands.
+    /// Guitar-string plucking & fast-swipe tearing: never drags vertices out of shape.
     public mutating func interactWithCursor(
         from prev: Vec2,
         to curr: Vec2,
         speed: Double,
-        tearSpeedThreshold: Double = 980.0
+        tearSpeedThreshold: Double = 1050.0
     ) -> [WebVibrationEvent] {
         var events: [WebVibrationEvent] = []
         let delta = curr - prev
         guard delta.lengthSquared > 0.25 else { return events }
 
-        let pluckRadius = 11.0
+        let pluckRadius = 10.0
         var strongestEvent: WebVibrationEvent?
 
         for i in strands.indices {
@@ -354,60 +388,69 @@ public struct WebSystem: Sendable {
 
             let crossed = Math2D.segmentsIntersect(prev, curr, aPos, bPos)
             let distInfo = Math2D.pointToSegmentDistance(point: curr, a: aPos, b: bPos)
-            let touched = crossed || distInfo.distance < pluckRadius
-
-            guard touched else { continue }
+            guard crossed || distInfo.distance < pluckRadius else { continue }
 
             if speed >= tearSpeedThreshold && strands[i].kind == .spiral && crossed {
-                // Tear the strand cleanly
                 strands[i].isTorn = true
-                let snapImpulse = delta.normalized * min(6.5, speed * 0.004)
+                strands[i].vibrationAmp = 0
+                strands[i].vibrationVel = 0
+
+                let snapImpulse = delta.normalized * min(2.2, speed * 0.0015)
                 pluckNode(strands[i].a, impulse: snapImpulse)
                 pluckNode(strands[i].b, impulse: snapImpulse)
 
-                // Spawn short dangling silk ends
                 let mid = Vec2.lerp(aPos, bPos, t: 0.45)
-                if danglingThreads.count < 24 {
+                if danglingThreads.count < 20 {
                     danglingThreads.append(DanglingThread(
                         anchorNode: strands[i].a,
                         tip: mid,
-                        prevTip: mid - snapImpulse * 0.4,
-                        length: max(6, aPos.distance(to: mid) * 0.85),
-                        life: 8.0
+                        prevTip: mid - snapImpulse * 0.3,
+                        length: max(5, aPos.distance(to: mid) * 0.82),
+                        life: 7.0
                     ))
                     danglingThreads.append(DanglingThread(
                         anchorNode: strands[i].b,
                         tip: mid,
-                        prevTip: mid - snapImpulse * 0.4,
-                        length: max(6, bPos.distance(to: mid) * 0.85),
-                        life: 8.0
+                        prevTip: mid - snapImpulse * 0.3,
+                        length: max(5, bPos.distance(to: mid) * 0.82),
+                        life: 7.0
                     ))
                 }
 
-                let ev = WebVibrationEvent(
+                events.append(WebVibrationEvent(
                     position: distInfo.closest,
                     intensity: 1.0,
                     nodeIndex: strands[i].a,
                     source: .tear
-                )
-                events.append(ev)
+                ))
             } else {
-                // Pluck the strand with a scaled velocity impulse
-                let clampedSpeed = Math2D.clamp(speed, min: 30, max: tearSpeedThreshold)
-                let strength = (clampedSpeed / tearSpeedThreshold) * (crossed ? 4.8 : 2.6)
-                let impulse = delta.normalized * strength
-                let weightB = distInfo.t
-                let weightA = 1.0 - weightB
+                // Inject tight transverse guitar-string vibration into the strand midpoint
+                let clampedSpeed = Math2D.clamp(speed, min: 25, max: tearSpeedThreshold)
+                let strength = (clampedSpeed / tearSpeedThreshold) * (crossed ? 4.2 : 2.2)
+                let strandDir = (bPos - aPos).normalized
+                let sideSign = delta.cross(strandDir) >= 0 ? 1.0 : -1.0
 
-                pluckNode(strands[i].a, impulse: impulse * (0.4 + 0.6 * weightA))
-                pluckNode(strands[i].b, impulse: impulse * (0.4 + 0.6 * weightB))
-                strands[i].glow = max(strands[i].glow, min(1.0, strength * 0.25))
+                strands[i].vibrationVel = Math2D.clamp(
+                    strands[i].vibrationVel + strength * sideSign,
+                    min: -5.5,
+                    max: 5.5
+                )
+                strands[i].glow = max(strands[i].glow, min(0.95, strength * 0.28))
 
-                let intensity = Math2D.clamp(strength / 4.8, min: 0.12, max: 0.95)
+                // Very subtle micro-displacement on endpoints (keeps web taut!)
+                let micro = delta.normalized * min(0.75, strength * 0.16)
+                if !nodes[strands[i].a].isPinned {
+                    nodes[strands[i].a].prevPosition -= micro * 0.5
+                }
+                if !nodes[strands[i].b].isPinned {
+                    nodes[strands[i].b].prevPosition -= micro * 0.5
+                }
+
+                let intensity = Math2D.clamp(strength / 4.2, min: 0.14, max: 0.92)
                 let ev = WebVibrationEvent(
                     position: distInfo.closest,
                     intensity: intensity,
-                    nodeIndex: weightA >= weightB ? strands[i].a : strands[i].b,
+                    nodeIndex: distInfo.t < 0.5 ? strands[i].a : strands[i].b,
                     source: .cursor
                 )
                 if strongestEvent == nil || ev.intensity > strongestEvent!.intensity {
@@ -422,7 +465,7 @@ public struct WebSystem: Sendable {
         return events
     }
 
-    public func findSnagNode(near position: Vec2, radius: Double = 18.0) -> Int? {
+    public func findSnagNode(near position: Vec2, radius: Double = 15.0) -> Int? {
         var bestNode: Int?
         var bestDistSq = radius * radius
         for strand in strands where strand.isActive && strand.kind == .spiral {
@@ -438,13 +481,26 @@ public struct WebSystem: Sendable {
         return bestNode
     }
 
+    /// Computes the curved quadratic control point for rendering an organic catenary strand with live tremor.
+    public func controlPoint(for strand: WebStrand) -> Vec2 {
+        let a = nodes[strand.a].position
+        let b = nodes[strand.b].position
+        let mid = Vec2.lerp(a, b, t: 0.5)
+        let dir = (b - a).normalized
+        let normal = dir.perpendicular()
+
+        var ctrl = mid + normal * (strand.vibrationAmp * 2.1)
+        if strand.catenarySag > 0 {
+            ctrl += (hubPosition - mid) * strand.catenarySag
+        }
+        return ctrl
+    }
+
     public mutating func step(dt: Double) {
         let clampedDt = Math2D.clamp(dt, min: 1.0 / 240.0, max: 1.0 / 30.0)
-        let damping = 0.955
-        let gravity = -16.0 // Subtle downward sag in AppKit (+Y up) coordinates
-        let restoreStiffness = 0.018
+        let damping = 0.90
+        let restoreStiffness = 0.14 // High tautness so nodes never deform wildly
 
-        // 1. Verlet integration
         for i in nodes.indices {
             if nodes[i].isPinned {
                 nodes[i].prevPosition = nodes[i].position
@@ -453,15 +509,12 @@ public struct WebSystem: Sendable {
             let current = nodes[i].position
             let velocity = (current - nodes[i].prevPosition) * damping
             nodes[i].prevPosition = current
-
-            // Gentle elastic memory toward rest position so web holds its organic geometry
             let restore = (nodes[i].restPosition - current) * restoreStiffness
-            nodes[i].position = current + velocity + restore + Vec2(x: 0, y: gravity * clampedDt * clampedDt)
+            nodes[i].position = current + velocity + restore
         }
 
-        // 2. Distance constraint relaxation
-        let iterations = 4
-        for _ in 0..<iterations {
+        // Constraint relaxation
+        for _ in 0..<3 {
             for s in strands.indices where strands[s].isActive {
                 let idxA = strands[s].a
                 let idxB = strands[s].b
@@ -470,39 +523,42 @@ public struct WebSystem: Sendable {
                 let delta = posB - posA
                 let dist = delta.length
                 guard dist > 1e-6 else { continue }
-
                 let diff = (dist - strands[s].restLength) / dist
-                let stiffness = strands[s].kind == .anchor ? 0.85 : 0.65
-                let correction = delta * (diff * 0.5 * stiffness)
-
-                let pinA = nodes[idxA].isPinned
-                let pinB = nodes[idxB].isPinned
-
-                if !pinA && !pinB {
+                let correction = delta * (diff * 0.42)
+                if !nodes[idxA].isPinned && !nodes[idxB].isPinned {
                     nodes[idxA].position += correction
                     nodes[idxB].position -= correction
-                } else if !pinA {
+                } else if !nodes[idxA].isPinned {
                     nodes[idxA].position += correction * 2.0
-                } else if !pinB {
+                } else if !nodes[idxB].isPinned {
                     nodes[idxB].position -= correction * 2.0
                 }
-
-                strands[s].tension = Math2D.clamp(abs(dist - strands[s].restLength) / max(1.0, strands[s].restLength) * 8.0, min: 0, max: 1)
             }
         }
 
-        // Decay strand pluck glow & calculate total kinetic energy
+        // Step tight harmonic guitar-string oscillation on each strand
+        var energy = 0.0
         for s in strands.indices {
-            strands[s].glow = max(0, strands[s].glow - clampedDt * 1.4)
+            if abs(strands[s].vibrationAmp) > 0.001 || abs(strands[s].vibrationVel) > 0.001 {
+                let springK = 280.0
+                let damp = 7.5
+                let accel = -springK * strands[s].vibrationAmp - damp * strands[s].vibrationVel
+                strands[s].vibrationVel += accel * clampedDt
+                strands[s].vibrationAmp += strands[s].vibrationVel * clampedDt
+                energy += abs(strands[s].vibrationAmp) + abs(strands[s].vibrationVel) * 0.1
+            } else {
+                strands[s].vibrationAmp = 0
+                strands[s].vibrationVel = 0
+            }
+            strands[s].glow = max(0, strands[s].glow - clampedDt * 1.6)
         }
 
-        var energy = 0.0
         for node in nodes where !node.isPinned {
             energy += node.velocity.lengthSquared
         }
         kineticEnergy = energy
 
-        // 3. Step dangling severed threads
+        // Dangling severed silk ends
         for i in (0..<danglingThreads.count).reversed() {
             danglingThreads[i].life -= clampedDt
             if danglingThreads[i].life <= 0 {
@@ -511,15 +567,23 @@ public struct WebSystem: Sendable {
             }
             let anchorPos = nodes[danglingThreads[i].anchorNode].position
             let curr = danglingThreads[i].tip
-            let vel = (curr - danglingThreads[i].prevTip) * 0.96
+            let vel = (curr - danglingThreads[i].prevTip) * 0.94
             danglingThreads[i].prevTip = curr
-            var next = curr + vel + Vec2(x: 0, y: -240.0 * clampedDt * clampedDt)
+            var next = curr + vel + Vec2(x: 0, y: -220.0 * clampedDt * clampedDt)
             let diff = next - anchorPos
             let dist = diff.length
             if dist > danglingThreads[i].length && dist > 1e-6 {
                 next = anchorPos + diff * (danglingThreads[i].length / dist)
             }
             danglingThreads[i].tip = next
+        }
+
+        // Age cached cocoons
+        for i in (0..<cachedCocoons.count).reversed() {
+            cachedCocoons[i].life -= clampedDt
+            if cachedCocoons[i].life <= 0 {
+                cachedCocoons.remove(at: i)
+            }
         }
     }
 }

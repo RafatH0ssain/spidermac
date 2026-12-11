@@ -17,7 +17,7 @@ public struct WorldSimulation: Sendable {
         bounds: Rect2,
         settings: SpiderSettings = SpiderSettings(),
         stats: SpiderStats = SpiderStats(),
-        prebuildWebFraction: Double = 0.25
+        prebuildWebFraction: Double = 0.35
     ) {
         self.bounds = bounds
         self.settings = settings
@@ -39,25 +39,26 @@ public struct WorldSimulation: Sendable {
             sizeScale: settings.sizeScale
         )
         self.bugs = BugSystem()
-        self.cursorPosition = bounds.center
-        self.prevCursorPosition = bounds.center
+        self.cursorPosition = Vec2(x: -9999, y: -9999)
+        self.prevCursorPosition = self.cursorPosition
     }
 
     public mutating func resize(bounds newBounds: Rect2) {
-        guard newBounds != bounds, newBounds.width > 100, newBounds.height > 100 else { return }
+        guard newBounds != bounds, newBounds.width > 80, newBounds.height > 80 else { return }
         bounds = newBounds
-        rebuildWeb(prebuildFraction: 0.4)
+        rebuildWeb(prebuildFraction: 0.45)
     }
 
     public mutating func applySettings(_ newSettings: SpiderSettings) {
         let needsLayoutRebuild =
             newSettings.homeCorner != settings.homeCorner ||
             newSettings.species != settings.species ||
+            newSettings.territorySpan != settings.territorySpan ||
             abs(newSettings.sizeScale - settings.sizeScale) > 0.01
 
         settings = newSettings
         if needsLayoutRebuild {
-            rebuildWeb(prebuildFraction: 0.35)
+            rebuildWeb(prebuildFraction: 0.45)
         }
     }
 
@@ -90,6 +91,12 @@ public struct WorldSimulation: Sendable {
     }
 
     public mutating func updateCursor(to newPosition: Vec2, dt: Double) {
+        if prevCursorPosition.x < -5000 {
+            prevCursorPosition = newPosition
+            cursorPosition = newPosition
+            cursorSpeed = 0
+            return
+        }
         prevCursorPosition = cursorPosition
         cursorPosition = newPosition
         let safeDt = max(1.0 / 240.0, dt)
@@ -114,14 +121,15 @@ public struct WorldSimulation: Sendable {
         spider.releaseDangle()
     }
 
-    /// True when high-frequency rendering (60fps) is worthwhile; false lets the host throttle to ~10fps.
-    public var needsHighFrameRate: Bool {
+    /// True when 60fps animation is needed; false lets the host enter ultra-low-power idle sleep (0 FPS redraws!).
+    public var needsActiveRendering: Bool {
         if settings.isHidden || settings.isPaused { return false }
         if spider.isMoving { return true }
         if !bugs.bugs.isEmpty { return true }
-        if web.kineticEnergy > 0.08 { return true }
+        if web.kineticEnergy > 0.03 { return true }
         if !web.danglingThreads.isEmpty { return true }
-        if cursorPosition.distance(to: web.hubPosition) < web.webRadius * 1.4 && cursorSpeed > 5.0 {
+        if web.nextStrandToBuild() != nil || web.nextStrandToRepair() != nil { return true }
+        if cursorPosition.distance(to: spider.position) < max(web.webRadius * 1.45, 220) && cursorSpeed > 4.0 {
             return true
         }
         return false
@@ -132,24 +140,19 @@ public struct WorldSimulation: Sendable {
         let clampedDt = Math2D.clamp(dt, min: 1.0 / 240.0, max: 1.0 / 20.0)
         elapsedTime += clampedDt
 
-        // 1. Cursor interaction with web
         var vibrations = web.interactWithCursor(
             from: prevCursorPosition,
             to: cursorPosition,
             speed: cursorSpeed
         )
-        // Consume cursor segment so we don't double-pluck if cursor stops
         prevCursorPosition = cursorPosition
-        cursorSpeed *= 0.88
+        cursorSpeed *= 0.86
 
-        // 2. Step ambient bugs & snagging
         let bugVibrations = bugs.step(dt: clampedDt, bounds: bounds, settings: settings, web: &web)
         vibrations.append(contentsOf: bugVibrations)
 
-        // 3. Step Verlet web physics
         web.step(dt: clampedDt)
 
-        // 4. Step spider brain + 8-leg IK
         spider.step(
             dt: clampedDt,
             bounds: bounds,

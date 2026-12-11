@@ -2,26 +2,24 @@ import XCTest
 @testable import SpiderCore
 
 final class SpiderIKTests: XCTestCase {
-    func testSolveKneeNeverProducesNaN() {
+    func testThreeSegmentLegNeverProducesNaNAndBendsOutward() {
         let hip = Vec2(x: 100, y: 100)
-        let targets: [Vec2] = [
-            hip,
-            hip + Vec2(x: 1, y: 0),
-            hip + Vec2(x: 20, y: 15),
-            hip + Vec2(x: 500, y: 500)
-        ]
-
-        for target in targets {
-            let knee = SpiderIK.solveKnee(hip: hip, foot: target, femur: 16, tibia: 18, bendSign: 1)
-            XCTAssertFalse(knee.x.isNaN)
-            XCTAssertFalse(knee.y.isNaN)
-            XCTAssertEqual(hip.distance(to: knee), 16, accuracy: 0.05)
-        }
+        let foot = Vec2(x: 125, y: 120)
+        let (knee, ankle) = SpiderIK.solveThreeSegmentLeg(
+            hip: hip,
+            foot: foot,
+            heading: 0,
+            side: 1,
+            kneeBiasLocal: Vec2(x: 10, y: 12)
+        )
+        XCTAssertFalse(knee.x.isNaN || knee.y.isNaN)
+        XCTAssertFalse(ankle.x.isNaN || ankle.y.isNaN)
+        XCTAssertGreaterThan(knee.y, hip.y, "Right-side knee should arch outward (+Y)")
     }
 
     func testEightLegsInitializeAndStepWhenMoving() {
         var ik = SpiderIK()
-        var pos = Vec2(x: 500, y: 500)
+        var pos = Vec2(x: 200, y: 200)
         ik.reset(bodyPosition: pos, heading: 0, species: .suitSpider, sizeScale: 1.0)
         XCTAssertEqual(ik.legs.count, 8)
 

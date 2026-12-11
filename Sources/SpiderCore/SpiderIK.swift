@@ -9,14 +9,15 @@ public struct SpiderLeg: Equatable, Sendable {
     /// Tetrapod gait group (0 or 1)
     public let gaitGroup: Int
 
+    public var worldHip: Vec2
+    public var worldKnee: Vec2
+    public var worldAnkle: Vec2
     public var worldFoot: Vec2
+
     public var stepStart: Vec2
     public var stepTarget: Vec2
     public var stepProgress: Double
     public var liftAmount: Double
-
-    public var worldHip: Vec2
-    public var worldKnee: Vec2
 
     public var isStepping: Bool {
         stepProgress < 1.0
@@ -26,8 +27,75 @@ public struct SpiderLeg: Equatable, Sendable {
 public struct SpiderIK: Sendable {
     public private(set) var legs: [SpiderLeg] = []
     private var flailTime: Double = 0
+    private var idleBreathTime: Double = 0
 
     public init() {}
+
+    /// Anatomical non-crossing radial lane specs in spider-local coordinates (+X forward, +Y right).
+    private struct PairSpec {
+        let hipX: Double
+        let hipY: Double
+        let footX: Double
+        let footY: Double
+        /// Outward arch vector for femur/knee so adjacent pairs never cross or tangle
+        let kneeBiasX: Double
+        let kneeBiasY: Double
+        let maxReach: Double
+    }
+
+    private func pairSpec(pair: Int, species: SpiderSpecies, scale: Double) -> PairSpec {
+        let m = species.profile.legScale * scale
+        if species == .jumpingSpider {
+            // Compact, thick salticid stance
+            let specs: [PairSpec] = [
+                PairSpec(hipX: 5.5, hipY: 5.5, footX: 19.0, footY: 16.5, kneeBiasX: 8.5,  kneeBiasY: 9.5,  maxReach: 28.0),
+                PairSpec(hipX: 2.0, hipY: 6.2, footX: 6.5,  footY: 20.5, kneeBiasX: 4.5,  kneeBiasY: 10.5, maxReach: 24.0),
+                PairSpec(hipX: -2.0, hipY: 5.8, footX: -7.5, footY: 20.0, kneeBiasX: -4.5, kneeBiasY: 10.0, maxReach: 24.0),
+                PairSpec(hipX: -5.5, hipY: 5.0, footX: -20.5, footY: 16.0, kneeBiasX: -9.0, kneeBiasY: 9.0,  maxReach: 29.0)
+            ]
+            let s = specs[pair]
+            return PairSpec(
+                hipX: s.hipX * scale, hipY: s.hipY * scale,
+                footX: s.footX * m, footY: s.footY * m,
+                kneeBiasX: s.kneeBiasX * m, kneeBiasY: s.kneeBiasY * m,
+                maxReach: s.maxReach * m
+            )
+        } else {
+            // Graceful long-legged arachnid stance with strict non-crossing lanes
+            let specs: [PairSpec] = [
+                PairSpec(hipX: 4.8, hipY: 4.2, footX: 27.5, footY: 18.0, kneeBiasX: 11.5, kneeBiasY: 12.5, maxReach: 38.0),
+                PairSpec(hipX: 1.6, hipY: 4.8, footX: 10.5, footY: 26.5, kneeBiasX: 5.5,  kneeBiasY: 13.5, maxReach: 34.0),
+                PairSpec(hipX: -1.6, hipY: 4.8, footX: -10.0, footY: 25.5, kneeBiasX: -5.5, kneeBiasY: 13.0, maxReach: 33.0),
+                PairSpec(hipX: -4.8, hipY: 4.2, footX: -28.0, footY: 18.5, kneeBiasX: -12.0, kneeBiasY: 12.0, maxReach: 39.0)
+            ]
+            let s = specs[pair]
+            return PairSpec(
+                hipX: s.hipX * scale, hipY: s.hipY * scale,
+                footX: s.footX * m, footY: s.footY * m,
+                kneeBiasX: s.kneeBiasX * m, kneeBiasY: s.kneeBiasY * m,
+                maxReach: s.maxReach * m
+            )
+        }
+    }
+
+    /// Computes clean, non-crossing 3-segment joints (hip -> knee -> ankle -> foot).
+    public static func solveThreeSegmentLeg(
+        hip: Vec2,
+        foot: Vec2,
+        heading: Double,
+        side: Double,
+        kneeBiasLocal: Vec2
+    ) -> (knee: Vec2, ankle: Vec2) {
+        let delta = foot - hip
+        let dist = max(1.0, delta.length)
+        let dir = delta / dist
+
+        // Outward lane direction rotated into world space ensures knees always arch cleanly outward
+        let worldBias = Vec2(x: kneeBiasLocal.x, y: kneeBiasLocal.y * side).rotated(by: heading)
+        let knee = hip + delta * 0.40 + worldBias * 0.42
+        let ankle = Vec2.lerp(knee, foot, t: 0.62) + dir.perpendicular() * (side * min(2.2, dist * 0.06))
+        return (knee, ankle)
+    }
 
     public mutating func reset(
         bodyPosition: Vec2,
@@ -36,26 +104,23 @@ public struct SpiderIK: Sendable {
         sizeScale: Double
     ) {
         legs.removeAll()
-        let profile = species.profile
-        let scale = sizeScale
-
         for pair in 0..<4 {
+            let spec = pairSpec(pair: pair, species: species, scale: sizeScale)
             for sideIndex in 0..<2 {
                 let side: Double = sideIndex == 0 ? -1.0 : 1.0
                 let idx = pair * 2 + sideIndex
                 let gaitGroup = (pair + sideIndex) % 2
-                let idealLocal = idealFootOffset(pair: pair, side: side, profile: profile, scale: scale)
-                let hipLocal = hipOffset(pair: pair, side: side, profile: profile, scale: scale)
 
-                let worldFoot = bodyPosition + idealLocal.rotated(by: heading)
+                let hipLocal = Vec2(x: spec.hipX, y: spec.hipY * side)
+                let footLocal = Vec2(x: spec.footX, y: spec.footY * side)
                 let worldHip = bodyPosition + hipLocal.rotated(by: heading)
-                let (femur, tibia) = legSegmentLengths(pair: pair, profile: profile, scale: scale)
-                let knee = Self.solveKnee(
+                let worldFoot = bodyPosition + footLocal.rotated(by: heading)
+                let (knee, ankle) = Self.solveThreeSegmentLeg(
                     hip: worldHip,
                     foot: worldFoot,
-                    femur: femur,
-                    tibia: tibia,
-                    bendSign: side * (pair < 2 ? 1.0 : -1.0)
+                    heading: heading,
+                    side: side,
+                    kneeBiasLocal: Vec2(x: spec.kneeBiasX, y: spec.kneeBiasY)
                 )
 
                 legs.append(SpiderLeg(
@@ -63,68 +128,17 @@ public struct SpiderIK: Sendable {
                     side: side,
                     pair: pair,
                     gaitGroup: gaitGroup,
+                    worldHip: worldHip,
+                    worldKnee: knee,
+                    worldAnkle: ankle,
                     worldFoot: worldFoot,
                     stepStart: worldFoot,
                     stepTarget: worldFoot,
                     stepProgress: 1.0,
-                    liftAmount: 0.0,
-                    worldHip: worldHip,
-                    worldKnee: knee
+                    liftAmount: 0.0
                 ))
             }
         }
-    }
-
-    public func hipOffset(pair: Int, side: Double, profile: SpeciesProfile, scale: Double) -> Vec2 {
-        let r = profile.bodyRadius * scale
-        let xPositions: [Double] = [0.55, 0.20, -0.15, -0.50]
-        let ySpread: [Double] = [0.65, 0.85, 0.85, 0.65]
-        return Vec2(x: xPositions[pair] * r, y: side * ySpread[pair] * r)
-    }
-
-    public func idealFootOffset(pair: Int, side: Double, profile: SpeciesProfile, scale: Double) -> Vec2 {
-        let m = profile.legLengthMultiplier * scale
-        // Local coordinates: +X forward, +Y right/left per side
-        let baseCoords: [(Double, Double)] = [
-            (22.0, 17.5),   // Front pair reaches forward and out
-            (7.5, 24.0),    // Mid-front reaches wide
-            (-8.5, 23.0),   // Mid-rear reaches wide-back
-            (-23.0, 17.0)   // Rear pair braces back and out
-        ]
-        let (bx, by) = baseCoords[pair]
-        return Vec2(x: bx * m, y: side * by * m)
-    }
-
-    public func legSegmentLengths(pair: Int, profile: SpeciesProfile, scale: Double) -> (femur: Double, tibia: Double) {
-        let m = profile.legLengthMultiplier * scale
-        let pairMul: [Double] = [1.08, 1.02, 0.98, 1.10]
-        let base = 15.5 * m * pairMul[pair]
-        return (femur: base * 0.92, tibia: base * 1.08)
-    }
-
-    /// Analytical 2-bone IK solver in 2D. Never produces NaN even if target exceeds reach.
-    public static func solveKnee(
-        hip: Vec2,
-        foot: Vec2,
-        femur: Double,
-        tibia: Double,
-        bendSign: Double
-    ) -> Vec2 {
-        let toFoot = foot - hip
-        let rawDist = toFoot.length
-        let minReach = max(0.5, abs(femur - tibia) + 0.25)
-        let maxReach = max(minReach + 0.5, (femur + tibia) * 0.992)
-        let dist = Math2D.clamp(rawDist, min: minReach, max: maxReach)
-
-        let dir = rawDist > 1e-6 ? toFoot / rawDist : Vec2(x: 1, y: 0)
-        // Law of cosines for angle at hip
-        let cosAngle = Math2D.clamp(
-            (femur * femur + dist * dist - tibia * tibia) / (2.0 * femur * dist),
-            min: -1.0,
-            max: 1.0
-        )
-        let angle = acos(cosAngle) * (bendSign >= 0 ? 1.0 : -1.0)
-        return hip + dir.rotated(by: angle) * femur
     }
 
     public mutating func update(
@@ -141,20 +155,20 @@ public struct SpiderIK: Sendable {
             reset(bodyPosition: bodyPosition, heading: heading, species: species, sizeScale: sizeScale)
         }
 
-        let profile = species.profile
+        idleBreathTime += dt
         let speed = velocity.length
-        let stepThreshold = 11.5 * profile.legLengthMultiplier * sizeScale
-        let stepDuration = Math2D.clamp(0.11 - speed * 0.00018, min: 0.055, max: 0.13)
+        let stepThreshold = 9.5 * species.profile.legScale * sizeScale
+        let stepDuration = Math2D.clamp(0.105 - speed * 0.00016, min: 0.052, max: 0.12)
 
         if isDangling {
-            flailTime += dt * 11.0
+            flailTime += dt * 11.5
             for i in legs.indices {
                 let leg = legs[i]
-                let hipLocal = hipOffset(pair: leg.pair, side: leg.side, profile: profile, scale: sizeScale)
-                let idealLocal = idealFootOffset(pair: leg.pair, side: leg.side, profile: profile, scale: sizeScale)
-                let wave = sin(flailTime + Double(i) * 1.15) * 6.5 * sizeScale
-                let curl = cos(flailTime * 0.8 + Double(i) * 0.7) * 4.5 * sizeScale
-                let flailLocal = Vec2(x: idealLocal.x * 0.75 + wave, y: idealLocal.y * 0.72 + leg.side * curl)
+                let spec = pairSpec(pair: leg.pair, species: species, scale: sizeScale)
+                let hipLocal = Vec2(x: spec.hipX, y: spec.hipY * leg.side)
+                let wave = sin(flailTime + Double(i) * 1.1) * 5.2 * sizeScale
+                let curl = cos(flailTime * 0.85 + Double(i) * 0.7) * 3.8 * sizeScale
+                let flailLocal = Vec2(x: spec.footX * 0.78 + wave, y: (spec.footY * 0.76 + curl) * leg.side)
 
                 let worldHip = bodyPosition + hipLocal.rotated(by: heading)
                 let targetFoot = bodyPosition + flailLocal.rotated(by: heading)
@@ -163,19 +177,19 @@ public struct SpiderIK: Sendable {
                 legs[i].stepProgress = 1.0
                 legs[i].liftAmount = 0.0
 
-                let (femur, tibia) = legSegmentLengths(pair: leg.pair, profile: profile, scale: sizeScale)
-                legs[i].worldKnee = Self.solveKnee(
+                let (knee, ankle) = Self.solveThreeSegmentLeg(
                     hip: worldHip,
                     foot: legs[i].worldFoot,
-                    femur: femur,
-                    tibia: tibia,
-                    bendSign: leg.side * (leg.pair < 2 ? 1.0 : -1.0)
+                    heading: heading,
+                    side: leg.side,
+                    kneeBiasLocal: Vec2(x: spec.kneeBiasX, y: spec.kneeBiasY)
                 )
+                legs[i].worldKnee = knee
+                legs[i].worldAnkle = ankle
             }
             return
         }
 
-        // Count active stepping legs per gait group so opposite groups alternate cleanly
         var groupStepping = [0, 0]
         for leg in legs where leg.isStepping {
             groupStepping[leg.gaitGroup] += 1
@@ -183,15 +197,13 @@ public struct SpiderIK: Sendable {
 
         for i in legs.indices {
             let leg = legs[i]
-            let hipLocal = hipOffset(pair: leg.pair, side: leg.side, profile: profile, scale: sizeScale)
-            var idealLocal = idealFootOffset(pair: leg.pair, side: leg.side, profile: profile, scale: sizeScale)
-            if isSleeping {
-                idealLocal = idealLocal * 0.56
-            }
+            let spec = pairSpec(pair: leg.pair, species: species, scale: sizeScale)
+            let hipLocal = Vec2(x: spec.hipX, y: spec.hipY * leg.side)
+            let tuck = isSleeping ? 0.58 : 1.0
+            let idealLocal = Vec2(x: spec.footX * tuck, y: spec.footY * tuck * leg.side)
 
             let worldHip = bodyPosition + hipLocal.rotated(by: heading)
-            // Lead target slightly in velocity direction for natural stride
-            let lead = velocity * 0.065
+            let lead = velocity * 0.058
             let idealWorld = bodyPosition + idealLocal.rotated(by: heading) + lead
 
             if legs[i].isStepping {
@@ -202,7 +214,7 @@ public struct SpiderIK: Sendable {
             } else {
                 let drift = legs[i].worldFoot.distance(to: idealWorld)
                 let otherGroup = 1 - leg.gaitGroup
-                let canStep = (groupStepping[otherGroup] == 0) || (drift > stepThreshold * 1.65)
+                let canStep = (groupStepping[otherGroup] == 0) || (drift > stepThreshold * 1.55)
                 if drift > stepThreshold && canStep {
                     legs[i].stepStart = legs[i].worldFoot
                     legs[i].stepTarget = idealWorld
@@ -212,22 +224,22 @@ public struct SpiderIK: Sendable {
                 }
             }
 
-            // Clamp extreme stretch if spider teleported or resized
-            let (femur, tibia) = legSegmentLengths(pair: leg.pair, profile: profile, scale: sizeScale)
-            let maxReach = (femur + tibia) * 1.05
+            // Hard reach clamp so legs never detach or stretch weirdly on web-zip / resize
             let hipToFoot = legs[i].worldFoot - worldHip
-            if hipToFoot.length > maxReach {
-                legs[i].worldFoot = worldHip + hipToFoot.normalized * (maxReach * 0.95)
+            if hipToFoot.length > spec.maxReach {
+                legs[i].worldFoot = worldHip + hipToFoot.normalized * (spec.maxReach * 0.94)
             }
 
             legs[i].worldHip = worldHip
-            legs[i].worldKnee = Self.solveKnee(
+            let (knee, ankle) = Self.solveThreeSegmentLeg(
                 hip: worldHip,
                 foot: legs[i].worldFoot,
-                femur: femur,
-                tibia: tibia,
-                bendSign: leg.side * (leg.pair < 2 ? 1.0 : -1.0)
+                heading: heading,
+                side: leg.side,
+                kneeBiasLocal: Vec2(x: spec.kneeBiasX, y: spec.kneeBiasY)
             )
+            legs[i].worldKnee = knee
+            legs[i].worldAnkle = ankle
         }
     }
 }

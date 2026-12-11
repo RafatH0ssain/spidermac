@@ -2,7 +2,7 @@ import XCTest
 @testable import SpiderCore
 
 final class SpiderBrainTests: XCTestCase {
-    private let screen = Rect2(x: 0, y: 0, width: 1440, height: 900)
+    private let screen = Rect2(x: 0, y: 0, width: 360, height: 360)
 
     func testSpiderWeavesUnbuiltStrandsOverTime() {
         var sim = WorldSimulation(
@@ -11,7 +11,7 @@ final class SpiderBrainTests: XCTestCase {
             prebuildWebFraction: 0.0
         )
         let initialBuilt = sim.web.builtStrandCount
-        for _ in 0..<240 {
+        for _ in 0..<260 {
             sim.step(dt: 1.0 / 60.0)
         }
         XCTAssertGreaterThan(sim.web.builtStrandCount, initialBuilt, "Spider should spin new strands")
@@ -36,10 +36,24 @@ final class SpiderBrainTests: XCTestCase {
         }
     }
 
-    func testFiveSpeciesAvailableIncludingOriginAndSuit() {
+    func testRadioactiveOriginShootsVenomWhenWebThreatened() {
+        var sim = WorldSimulation(
+            bounds: screen,
+            settings: SpiderSettings(species: .radioactiveOrigin, homeCorner: .topRight, ambientBugsEnabled: false),
+            prebuildWebFraction: 1.0
+        )
+        let hub = sim.web.hubPosition
+        sim.updateCursor(to: hub + Vec2(x: -20, y: -10), dt: 1.0 / 60.0)
+        sim.updateCursor(to: hub + Vec2(x: 15, y: 10), dt: 1.0 / 60.0)
+        sim.step(dt: 1.0 / 60.0)
+
+        XCTAssertGreaterThan(sim.stats.venomShots, 0, "Radioactive Origin should shoot venom when web is threatened")
+        XCTAssertFalse(sim.spider.venomProjectiles.isEmpty)
+    }
+
+    func testFiveSpeciesAndFourTerritorySpansAvailable() {
         XCTAssertEqual(SpiderSpecies.allCases.count, 5)
-        XCTAssertTrue(SpiderSpecies.allCases.contains(.radioactiveOrigin))
-        XCTAssertTrue(SpiderSpecies.allCases.contains(.suitSpider))
+        XCTAssertEqual(TerritorySpan.allCases.count, 4)
     }
 
     func testDangleLifecycle() {

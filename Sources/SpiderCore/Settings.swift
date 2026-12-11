@@ -21,11 +21,11 @@ public enum SpiderSpecies: String, CaseIterable, Identifiable, Codable, Sendable
 
     public var subtitle: String {
         switch self {
-        case .orbWeaver: return "Intricate corner web & patient hunter"
-        case .jumpingSpider: return "Curious, compact & tracks your cursor"
-        case .inkMinimal: return "Clean monochrome silhouette"
-        case .radioactiveOrigin: return "Iridescent blue-crimson comic origin"
-        case .suitSpider: return "Classic red & blue web-slinger palette"
+        case .orbWeaver: return "Midnight Cross • shakes web & caches prey"
+        case .jumpingSpider: return "Nocturne Emerald • roams, tilts head & hops"
+        case .inkMinimal: return "Sumi-e Brush • calm glides, dims while working"
+        case .radioactiveOrigin: return "2002 Lab • rappels & shoots venom at threats"
+        case .suitSpider: return "Classic Suit • web-zips, swings & squints"
         }
     }
 
@@ -33,83 +33,113 @@ public enum SpiderSpecies: String, CaseIterable, Identifiable, Codable, Sendable
         switch self {
         case .orbWeaver:
             return SpeciesProfile(
-                bodyRadius: 6.5,
-                abdomenLength: 10.5,
-                abdomenWidth: 8.2,
-                legLengthMultiplier: 1.22,
-                spokeCount: 8,
-                ringCount: 6,
-                webRadius: 235,
+                bodyRadius: 6.8,
+                abdomenLength: 14.5,
+                abdomenWidth: 11.2,
+                legScale: 1.12,
+                spokeCount: 10,
+                ringCount: 11,
+                webRadius: 215,
                 walkSpeed: 105,
                 sprintSpeed: 245,
                 curiosityBias: 0.55,
-                shynessBias: 0.60,
+                shynessBias: 0.55,
                 canHop: false,
-                prefersHammock: false
+                prefersHammock: false,
+                hasStabilimentum: true,
+                catenarySag: 0.11,
+                shootsVenom: false,
+                canWebZip: false,
+                canRappel: false,
+                autoDimsOnWork: false
             )
         case .jumpingSpider:
             return SpeciesProfile(
-                bodyRadius: 7.5,
-                abdomenLength: 8.5,
-                abdomenWidth: 7.4,
-                legLengthMultiplier: 0.86,
+                bodyRadius: 8.5,
+                abdomenLength: 10.2,
+                abdomenWidth: 9.2,
+                legScale: 0.82,
                 spokeCount: 5,
-                ringCount: 3,
-                webRadius: 145,
-                walkSpeed: 120,
-                sprintSpeed: 290,
-                curiosityBias: 0.92,
-                shynessBias: 0.30,
+                ringCount: 4,
+                webRadius: 105,
+                walkSpeed: 128,
+                sprintSpeed: 300,
+                curiosityBias: 0.94,
+                shynessBias: 0.25,
                 canHop: true,
-                prefersHammock: true
+                prefersHammock: true,
+                hasStabilimentum: false,
+                catenarySag: 0.16,
+                shootsVenom: false,
+                canWebZip: false,
+                canRappel: false,
+                autoDimsOnWork: false
             )
         case .inkMinimal:
             return SpeciesProfile(
                 bodyRadius: 6.2,
-                abdomenLength: 9.2,
-                abdomenWidth: 7.2,
-                legLengthMultiplier: 1.10,
+                abdomenLength: 13.0,
+                abdomenWidth: 9.4,
+                legScale: 1.06,
                 spokeCount: 7,
-                ringCount: 5,
-                webRadius: 205,
-                walkSpeed: 110,
-                sprintSpeed: 250,
-                curiosityBias: 0.62,
-                shynessBias: 0.50,
+                ringCount: 7,
+                webRadius: 185,
+                walkSpeed: 96,
+                sprintSpeed: 210,
+                curiosityBias: 0.45,
+                shynessBias: 0.40,
                 canHop: false,
-                prefersHammock: false
+                prefersHammock: false,
+                hasStabilimentum: false,
+                catenarySag: 0.08,
+                shootsVenom: false,
+                canWebZip: false,
+                canRappel: false,
+                autoDimsOnWork: true
             )
         case .radioactiveOrigin:
             return SpeciesProfile(
-                bodyRadius: 6.8,
-                abdomenLength: 10.8,
-                abdomenWidth: 7.8,
-                legLengthMultiplier: 1.24,
-                spokeCount: 8,
-                ringCount: 6,
-                webRadius: 240,
-                walkSpeed: 132,
-                sprintSpeed: 310,
-                curiosityBias: 0.82,
-                shynessBias: 0.35,
+                bodyRadius: 7.0,
+                abdomenLength: 13.2,
+                abdomenWidth: 9.8,
+                legScale: 1.14,
+                spokeCount: 9,
+                ringCount: 9,
+                webRadius: 210,
+                walkSpeed: 138,
+                sprintSpeed: 325,
+                curiosityBias: 0.84,
+                shynessBias: 0.28,
                 canHop: true,
-                prefersHammock: false
+                prefersHammock: false,
+                hasStabilimentum: false,
+                catenarySag: 0.10,
+                shootsVenom: true,
+                canWebZip: false,
+                canRappel: true,
+                autoDimsOnWork: false
             )
         case .suitSpider:
             return SpeciesProfile(
-                bodyRadius: 7.0,
-                abdomenLength: 10.2,
-                abdomenWidth: 8.0,
-                legLengthMultiplier: 1.15,
+                bodyRadius: 7.6,
+                abdomenLength: 12.6,
+                abdomenWidth: 10.0,
+                legScale: 1.06,
                 spokeCount: 8,
-                ringCount: 6,
-                webRadius: 245,
-                walkSpeed: 135,
-                sprintSpeed: 320,
-                curiosityBias: 0.85,
-                shynessBias: 0.28,
+                ringCount: 7,
+                webRadius: 220,
+                walkSpeed: 140,
+                sprintSpeed: 340,
+                curiosityBias: 0.88,
+                shynessBias: 0.22,
                 canHop: true,
-                prefersHammock: false
+                prefersHammock: false,
+                hasStabilimentum: false,
+                catenarySag: 0.18,
+                shootsVenom: false,
+                canWebZip: true,
+                canRappel: false,
+                autoDimsOnWork: false
             )
         }
     }
@@ -119,7 +149,7 @@ public struct SpeciesProfile: Equatable, Sendable {
     public let bodyRadius: Double
     public let abdomenLength: Double
     public let abdomenWidth: Double
-    public let legLengthMultiplier: Double
+    public let legScale: Double
     public let spokeCount: Int
     public let ringCount: Int
     public let webRadius: Double
@@ -129,23 +159,37 @@ public struct SpeciesProfile: Equatable, Sendable {
     public let shynessBias: Double
     public let canHop: Bool
     public let prefersHammock: Bool
+    public let hasStabilimentum: Bool
+    public let catenarySag: Double
+    public let shootsVenom: Bool
+    public let canWebZip: Bool
+    public let canRappel: Bool
+    public let autoDimsOnWork: Bool
 }
 
 public enum HomeCorner: String, CaseIterable, Identifiable, Codable, Sendable {
-    case topRight = "top_right"
     case topLeft = "top_left"
-    case bottomRight = "bottom_right"
+    case topRight = "top_right"
     case bottomLeft = "bottom_left"
+    case bottomRight = "bottom_right"
 
     public var id: String { rawValue }
 
     public var displayName: String {
         switch self {
-        case .topRight: return "Top Right"
         case .topLeft: return "Top Left"
-        case .bottomRight: return "Bottom Right"
+        case .topRight: return "Top Right"
         case .bottomLeft: return "Bottom Left"
+        case .bottomRight: return "Bottom Right"
         }
+    }
+
+    public var isTop: Bool {
+        self == .topLeft || self == .topRight
+    }
+
+    public var isLeft: Bool {
+        self == .topLeft || self == .bottomLeft
     }
 
     public func cornerPoint(in bounds: Rect2) -> Vec2 {
@@ -157,7 +201,6 @@ public enum HomeCorner: String, CaseIterable, Identifiable, Codable, Sendable {
         }
     }
 
-    /// Unit direction pointing inward diagonally from the corner toward the center of the screen.
     public var inwardDiagonal: Vec2 {
         let inv = 1.0 / sqrt(2.0)
         switch self {
@@ -168,7 +211,6 @@ public enum HomeCorner: String, CaseIterable, Identifiable, Codable, Sendable {
         }
     }
 
-    /// Angle range (start, end) in radians sweeping from one screen edge to the adjacent edge.
     public var sweepAngles: (start: Double, end: Double) {
         switch self {
         case .topRight: return (.pi, 1.5 * .pi)
@@ -179,9 +221,38 @@ public enum HomeCorner: String, CaseIterable, Identifiable, Codable, Sendable {
     }
 }
 
+/// Controls how much screen area (and memory footprint) the spider's overlay uses.
+public enum TerritorySpan: String, CaseIterable, Identifiable, Codable, Sendable {
+    case corner = "corner"
+    case halfTop = "half_top"
+    case fullTop = "full_top"
+    case allMonitors = "all_monitors"
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .corner: return "Corner"
+        case .halfTop: return "Half Top"
+        case .fullTop: return "Full Top"
+        case .allMonitors: return "All Displays"
+        }
+    }
+
+    public var shortDescription: String {
+        switch self {
+        case .corner: return "Compact corner overlay (~2 MB VRAM)"
+        case .halfTop: return "Roams half of the top edge"
+        case .fullTop: return "Patrols the full top bar of your display"
+        case .allMonitors: return "Spans top edges across connected displays"
+        }
+    }
+}
+
 public struct SpiderSettings: Equatable, Codable, Sendable {
     public var species: SpiderSpecies
     public var homeCorner: HomeCorner
+    public var territorySpan: TerritorySpan
     public var sizeScale: Double
     public var webOpacity: Double
     public var curiosity: Double
@@ -195,6 +266,7 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
     public init(
         species: SpiderSpecies = .orbWeaver,
         homeCorner: HomeCorner = .topRight,
+        territorySpan: TerritorySpan = .corner,
         sizeScale: Double = 1.0,
         webOpacity: Double = 0.72,
         curiosity: Double = 0.65,
@@ -207,6 +279,7 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
     ) {
         self.species = species
         self.homeCorner = homeCorner
+        self.territorySpan = territorySpan
         self.sizeScale = sizeScale
         self.webOpacity = webOpacity
         self.curiosity = curiosity
@@ -223,10 +296,12 @@ public struct SpiderStats: Equatable, Codable, Sendable {
     public var bugsCaught: Int
     public var strandsSpun: Int
     public var strandsRepaired: Int
+    public var venomShots: Int
 
-    public init(bugsCaught: Int = 0, strandsSpun: Int = 0, strandsRepaired: Int = 0) {
+    public init(bugsCaught: Int = 0, strandsSpun: Int = 0, strandsRepaired: Int = 0, venomShots: Int = 0) {
         self.bugsCaught = bugsCaught
         self.strandsSpun = strandsSpun
         self.strandsRepaired = strandsRepaired
+        self.venomShots = venomShots
     }
 }
