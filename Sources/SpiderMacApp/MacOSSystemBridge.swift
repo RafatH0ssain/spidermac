@@ -147,10 +147,10 @@ final class MacOSSystemBridge {
             let appKitTop = appKitBottom + h
             let localY = Double(appKitTop - winFrame.origin.y)
             // Only anchor if the window's top edge sits nicely inside the overlay's vertical band (below menu bar)
-            guard localY > 36 && localY < Double(winFrame.height) - 24 else { return nil }
+            guard localY > 36 && localY < Double(winFrame.height) - 24 else { continue }
             let localMinX = max(12.0, Double(x - winFrame.origin.x))
             let localMaxX = min(Double(winFrame.width) - 12.0, Double(x + w - winFrame.origin.x))
-            guard localMaxX - localMinX > 60 else { return nil }
+            guard localMaxX - localMinX > 60 else { continue }
             return (localMinX, localMaxX, localY)
         }
         return nil

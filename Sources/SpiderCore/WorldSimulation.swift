@@ -18,6 +18,8 @@ public struct WorldSimulation: Sendable {
     public private(set) var cursorSpeed: Double = 0
     public var isLureActive: Bool = false
     public private(set) var draggedBugId: Int? = nil
+    /// Index of companion spider currently being dragged (nil = primary spider when dragging a spider).
+    public private(set) var draggedCompanionIndex: Int? = nil
     public private(set) var lastFrameEvents: FrameFeedbackEvents = FrameFeedbackEvents()
     public private(set) var elapsedTime: Double = 0
 
@@ -35,7 +37,11 @@ public struct WorldSimulation: Sendable {
         prebuildWebFraction: Double = 0.25
     ) {
         self.bounds = bounds
-        self.settings = settings
+        var syncedSettings = settings
+        if let firstSlot = syncedSettings.activeRoster.first {
+            syncedSettings.species = firstSlot.resolvedSpecies(in: syncedSettings.customSpiders)
+        }
+        self.settings = syncedSettings
         self.stats = stats
         self.web = WebSystem()
         self.web.generateLayout(
@@ -88,6 +94,7 @@ public struct WorldSimulation: Sendable {
             zip(currentKeys, desiredKeys).allSatisfy { $0.0 == $1.0 && $0.1 == $1.1 }
         guard !isSame else { return }
 
+        draggedCompanionIndex = nil
         companions.removeAll()
         for (i, entry) in desiredCompanions.enumerated() {
             let idx = i + 1
@@ -109,9 +116,10 @@ public struct WorldSimulation: Sendable {
     private func perchForSpider(index: Int, total: Int) -> Vec2 {
         let inset = min(min(bounds.width, bounds.height) * 0.22, 48.0 * max(0.7, settings.sizeScale))
         if web.patrolWaypoints.count >= total && total > 1 {
-            // Spread spiders evenly across distinct canopy arches so they never overlap!
+            // Spread spiders evenly across distinct canopy arches starting from the home corner!
             let step = Double(web.patrolWaypoints.count - 1) / Double(total - 1)
-            let wpIdx = min(web.patrolWaypoints.count - 1, Int(round(Double(index) * step)))
+            let rawIdx = min(web.patrolWaypoints.count - 1, Int(round(Double(index) * step)))
+            let wpIdx = settings.homeCorner.isLeft ? rawIdx : (web.patrolWaypoints.count - 1 - rawIdx)
             let candidate = bounds.clamped(web.patrolWaypoints[wpIdx], inset: inset)
             if index == 0 || candidate.distance(to: web.hubPosition) >= 68.0 * max(0.7, settings.sizeScale) {
                 return candidate
@@ -134,7 +142,7 @@ public struct WorldSimulation: Sendable {
 
         func isExempt(_ activity: SpiderActivity) -> Bool {
             switch activity {
-            case .dangling, .peeking, .menuBarPeeking: return true
+            case .dangling, .leaping, .peeking, .menuBarPeeking: return true
             default: return false
             }
         }
@@ -166,17 +174,14 @@ public struct WorldSimulation: Sendable {
             return true
         }
 
-        var movedPrimary = false
-        var movedCompanions = Array(repeating: false, count: companions.count)
+        let origPrimary = spider.position
+        let origCompanions = companions.map { $0.agent.position }
 
         for _ in 0..<4 {
             // Primary vs each companion
             if !isExempt(spider.activity) {
                 for i in companions.indices where !isExempt(companions[i].agent.activity) {
-                    if separatePair(&spider.position, &companions[i].agent.position, fallbackAngle: Double(i + 1) * 2.094) {
-                        movedPrimary = true
-                        movedCompanions[i] = true
-                    }
+                    _ = separatePair(&spider.position, &companions[i].agent.position, fallbackAngle: Double(i + 1) * 2.094)
                 }
             }
             // Companion vs companion
@@ -188,37 +193,22 @@ public struct WorldSimulation: Sendable {
                         if separatePair(&posA, &posB, fallbackAngle: Double(i + j + 1) * 1.73) {
                             companions[i].agent.position = posA
                             companions[j].agent.position = posB
-                            movedCompanions[i] = true
-                            movedCompanions[j] = true
                         }
                     }
                 }
             }
         }
 
-        if movedPrimary {
-            spider.ik.update(
-                bodyPosition: spider.position,
-                heading: spider.heading,
-                velocity: spider.velocity,
-                species: settings.species,
-                sizeScale: settings.sizeScale,
-                posture: .normal,
-                web: web,
-                dt: 0.001
-            )
+        // Shift cached IK leg coordinates by the exact collision delta (preserves posture & avoids redundant full-web IK pass!)
+        let primaryDelta = spider.position - origPrimary
+        if primaryDelta.lengthSquared > 1e-4 {
+            spider.ik.shiftAllPositions(by: primaryDelta)
         }
-        for i in companions.indices where movedCompanions[i] {
-            companions[i].agent.ik.update(
-                bodyPosition: companions[i].agent.position,
-                heading: companions[i].agent.heading,
-                velocity: companions[i].agent.velocity,
-                species: companions[i].species,
-                sizeScale: settings.sizeScale * companions[i].agent.scaleMultiplier,
-                posture: .normal,
-                web: web,
-                dt: 0.001
-            )
+        for i in companions.indices {
+            let delta = companions[i].agent.position - origCompanions[i]
+            if delta.lengthSquared > 1e-4 {
+                companions[i].agent.ik.shiftAllPositions(by: delta)
+            }
         }
     }
 
@@ -229,21 +219,46 @@ public struct WorldSimulation: Sendable {
     }
 
     public mutating func applySettings(_ newSettings: SpiderSettings) {
+        var synced = newSettings
+        if let firstSlot = synced.activeRoster.first {
+            synced.species = firstSlot.resolvedSpecies(in: synced.customSpiders)
+        }
         let needsLayoutRebuild =
-            newSettings.homeCorner != settings.homeCorner ||
-            newSettings.species != settings.species ||
-            newSettings.territorySpan != settings.territorySpan ||
-            abs(newSettings.sizeScale - settings.sizeScale) > 0.01
+            synced.homeCorner != settings.homeCorner ||
+            synced.species != settings.species ||
+            synced.territorySpan != settings.territorySpan
 
+        let scaleChanged = abs(synced.sizeScale - settings.sizeScale) > 0.005
         let rosterChanged =
-            newSettings.activeSpecies != settings.activeSpecies ||
-            newSettings.activeRoster != settings.activeRoster ||
-            newSettings.customSpiders != settings.customSpiders
-        settings = newSettings
+            synced.activeSpecies != settings.activeSpecies ||
+            synced.activeRoster != settings.activeRoster ||
+            synced.customSpiders != settings.customSpiders
+        settings = synced
         if needsLayoutRebuild {
             rebuildWeb(prebuildFraction: 0.25)
-        } else if rosterChanged {
-            syncCompanions()
+        } else {
+            if rosterChanged {
+                syncCompanions()
+            }
+            if scaleChanged {
+                // Rescale IK smoothly in place without wiping the web (makes pinch-to-resize & size slider butter-smooth!)
+                spider.ik.reset(
+                    bodyPosition: spider.position,
+                    heading: spider.heading,
+                    species: settings.species,
+                    sizeScale: settings.sizeScale,
+                    web: web
+                )
+                for i in companions.indices {
+                    companions[i].agent.ik.reset(
+                        bodyPosition: companions[i].agent.position,
+                        heading: companions[i].agent.heading,
+                        species: companions[i].species,
+                        sizeScale: settings.sizeScale * companions[i].agent.scaleMultiplier,
+                        web: web
+                    )
+                }
+            }
         }
     }
 
@@ -385,8 +400,14 @@ public struct WorldSimulation: Sendable {
     }
 
     public func isCursorOverSpider(_ point: Vec2) -> Bool {
-        let hitRadius = 26.0 * settings.sizeScale
-        return point.distance(to: spider.position) <= hitRadius
+        let primaryRadius = 26.0 * settings.sizeScale
+        if point.distance(to: spider.position) <= primaryRadius { return true }
+        for comp in companions {
+            if point.distance(to: comp.agent.position) <= 26.0 * settings.sizeScale * comp.agent.scaleMultiplier {
+                return true
+            }
+        }
+        return false
     }
 
     public func isCursorOverDraggable(_ point: Vec2) -> Bool {
@@ -394,15 +415,35 @@ public struct WorldSimulation: Sendable {
         return bugs.bugId(at: point, hitRadius: 24.0) != nil
     }
 
-    /// Starts dragging either a bug (if directly under cursor) or the spider. Returns true if dragging the spider.
+    /// Position of whichever entity (bug, companion spider, or primary spider) is currently being interactively dragged.
+    public var activeDraggedPosition: Vec2 {
+        if let bugId = draggedBugId, let bug = bugs.bugs.first(where: { $0.id == bugId }) {
+            return bug.position
+        }
+        if let ci = draggedCompanionIndex, ci < companions.count {
+            return companions[ci].agent.position
+        }
+        return spider.position
+    }
+
+    /// Starts dragging a bug, companion spider, or primary spider under `point`. Returns true if dragging a spider.
     @discardableResult
     public mutating func beginInteractiveDrag(at point: Vec2) -> Bool {
         if let bugId = bugs.bugId(at: point, hitRadius: 24.0) {
             draggedBugId = bugId
+            draggedCompanionIndex = nil
             bugs.beginDrag(id: bugId, at: point)
             return false
         }
         draggedBugId = nil
+        for i in companions.indices {
+            if point.distance(to: companions[i].agent.position) <= 26.0 * settings.sizeScale * companions[i].agent.scaleMultiplier {
+                draggedCompanionIndex = i
+                companions[i].agent.beginDangle(at: point, anchor: web.hubPosition)
+                return true
+            }
+        }
+        draggedCompanionIndex = nil
         spider.beginDangle(at: point, anchor: web.hubPosition)
         return true
     }
@@ -410,6 +451,8 @@ public struct WorldSimulation: Sendable {
     public mutating func updateInteractiveDrag(to point: Vec2, dt: Double = 1.0 / 36.0) {
         if let bugId = draggedBugId {
             bugs.updateDrag(id: bugId, to: point)
+        } else if let ci = draggedCompanionIndex, ci < companions.count {
+            companions[ci].agent.updateDangle(to: point, dt: dt)
         } else {
             spider.updateDangle(to: point, dt: dt)
         }
@@ -423,12 +466,19 @@ public struct WorldSimulation: Sendable {
             _ = bugs.endDrag(id: bugId, web: &web)
             return false
         }
+        if let ci = draggedCompanionIndex, ci < companions.count {
+            draggedCompanionIndex = nil
+            companions[ci].agent.releaseDangle()
+            return true
+        }
+        draggedCompanionIndex = nil
         spider.releaseDangle()
         return true
     }
 
     public mutating func beginSpiderDrag(at point: Vec2) {
         draggedBugId = nil
+        draggedCompanionIndex = nil
         spider.beginDangle(at: point, anchor: web.hubPosition)
     }
 
@@ -440,7 +490,43 @@ public struct WorldSimulation: Sendable {
         spider.releaseDangle()
     }
 
-    public mutating func triggerPlayfulReaction() {
+    public mutating func rotateSpider(by radians: Double, near point: Vec2? = nil) {
+        if let point {
+            for i in companions.indices {
+                if point.distance(to: companions[i].agent.position) <= 32.0 * settings.sizeScale {
+                    companions[i].agent.heading = Math2D.normalizeAngle(companions[i].agent.heading + radians)
+                    companions[i].agent.abdomenAngle = companions[i].agent.heading
+                    companions[i].agent.ik.reset(
+                        bodyPosition: companions[i].agent.position,
+                        heading: companions[i].agent.heading,
+                        species: companions[i].species,
+                        sizeScale: settings.sizeScale * companions[i].agent.scaleMultiplier,
+                        web: web
+                    )
+                    return
+                }
+            }
+        }
+        spider.heading = Math2D.normalizeAngle(spider.heading + radians)
+        spider.abdomenAngle = spider.heading
+        spider.ik.reset(
+            bodyPosition: spider.position,
+            heading: spider.heading,
+            species: settings.species,
+            sizeScale: settings.sizeScale,
+            web: web
+        )
+    }
+
+    public mutating func triggerPlayfulReaction(near point: Vec2? = nil) {
+        if let point {
+            for i in companions.indices {
+                if point.distance(to: companions[i].agent.position) <= 32.0 * settings.sizeScale {
+                    companions[i].agent.triggerPlayfulReaction(species: companions[i].species, web: &web, bounds: bounds)
+                    return
+                }
+            }
+        }
         spider.triggerPlayfulReaction(species: settings.species, web: &web, bounds: bounds)
     }
 
@@ -453,8 +539,10 @@ public struct WorldSimulation: Sendable {
         if web.kineticEnergy > 0.03 { return true }
         if !web.danglingThreads.isEmpty { return true }
         if web.nextStrandToBuild() != nil || web.nextStrandToRepair() != nil { return true }
-        if cursorPosition.distance(to: spider.position) < max(web.webRadius * 1.45, 220) && cursorSpeed > 4.0 {
-            return true
+        let wakeRadius = max(web.webRadius * 1.45, 220)
+        if cursorSpeed > 4.0 {
+            if cursorPosition.distance(to: spider.position) < wakeRadius { return true }
+            if companions.contains(where: { cursorPosition.distance(to: $0.agent.position) < wakeRadius }) { return true }
         }
         return false
     }

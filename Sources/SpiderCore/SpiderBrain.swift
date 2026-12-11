@@ -387,12 +387,17 @@ public struct SpiderAgent: Sendable {
             let flankOffset = Vec2.fromAngle(flankAngle, length: 34.0 + Double(agentIndex) * 10.0)
             let lureTarget = bounds.clamped(cursor + flankOffset, inset: legSafeMargin)
             let distToLure = position.distance(to: lureTarget)
-            if case .leaping = activity {
-                // finish jump
-            } else if distToLure > 42 && distToLure < 170 && (profile.canHop || distToLure > 82) {
-                launchLeap(to: Vec2.lerp(position, lureTarget, t: 0.78))
-            } else {
-                activity = .stalking(target: lureTarget, hopCooldown: 0.45 + Double(agentIndex) * 0.22)
+            switch activity {
+            case .leaping:
+                break // finish airborne jump
+            case .stalking:
+                break // keep existing stalking hopCooldown intact
+            default:
+                if distToLure > 42 && distToLure < 170 && (profile.canHop || distToLure > 82) {
+                    launchLeap(to: Vec2.lerp(position, lureTarget, t: 0.78))
+                } else {
+                    activity = .stalking(target: lureTarget, hopCooldown: 0.45 + Double(agentIndex) * 0.22)
+                }
             }
         }
 
@@ -629,7 +634,8 @@ public struct SpiderAgent: Sendable {
                 velocity = .zero
                 timer -= dt
                 if timer <= 0 {
-                    activity = .peeking(edgePos: Vec2(x: edgePos.x, y: bounds.maxY - 6), timer: 1.6, phase: .peekingBack)
+                    let peekY = settings.homeCorner.isTop ? (bounds.maxY - 6) : (bounds.minY + 6)
+                    activity = .peeking(edgePos: Vec2(x: edgePos.x, y: peekY), timer: 1.6, phase: .peekingBack)
                 } else {
                     activity = .peeking(edgePos: edgePos, timer: timer, phase: .hidden)
                 }
@@ -653,8 +659,9 @@ public struct SpiderAgent: Sendable {
         case .roaming(let target):
             draglineAnchor = nil
             webZipLineEnd = nil
-            lookTarget = target
-            let dist = moveSmooth(to: target, speed: profile.walkSpeed, dt: dt, species: settings.species)
+            let safeTarget = bounds.clamped(target, inset: legSafeMargin)
+            lookTarget = safeTarget
+            let dist = moveSmooth(to: safeTarget, speed: profile.walkSpeed, dt: dt, species: settings.species)
             if dist < 10.0 {
                 velocity = .zero
                 activity = .grooming(timer: 1.8)
@@ -666,8 +673,9 @@ public struct SpiderAgent: Sendable {
             draglineAnchor = nil
             webZipLineEnd = nil
             limbPosture = .probing
-            lookTarget = target
-            let dist = moveSmooth(to: target, speed: profile.walkSpeed * 0.85, dt: dt, species: settings.species)
+            let safeTarget = bounds.clamped(target, inset: legSafeMargin)
+            lookTarget = safeTarget
+            let dist = moveSmooth(to: safeTarget, speed: profile.walkSpeed * 0.85, dt: dt, species: settings.species)
             if dist < 10.0 {
                 velocity = .zero
                 activity = .grooming(timer: 1.6)
@@ -698,10 +706,11 @@ public struct SpiderAgent: Sendable {
 
         case .webZipping(let target):
             draglineAnchor = nil
-            webZipLineEnd = target
+            let safeTarget = bounds.clamped(target, inset: legSafeMargin)
+            webZipLineEnd = safeTarget
             desiredSquint = 0.45
-            lookTarget = target
-            let dist = moveSmooth(to: target, speed: profile.sprintSpeed * 1.45, dt: dt, species: settings.species)
+            lookTarget = safeTarget
+            let dist = moveSmooth(to: safeTarget, speed: profile.sprintSpeed * 1.45, dt: dt, species: settings.species)
             if dist < 10.0 {
                 webZipLineEnd = nil
                 activity = .perched
@@ -839,7 +848,7 @@ public struct SpiderAgent: Sendable {
                 break
             }
 
-            if cursorSpeed < 12.0 {
+            if !isLureActive && cursorSpeed < 12.0 {
                 stalkStationaryTimer += dt
                 if stalkStationaryTimer > 3.5 {
                     stalkStationaryTimer = 0
@@ -861,11 +870,18 @@ public struct SpiderAgent: Sendable {
                     activity = .fleeing(timer: 1.4)
                 }
             } else {
-                // Offset approach angle per spider so multiple spiders flank the cursor cleanly instead of stacking
-                let baseAngle = (position - cursor).angle
-                let flankOffset = Double(agentIndex) * 0.62 - (agentIndex == 0 ? 0.0 : 0.31)
-                let standoff = 34.0 + Double(agentIndex) * 12.0
-                let creepTarget = bounds.clamped(cursor + Vec2.fromAngle(baseAngle + flankOffset, length: standoff), inset: legSafeMargin)
+                // Offset approach angle per spider so multiple spiders flank the cursor/lure cleanly instead of stacking
+                let creepTarget: Vec2
+                if isLureActive {
+                    let flankAngle = Double(agentIndex) * 2.094 + 0.35
+                    let flankOffset = Vec2.fromAngle(flankAngle, length: 34.0 + Double(agentIndex) * 10.0)
+                    creepTarget = bounds.clamped(cursor + flankOffset, inset: legSafeMargin)
+                } else {
+                    let baseAngle = (position - cursor).angle
+                    let flankOffset = Double(agentIndex) * 0.62 - (agentIndex == 0 ? 0.0 : 0.31)
+                    let standoff = 34.0 + Double(agentIndex) * 12.0
+                    creepTarget = bounds.clamped(cursor + Vec2.fromAngle(baseAngle + flankOffset, length: standoff), inset: legSafeMargin)
+                }
                 let stalkSpeed = profile.walkSpeed * (profile.canHop ? 1.05 : 0.78)
                 _ = moveSmooth(to: creepTarget, speed: stalkSpeed, dt: dt, species: settings.species)
 
@@ -874,7 +890,7 @@ public struct SpiderAgent: Sendable {
                     launchLeap(to: Vec2.lerp(position, creepTarget, t: 0.65))
                     break
                 }
-                activity = .stalking(target: cursor, hopCooldown: hopCooldown)
+                activity = .stalking(target: creepTarget, hopCooldown: hopCooldown)
             }
 
         case .fleeing(var timer):
@@ -908,19 +924,20 @@ public struct SpiderAgent: Sendable {
                 break
             }
             lookTarget = bug.position
-            let bugDist = position.distance(to: bug.position)
+            let reachableBugPos = bounds.clamped(bug.position, inset: legSafeMargin)
+            let bugDist = position.distance(to: reachableBugPos)
             // Jumping Spider / Radioactive Origin / Suit Spider can leap directly onto a bug!
             if profile.canHop && bugDist > 42 && bugDist < 140 {
-                launchLeap(to: bug.position)
+                launchLeap(to: reachableBugPos)
                 break
             }
             if profile.canWebZip && bugDist > 140 {
-                webZipLineEnd = bug.position
+                webZipLineEnd = reachableBugPos
             } else {
                 webZipLineEnd = nil
             }
             let huntSpeed = profile.canWebZip ? profile.sprintSpeed * 1.2 : profile.sprintSpeed
-            let dist = moveSmooth(to: bug.position, speed: huntSpeed, dt: dt, species: settings.species)
+            let dist = moveSmooth(to: reachableBugPos, speed: huntSpeed, dt: dt, species: settings.species)
             if dist < 15.0 {
                 velocity = .zero
                 webZipLineEnd = nil
@@ -968,7 +985,8 @@ public struct SpiderAgent: Sendable {
             position = bounds.clamped(position, inset: legSafeMargin)
         }
 
-        if hopOffset == 0 && !allowOutOfBounds {
+        // Only apply spider weight to the web while moving so perched spiders allow WebSystem to enter true physics sleep!
+        if hopOffset == 0 && !allowOutOfBounds && velocity.lengthSquared > 1.0 {
             web.applyWeight(at: position, radius: 30 * settings.sizeScale, forceY: -100 * settings.sizeScale, dt: dt)
         }
 
@@ -1127,12 +1145,12 @@ public struct SpiderAgent: Sendable {
         velocity = Vec2.lerp(velocity, desiredVel, t: min(1.0, dt * 12.0))
 
         let stepVec = velocity * dt
-        if stepVec.length >= dist {
+        if angleError < 0.7 && stepVec.dot(dir) >= dist {
             position = target
             return 0
         }
         position += stepVec
-        return dist - stepVec.length
+        return position.distance(to: target)
     }
 
     private mutating func spawnInkRipple() {

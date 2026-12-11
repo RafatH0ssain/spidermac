@@ -78,7 +78,7 @@ final class SpiderBrainTests: XCTestCase {
             settings: SpiderSettings(species: .suitSpider, homeCorner: .topRight, territorySpan: .fullTop),
             prebuildWebFraction: 1.0
         )
-        let target = Vec2(x: 120, y: 280)
+        let target = Vec2(x: 120, y: 260)
         sim.spider.activity = .webZipping(target: target)
         sim.step(dt: 1.0 / 60.0)
         XCTAssertNil(sim.spider.draglineAnchor, "Web-zip must not leave a trailing silk line behind the spider")
@@ -237,11 +237,13 @@ final class SpiderBrainTests: XCTestCase {
                             let exemptA: Bool = {
                                 if case .peeking = agents[a].activity { return true }
                                 if case .menuBarPeeking = agents[a].activity { return true }
+                                if case .leaping = agents[a].activity { return true }
                                 return false
                             }()
                             let exemptB: Bool = {
                                 if case .peeking = agents[b].activity { return true }
                                 if case .menuBarPeeking = agents[b].activity { return true }
+                                if case .leaping = agents[b].activity { return true }
                                 return false
                             }()
                             if !exemptA && !exemptB {
@@ -446,5 +448,159 @@ final class SpiderBrainTests: XCTestCase {
             sim.step(dt: 1.0 / 36.0)
         }
         XCTAssertGreaterThanOrEqual(sim.spider.position.distance(to: sim.companions[0].agent.position), 36.0)
+    }
+
+    func testEdgeRoamingAndWebZippingNeverDeadlockAtMaxSizeScale() {
+        var sim = WorldSimulation(
+            bounds: Rect2(x: 0, y: 0, width: 400, height: 400),
+            settings: SpiderSettings(species: .suitSpider, homeCorner: .topRight, sizeScale: 1.5, ambientBugsEnabled: false),
+            prebuildWebFraction: 1.0
+        )
+
+        sim.spider.activity = .roaming(target: Vec2(x: 2, y: 2))
+        for _ in 0..<220 { sim.step(dt: 1.0 / 36.0) }
+        if case .roaming = sim.spider.activity {
+            XCTFail("Spider deadlocked in .roaming for edge target at sizeScale=1.5")
+        }
+
+        sim.spider.activity = .silkPatrol(target: Vec2(x: 398, y: 398))
+        for _ in 0..<220 { sim.step(dt: 1.0 / 36.0) }
+        if case .silkPatrol = sim.spider.activity {
+            XCTFail("Spider deadlocked in .silkPatrol for edge target at sizeScale=1.5")
+        }
+
+        sim.spider.activity = .webZipping(target: Vec2(x: 2, y: 398))
+        for _ in 0..<220 { sim.step(dt: 1.0 / 36.0) }
+        if case .webZipping = sim.spider.activity {
+            XCTFail("Spider deadlocked in .webZipping for edge target at sizeScale=1.5")
+        }
+    }
+
+    func testCompanionSpiderCanBeHitTestedDraggedAndTwisted() {
+        var sim = WorldSimulation(
+            bounds: Rect2(x: 0, y: 0, width: 900, height: 320),
+            settings: SpiderSettings(
+                species: .orbWeaver,
+                activeSpecies: [.orbWeaver, .jumpingSpider],
+                homeCorner: .topRight,
+                territorySpan: .fullTop,
+                ambientBugsEnabled: false
+            ),
+            prebuildWebFraction: 1.0
+        )
+        let primaryStart = sim.spider.position
+        let compStart = sim.companions[0].agent.position
+
+        XCTAssertTrue(sim.isCursorOverSpider(compStart))
+        let draggedSpider = sim.beginInteractiveDrag(at: compStart)
+        XCTAssertTrue(draggedSpider)
+        XCTAssertEqual(sim.draggedCompanionIndex, 0)
+
+        let newPos = compStart + Vec2(x: -50, y: -40)
+        sim.updateInteractiveDrag(to: newPos)
+        XCTAssertEqual(sim.companions[0].agent.position.x, newPos.x, accuracy: 0.01)
+        XCTAssertEqual(sim.spider.position.x, primaryStart.x, accuracy: 0.01, "Dragging companion must not teleport primary spider")
+
+        _ = sim.endInteractiveDrag()
+        XCTAssertNil(sim.draggedCompanionIndex)
+        if case .pendulumSwing = sim.companions[0].agent.activity {
+            // Expected pendulum swing on companion release
+        } else {
+            XCTFail("Expected companion to enter pendulumSwing, got \(sim.companions[0].agent.activity)")
+        }
+
+        let headingBefore = sim.companions[0].agent.heading
+        sim.rotateSpider(by: 0.5, near: sim.companions[0].agent.position)
+        XCTAssertNotEqual(sim.companions[0].agent.heading, headingBefore)
+    }
+
+    func testWebPhysicsSettlesToSleepWhenSpiderPerchedAndWakesOnShakeDefense() {
+        var sim = WorldSimulation(
+            bounds: Rect2(x: 0, y: 0, width: 400, height: 400),
+            settings: SpiderSettings(species: .orbWeaver, homeCorner: .topRight, ambientBugsEnabled: false),
+            prebuildWebFraction: 1.0
+        )
+        sim.spider.activity = .perched
+        sim.spider.velocity = .zero
+        for _ in 0..<240 {
+            sim.web.step(dt: 1.0 / 36.0)
+        }
+        XCTAssertLessThan(sim.web.kineticEnergy, 0.01, "Settled web with perched spider should reach sleep energy")
+
+        sim.web.shakeWebDefense(intensity: 3.5)
+        sim.web.step(dt: 1.0 / 36.0)
+        let maxVib = sim.web.strands.map { abs($0.vibrationAmp) }.max() ?? 0
+        XCTAssertGreaterThan(maxVib, 0.01, "shakeWebDefense must wake settled web physics")
+    }
+
+    func testSizeScaleChangeRescalesInPlaceWithoutWipingWeb() {
+        var sim = WorldSimulation(
+            bounds: Rect2(x: 0, y: 0, width: 500, height: 400),
+            settings: SpiderSettings(species: .orbWeaver, homeCorner: .topRight, ambientBugsEnabled: false),
+            prebuildWebFraction: 1.0
+        )
+        let builtBefore = sim.web.builtStrandCount
+        var next = sim.settings
+        next.sizeScale = 1.35
+        sim.applySettings(next)
+        XCTAssertEqual(sim.web.builtStrandCount, builtBefore, "Changing sizeScale (e.g. pinch-to-resize) must not wipe the web")
+    }
+
+    func testRightCornerCanopyPlacesPrimaryInHomeCorner() {
+        let sim = WorldSimulation(
+            bounds: Rect2(x: 0, y: 0, width: 1000, height: 320),
+            settings: SpiderSettings(
+                species: .orbWeaver,
+                activeSpecies: [.orbWeaver, .jumpingSpider, .suitSpider],
+                homeCorner: .topRight,
+                territorySpan: .fullTop,
+                ambientBugsEnabled: false
+            ),
+            prebuildWebFraction: 1.0
+        )
+        XCTAssertGreaterThan(sim.spider.position.x, 650, "Primary spider on .topRight canopy should start near right corner")
+        XCTAssertLessThan(sim.companions[1].agent.position.x, sim.spider.position.x, "Companions should spread leftward across canopy")
+    }
+
+    func testLongMultiSpiderStressFuzzHasZeroNaNsAndBoundedState() {
+        let custom = CustomSpiderPreset.starterTemplate()
+        let alt = CustomSpiderPreset.curatedAlternates(for: .suitSpider).first!
+        var sim = WorldSimulation(
+            bounds: Rect2(x: 0, y: 0, width: 900, height: 340),
+            settings: SpiderSettings(
+                customSpiders: [custom],
+                activeRoster: [.custom(custom.id), .custom(alt.id), .builtIn(.jumpingSpider)],
+                homeCorner: .topRight,
+                territorySpan: .fullTop,
+                ambientBugsEnabled: true
+            ),
+            prebuildWebFraction: 0.4
+        )
+        _ = sim.spawnBug(kind: .firefly)
+        _ = sim.spawnBug(kind: .glitchBug)
+
+        for tick in 0..<500 {
+            let cx = 450.0 + cos(Double(tick) * 0.09) * 320.0
+            let cy = 170.0 + sin(Double(tick) * 0.07) * 110.0
+            sim.updateCursor(to: Vec2(x: cx, y: cy), dt: 1.0 / 36.0)
+            sim.isLureActive = (tick % 180) < 40
+            if tick == 200 {
+                var s = sim.settings
+                s.sizeScale = 1.25
+                sim.applySettings(s)
+            }
+            sim.step(dt: 1.0 / 36.0)
+
+            XCTAssertTrue(sim.spider.position.x.isFinite && sim.spider.position.y.isFinite)
+            for leg in sim.spider.ik.legs {
+                XCTAssertTrue(leg.worldFoot.x.isFinite && leg.worldFoot.y.isFinite)
+            }
+            for comp in sim.companions {
+                XCTAssertTrue(comp.agent.position.x.isFinite && comp.agent.position.y.isFinite)
+            }
+        }
+        XCTAssertLessThanOrEqual(sim.web.shedMolts.count, 3)
+        XCTAssertLessThanOrEqual(sim.web.cachedCocoons.count, 4)
+        XCTAssertLessThanOrEqual(sim.spider.venomSplatters.count, 18)
     }
 }

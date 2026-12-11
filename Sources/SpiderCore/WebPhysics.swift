@@ -409,6 +409,7 @@ public struct WebSystem: Sendable {
                 )
 
                 var prevIdx = (s == 0) ? leftAnchorIdx : ((s == spokesPerArch - 1) ? rightAnchorIdx : apexIdx)
+                let spokeRoot = nodes[prevIdx].position
                 for r in 1...ringCount {
                     let nodeIdx: Int
                     if s == 0 && !prevRightEdgeNodes.isEmpty && r - 1 < prevRightEdgeNodes.count {
@@ -416,8 +417,7 @@ public struct WebSystem: Sendable {
                     } else {
                         let t = pow(Double(r) / Double(ringCount), randRange(1.08, 1.28))
                         let organicShift = Vec2(x: randRange(-4.5, 4.5), y: randRange(-3.0, 3.0))
-                        let startAnchor = nodes[prevIdx].position
-                        let rawPos = Vec2.lerp(r == 1 ? startAnchor : apexPos, outerPos, t: t) + organicShift
+                        let rawPos = Vec2.lerp(spokeRoot, outerPos, t: t) + organicShift
                         let pos = Vec2(
                             x: Math2D.clamp(rawPos.x, min: bounds.minX + 2, max: bounds.maxX - 2),
                             y: Math2D.clamp(rawPos.y, min: bounds.minY + 46, max: bounds.maxY)
@@ -681,13 +681,17 @@ public struct WebSystem: Sendable {
 
         // Attach up to 2 delicate tethers from lower web nodes down to the window top edge
         if windowTethers.count < 2 && builtStrandCount > 10 {
+            var activeNodeFlags = Array(repeating: false, count: nodes.count)
+            for s in strands where s.isActive {
+                if s.a < activeNodeFlags.count { activeNodeFlags[s.a] = true }
+                if s.b < activeNodeFlags.count { activeNodeFlags[s.b] = true }
+            }
             var candidates: [(Int, Double)] = []
             for node in nodes where !node.isPinned && node.position.x >= edge.minX + 10 && node.position.x <= edge.maxX - 10 {
                 let dy = node.position.y - edge.y
-                if dy > 16 && dy < 115 {
-                    let hasActiveStrand = strands.contains { $0.isActive && ($0.a == node.id || $0.b == node.id) }
+                if dy > 16 && dy < 115 && node.id < activeNodeFlags.count && activeNodeFlags[node.id] {
                     let alreadyAttached = windowTethers.contains(where: { $0.webNodeIndex == node.id })
-                    if hasActiveStrand && !alreadyAttached {
+                    if !alreadyAttached {
                         candidates.append((node.id, dy))
                     }
                 }
@@ -762,10 +766,15 @@ public struct WebSystem: Sendable {
     }
 
     public mutating func shakeWebDefense(intensity: Double = 3.2) {
+        var shook = false
         for i in strands.indices where strands[i].isActive {
             let sign = (i % 2 == 0) ? 1.0 : -1.0
             strands[i].vibrationVel += intensity * sign
             strands[i].glow = max(strands[i].glow, 0.45)
+            shook = true
+        }
+        if shook {
+            needsPhysicsWake = true
         }
     }
 

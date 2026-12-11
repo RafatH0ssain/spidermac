@@ -530,12 +530,11 @@ enum SpiderRenderer {
         }
     }
 
-    @MainActor private static var spriteCache: [UUID: (hash: Int, image: CGImage)] = [:]
+    @MainActor private static var spriteCache: [UUID: (data: Data, image: CGImage)] = [:]
 
     @MainActor private static func cachedSpriteImage(for preset: CustomSpiderPreset) -> CGImage? {
         guard let data = preset.spritePNGData, !data.isEmpty else { return nil }
-        let h = data.hashValue
-        if let entry = spriteCache[preset.id], entry.hash == h {
+        if let entry = spriteCache[preset.id], entry.data == data {
             return entry.image
         }
         guard let nsImage = NSImage(data: data),
@@ -545,7 +544,7 @@ enum SpiderRenderer {
         if spriteCache.count >= 16 {
             spriteCache.removeAll(keepingCapacity: true)
         }
-        spriteCache[preset.id] = (hash: h, image: cg)
+        spriteCache[preset.id] = (data: data, image: cg)
         return cg
     }
 
@@ -750,10 +749,13 @@ enum SpiderRenderer {
         let s = CGFloat(scale)
 
         if let sprite = spriteImage {
-            let drawSize = (custom?.spriteDrawsProceduralLegs == true ? 30.0 : 48.0) * s * CGFloat(breath)
+            let maxDraw = (custom?.spriteDrawsProceduralLegs == true ? 30.0 : 48.0) * s * CGFloat(breath)
+            let aspect = CGFloat(max(1, sprite.width)) / CGFloat(max(1, sprite.height))
+            let drawW = aspect >= 1.0 ? maxDraw : maxDraw * aspect
+            let drawH = aspect >= 1.0 ? maxDraw / aspect : maxDraw
             ctx.rotate(by: -.pi * 0.5)
             ctx.interpolationQuality = .high
-            ctx.draw(sprite, in: CGRect(x: -drawSize * 0.5, y: -drawSize * 0.5, width: drawSize, height: drawSize))
+            ctx.draw(sprite, in: CGRect(x: -drawW * 0.5, y: -drawH * 0.5, width: drawW, height: drawH))
         } else if let custom {
             drawCustomSpiderBody(in: ctx, preset: custom, s: s, breath: CGFloat(breath), look: localLook, abdomenLag: abdomenLag)
         } else {

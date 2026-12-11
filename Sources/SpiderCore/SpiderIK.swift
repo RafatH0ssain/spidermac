@@ -269,21 +269,6 @@ public struct SpiderIK: Sendable {
             let lead = velocity * 0.055
             var idealWorld = bodyPosition + idealLocal.rotated(by: heading) + lead
 
-            // Grip the exact drawn curved Bézier silk strand so tarsus tips visibly hold web strings!
-            if let web, forcedLift == nil {
-                if let silkGrip = web.nearestPointOnActiveStrand(
-                    to: idealWorld,
-                    hip: worldHip,
-                    maxReach: spec.maxReach * 0.96,
-                    bodyPosition: bodyPosition,
-                    heading: heading,
-                    side: leg.side,
-                    searchRadius: 38.0 * sizeScale
-                ) {
-                    idealWorld = silkGrip
-                }
-            }
-
             if let lift = forcedLift {
                 legs[i].worldFoot = Vec2.lerp(legs[i].worldFoot, idealWorld, t: min(1.0, dt * 12.0))
                 legs[i].stepProgress = 1.0
@@ -294,28 +279,46 @@ public struct SpiderIK: Sendable {
                 legs[i].worldFoot = Vec2.lerp(legs[i].stepStart, legs[i].stepTarget, t: p)
                 legs[i].liftAmount = sin(legs[i].stepProgress * .pi)
             } else {
-                // Continuously anchor planted foot onto the curved silk strand only when web or spider is moving
-                if webHasMotion, let web, let grip = web.nearestPointOnActiveStrand(
-                    to: legs[i].worldFoot,
-                    hip: worldHip,
-                    maxReach: spec.maxReach * 0.98,
-                    bodyPosition: bodyPosition,
-                    heading: heading,
-                    side: leg.side,
-                    searchRadius: 24.0 * safeScale
-                ) {
-                    legs[i].worldFoot = Vec2.lerp(legs[i].worldFoot, grip, t: min(1.0, dt * 18.0))
-                }
+                // Fast-path skip: if web & spider are calm and planted foot is already close to idealWorld, skip expensive Bézier strand scans!
+                let rawDriftSq = legs[i].worldFoot.distanceSquared(to: idealWorld)
+                if webHasMotion || rawDriftSq > stepThreshold * stepThreshold {
+                    if webHasMotion, let web, let grip = web.nearestPointOnActiveStrand(
+                        to: legs[i].worldFoot,
+                        hip: worldHip,
+                        maxReach: spec.maxReach * 0.98,
+                        bodyPosition: bodyPosition,
+                        heading: heading,
+                        side: leg.side,
+                        searchRadius: 24.0 * safeScale
+                    ) {
+                        legs[i].worldFoot = Vec2.lerp(legs[i].worldFoot, grip, t: min(1.0, dt * 18.0))
+                    }
 
-                let drift = legs[i].worldFoot.distance(to: idealWorld)
-                let otherGroupStepping = leg.gaitGroup == 0 ? group1Stepping : group0Stepping
-                let canStep = (otherGroupStepping == 0) || (drift > stepThreshold * 1.45)
-                if drift > stepThreshold && canStep {
-                    legs[i].stepStart = legs[i].worldFoot
-                    legs[i].stepTarget = idealWorld
-                    legs[i].stepProgress = 0.0
-                    legs[i].liftAmount = 0.0
-                    if leg.gaitGroup == 0 { group0Stepping += 1 } else { group1Stepping += 1 }
+                    // Snap target onto curved Bézier silk strand only when preparing to step
+                    if let web, let silkGrip = web.nearestPointOnActiveStrand(
+                        to: idealWorld,
+                        hip: worldHip,
+                        maxReach: spec.maxReach * 0.96,
+                        bodyPosition: bodyPosition,
+                        heading: heading,
+                        side: leg.side,
+                        searchRadius: 38.0 * sizeScale
+                    ) {
+                        idealWorld = silkGrip
+                    }
+
+                    let drift = legs[i].worldFoot.distance(to: idealWorld)
+                    let otherGroupStepping = leg.gaitGroup == 0 ? group1Stepping : group0Stepping
+                    let canStep = (otherGroupStepping == 0) || (drift > stepThreshold * 1.45)
+                    if drift > stepThreshold && canStep {
+                        legs[i].stepStart = legs[i].worldFoot
+                        legs[i].stepTarget = idealWorld
+                        legs[i].stepProgress = 0.0
+                        legs[i].liftAmount = 0.0
+                        if leg.gaitGroup == 0 { group0Stepping += 1 } else { group1Stepping += 1 }
+                    } else {
+                        legs[i].liftAmount = 0.0
+                    }
                 } else {
                     legs[i].liftAmount = 0.0
                 }
@@ -343,6 +346,18 @@ public struct SpiderIK: Sendable {
             )
             legs[i].worldKnee = knee
             legs[i].worldAnkle = ankle
+        }
+    }
+
+    /// Shifts all cached world-space leg coordinates in O(8) without re-running web strand queries.
+    public mutating func shiftAllPositions(by delta: Vec2) {
+        for i in legs.indices {
+            legs[i].worldHip += delta
+            legs[i].worldKnee += delta
+            legs[i].worldAnkle += delta
+            legs[i].worldFoot += delta
+            legs[i].stepStart += delta
+            legs[i].stepTarget += delta
         }
     }
 }

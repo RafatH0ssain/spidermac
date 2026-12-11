@@ -73,13 +73,24 @@ private final class LivePreviewNSView: NSView {
     var darkBackdrop: Bool = true
     private var timer: Timer?
     private var phase: Double = 0
+    private var windowObservers: [NSObjectProtocol] = []
 
-    override var isOpaque: Bool { false }
+    override var isOpaque: Bool { true }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window != nil {
+        for tok in windowObservers { NotificationCenter.default.removeObserver(tok) }
+        windowObservers.removeAll()
+
+        if let win = window {
             startTimer()
+            let nc = NotificationCenter.default
+            windowObservers.append(nc.addObserver(forName: NSWindow.willMiniaturizeNotification, object: win, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.stopTimer() }
+            })
+            windowObservers.append(nc.addObserver(forName: NSWindow.didDeminiaturizeNotification, object: win, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.startTimer() }
+            })
         } else {
             stopTimer()
         }
@@ -94,6 +105,7 @@ private final class LivePreviewNSView: NSView {
                 self.needsDisplay = true
             }
         }
+        t.tolerance = 0.01
         RunLoop.main.add(t, forMode: .common)
         timer = t
     }
@@ -148,7 +160,10 @@ private struct SpiderStudioView: View {
             if let first = viewModel.settings.customSpiders.first {
                 selectPreset(first)
             } else {
-                createNewSpider()
+                // Keep an unsaved draft until the user edits or clicks Spawn so opening Studio never pollutes saved presets!
+                selectedId = nil
+                draft = .starterTemplate()
+                appearanceTab = .procedural
             }
         }
     }
@@ -340,7 +355,7 @@ private struct SpiderStudioView: View {
 
                 Spacer()
 
-                if viewModel.settings.customSpiders.count > 1 {
+                if let sel = selectedId, viewModel.settings.customSpiders.contains(where: { $0.id == sel }) {
                     Button(role: .destructive) {
                         deleteSelected()
                     } label: {
@@ -364,6 +379,27 @@ private struct SpiderStudioView: View {
 
     private var proceduralControls: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if draft.spritePNGData != nil {
+                HStack(spacing: 8) {
+                    Image(systemName: "photo")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                    Text("A PNG sprite is overriding body colors.")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Clear Sprite") {
+                        draft.spritePNGData = nil
+                        commitDraft()
+                        flashStatus("Switched to procedural")
+                    }
+                    .controlSize(.mini)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.06)))
+            }
+
             HStack(spacing: 12) {
                 colorSwatch("Body", rgb: Binding(get: { draft.bodyColor }, set: { draft.bodyColor = $0; commitDraft() }))
                 colorSwatch("Abdomen", rgb: Binding(get: { draft.abdomenColor }, set: { draft.abdomenColor = $0; commitDraft() }))
@@ -484,6 +520,7 @@ private struct SpiderStudioView: View {
     }
 
     private func commitDraft() {
+        selectedId = draft.id
         viewModel.saveCustomSpider(draft)
     }
 
@@ -493,7 +530,9 @@ private struct SpiderStudioView: View {
         if let first = viewModel.settings.customSpiders.first {
             selectPreset(first)
         } else {
-            createNewSpider()
+            selectedId = nil
+            draft = .starterTemplate()
+            appearanceTab = .procedural
         }
     }
 
@@ -512,19 +551,20 @@ private struct SpiderStudioView: View {
     }
 
     private func downscaledPNGData(from image: NSImage, maxDimension: CGFloat) -> Data? {
-        let orig = image.size
-        guard orig.width > 0, orig.height > 0 else { return nil }
-        let scale = min(1.0, maxDimension / max(orig.width, orig.height))
-        let w = max(16, Int(round(orig.width * scale)))
-        let h = max(16, Int(round(orig.height * scale)))
+        guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        let origW = CGFloat(cg.width)
+        let origH = CGFloat(cg.height)
+        guard origW > 0, origH > 0 else { return nil }
+        let scale = min(1.0, maxDimension / max(origW, origH))
+        let w = max(16, Int(round(origW * scale)))
+        let h = max(16, Int(round(origH * scale)))
 
         guard let cs = CGColorSpace(name: CGColorSpace.sRGB),
               let ctx = CGContext(
                 data: nil, width: w, height: h,
                 bitsPerComponent: 8, bytesPerRow: 0, space: cs,
                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-              ),
-              let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+              ) else {
             return nil
         }
         ctx.interpolationQuality = .high
@@ -532,6 +572,14 @@ private struct SpiderStudioView: View {
         guard let scaled = ctx.makeImage() else { return nil }
         let rep = NSBitmapImageRep(cgImage: scaled)
         return rep.representation(using: .png, properties: [:])
+    }
+
+    private func sanitizedImportedPreset(_ preset: CustomSpiderPreset) -> CustomSpiderPreset {
+        var clean = preset
+        if let data = clean.spritePNGData, data.count > 65_536, let img = NSImage(data: data) {
+            clean.spritePNGData = downscaledPNGData(from: img, maxDimension: 160)
+        }
+        return clean
     }
 
     private func copyJSONToClipboard() {
@@ -543,13 +591,25 @@ private struct SpiderStudioView: View {
     }
 
     private func exportToFile() {
-        guard let json = try? draft.exportJSON() else { return }
+        guard let json = try? draft.exportJSON() else {
+            flashStatus("Export failed")
+            return
+        }
+        let safeBase = draft.name
+            .replacingOccurrences(of: "/", with: "-")
+            .replacingOccurrences(of: ":", with: "-")
+            .replacingOccurrences(of: " ", with: "_")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.json]
-        panel.nameFieldStringValue = "\(draft.name.replacingOccurrences(of: " ", with: "_")).json"
+        panel.nameFieldStringValue = "\(safeBase.isEmpty ? "spider" : safeBase).json"
         if panel.runModal() == .OK, let url = panel.url {
-            try? json.write(to: url, atomically: true, encoding: .utf8)
-            flashStatus("Exported JSON")
+            do {
+                try json.write(to: url, atomically: true, encoding: .utf8)
+                flashStatus("Exported JSON")
+            } catch {
+                flashStatus("Save failed")
+            }
         }
     }
 
@@ -559,21 +619,26 @@ private struct SpiderStudioView: View {
             flashStatus("Invalid JSON in clipboard")
             return
         }
-        viewModel.saveCustomSpider(imported)
-        selectPreset(imported)
-        flashStatus("Imported \(imported.name)")
+        let clean = sanitizedImportedPreset(imported)
+        viewModel.saveCustomSpider(clean)
+        selectPreset(clean)
+        flashStatus("Imported \(clean.name)")
     }
 
     private func importFromFile() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.json]
         panel.allowsMultipleSelection = false
-        if panel.runModal() == .OK, let url = panel.url,
-           let str = try? String(contentsOf: url, encoding: .utf8),
-           let imported = try? CustomSpiderPreset.importJSON(str) {
-            viewModel.saveCustomSpider(imported)
-            selectPreset(imported)
-            flashStatus("Imported \(imported.name)")
+        if panel.runModal() == .OK, let url = panel.url {
+            if let str = try? String(contentsOf: url, encoding: .utf8),
+               let imported = try? CustomSpiderPreset.importJSON(str) {
+                let clean = sanitizedImportedPreset(imported)
+                viewModel.saveCustomSpider(clean)
+                selectPreset(clean)
+                flashStatus("Imported \(clean.name)")
+            } else {
+                flashStatus("Invalid JSON file")
+            }
         }
     }
 

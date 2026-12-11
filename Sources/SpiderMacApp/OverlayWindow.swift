@@ -42,11 +42,11 @@ final class SpiderCanvasView: NSView {
 
     // Native MacBook Trackpad Gesture Callbacks
     var onPinchMagnify: ((Double) -> Void)?
-    var onTwistRotate: ((Double) -> Void)?
+    var onTwistRotate: ((Double, Vec2) -> Void)?
     var onTrackpadDoubleTap: ((Vec2) -> Void)?
 
     private var isDraggingSpider = false
-    private var isTwoFingerDragging = false
+    private(set) var isTwoFingerDragging = false
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -152,7 +152,8 @@ final class SpiderCanvasView: NSView {
 
     /// 2-Finger Twist: spins the spider playfully!
     override func rotate(with event: NSEvent) {
-        onTwistRotate?(Double(event.rotation))
+        let local = convert(event.locationInWindow, from: nil)
+        onTwistRotate?(Double(event.rotation), Vec2(x: Double(local.x), y: Double(local.y)))
     }
 
     /// 2-Finger Double-Tap: triggers a playful leap or species quirk!

@@ -12,8 +12,8 @@ final class SpiderAppViewModel: ObservableObject {
     var onOpenStudio: (() -> Void)?
     var onQuit: (() -> Void)?
 
-    /// Tracks the user's preferred palette slot per species row for instant `+` spawning.
-    @Published var preferredSlotBySpecies: [SpiderSpecies: SpiderSlot] = [:]
+    /// Tracks the user's preferred palette slot per species row for instant `+` spawning (non-published to avoid double SwiftUI redraws!).
+    var preferredSlotBySpecies: [SpiderSpecies: SpiderSlot] = [:]
 
     init(settings: SpiderSettings, stats: SpiderStats) {
         self.settings = settings
@@ -93,6 +93,10 @@ final class SpiderAppViewModel: ObservableObject {
     }
 
     func saveCustomSpider(_ preset: CustomSpiderPreset) {
+        // Clean stale preferredSlotBySpecies entries if user changed this custom spider's behaviorSpecies
+        for (sp, slot) in preferredSlotBySpecies where slot == .custom(preset.id) && sp != preset.behaviorSpecies {
+            preferredSlotBySpecies.removeValue(forKey: sp)
+        }
         update { s in
             if let idx = s.customSpiders.firstIndex(where: { $0.id == preset.id }) {
                 s.customSpiders[idx] = preset
@@ -104,6 +108,9 @@ final class SpiderAppViewModel: ObservableObject {
     }
 
     func deleteCustomSpider(id: UUID) {
+        for (sp, slot) in preferredSlotBySpecies where slot == .custom(id) {
+            preferredSlotBySpecies.removeValue(forKey: sp)
+        }
         update { s in
             s.customSpiders.removeAll { $0.id == id }
             s.activeRoster.removeAll { $0 == .custom(id) }
@@ -153,7 +160,19 @@ final class SpiderAppViewModel: ObservableObject {
         ]
 
         let userSaved = settings.customSpiders.filter { $0.behaviorSpecies == species }
-        for preset in userSaved.prefix(2) {
+        var shownCustom = Array(userSaved.prefix(2))
+        // If user spawned a 3rd+ custom spider for this species, ensure its active dot is visible!
+        if let activeSlot = activeSlotInFamily(species),
+           case .custom(let activeId) = activeSlot,
+           let activePreset = userSaved.first(where: { $0.id == activeId }),
+           !shownCustom.contains(where: { $0.id == activeId }) {
+            if shownCustom.count >= 2 {
+                shownCustom[1] = activePreset
+            } else {
+                shownCustom.append(activePreset)
+            }
+        }
+        for preset in shownCustom {
             options.append(PaletteDotOption(
                 id: preset.id.uuidString,
                 slot: .custom(preset.id),
@@ -243,7 +262,7 @@ struct MenuPopoverView: View {
             }
         }
         .padding(12)
-        .frame(width: 296)
+        .frame(width: 316)
         .onAppear {
             launchAtLogin = MacOSSystemBridge.isLaunchAtLoginEnabled
         }
@@ -410,14 +429,13 @@ struct MenuPopoverView: View {
                 }
             }
 
-            if count > 0 {
-                Text("\(count)")
+            // Fixed-width trailing cluster so the 3 palette dots stay perfectly vertically aligned across all 5 rows!
+            HStack(spacing: 3) {
+                Text(count > 0 ? "\(count)" : "")
                     .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
                     .foregroundStyle(Color.accentColor)
-                    .frame(minWidth: 11)
-            }
+                    .frame(width: 11, alignment: .trailing)
 
-            HStack(spacing: 2) {
                 if canRemove {
                     Button {
                         viewModel.removeSpider(species)
@@ -429,6 +447,8 @@ struct MenuPopoverView: View {
                     }
                     .buttonStyle(.plain)
                     .help("Remove \(species.displayName)")
+                } else {
+                    Color.clear.frame(width: 18, height: 18)
                 }
 
                 Button {
@@ -444,6 +464,7 @@ struct MenuPopoverView: View {
                 .disabled(!canAdd)
                 .help("Add \(species.displayName) to canopy")
             }
+            .frame(width: 53, alignment: .trailing)
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 4)

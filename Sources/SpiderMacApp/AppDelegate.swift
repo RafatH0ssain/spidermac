@@ -19,9 +19,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var statsSyncCounter: Int = 0
     private var isAutoHiddenForFullscreen: Bool = false
     private var isDraggingSpider: Bool = false
+    private var isGlobalTwoFingerDragging: Bool = false
     private var isExpandedForDrag: Bool = false
     private var preDragWindowFrame: NSRect? = nil
     private var observerTokens: [NSObjectProtocol] = []
+    private var trackpadMonitor: Any? = nil
+    private var lastSavedStats: SpiderStats = SpiderStats()
     private let systemBridge = MacOSSystemBridge()
     private var windowEdgeCheckCounter: Int = 0
 
@@ -33,6 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
         let savedSettings = loadSettings()
         let savedStats = loadStats()
+        self.lastSavedStats = savedStats
         let overlayRect = computeOverlayFrame(for: savedSettings) ?? NSRect(x: 0, y: 0, width: 400, height: 400)
         let localBounds = Rect2(x: 0, y: 0, width: Double(overlayRect.width), height: Double(overlayRect.height))
 
@@ -49,6 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         setupOverlayWindow(frame: overlayRect)
         setupMenuBarItem()
         setupGlobalHotkeys()
+        setupTrackpadMonitor()
         observeSystemEvents()
         updateTimerCadence()
     }
@@ -57,6 +62,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         tickTimer?.invalidate()
         tickTimer = nil
         systemBridge.unregisterGlobalHotkeys()
+        if let monitor = trackpadMonitor {
+            NSEvent.removeMonitor(monitor)
+            trackpadMonitor = nil
+        }
         for token in observerTokens {
             NotificationCenter.default.removeObserver(token)
             NSWorkspace.shared.notificationCenter.removeObserver(token)
@@ -73,7 +82,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     // MARK: - Territory Window Sizing (Minimal VRAM Footprint, Safe Multi-Monitor)
 
     private func computeOverlayFrame(for settings: SpiderSettings) -> NSRect? {
-        guard let mainScreen = NSScreen.main ?? NSScreen.screens.first else { return nil }
+        guard let mainScreen = overlayWindow?.screen ?? NSScreen.screens.first ?? NSScreen.main else { return nil }
         let vf = mainScreen.visibleFrame
 
         switch settings.territorySpan {
@@ -130,6 +139,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     private func cancelActiveDrag() {
         canvasView?.cancelActiveDrag()
+        isGlobalTwoFingerDragging = false
         if isDraggingSpider {
             isDraggingSpider = false
             _ = simulation.endInteractiveDrag()
@@ -156,7 +166,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         viewModel.onSettingsChanged = { [weak self] newSettings in
             guard let self else { return }
             let oldSettings = self.simulation.settings
-            if !newSettings.interactiveDragEnabled && self.isDraggingSpider {
+            if (!newSettings.interactiveDragEnabled && self.isDraggingSpider && !self.isGlobalTwoFingerDragging) ||
+               (!newSettings.trackpadGesturesEnabled && self.isGlobalTwoFingerDragging) {
                 self.cancelActiveDrag()
             }
 
@@ -175,6 +186,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             self.scheduleSaveSettings(newSettings)
             if oldSettings.windowEdgeWebbing != newSettings.windowEdgeWebbing {
                 self.syncWindowEdgeTethers()
+            }
+            if oldSettings.autoHideFullscreen != newSettings.autoHideFullscreen ||
+               oldSettings.autoHideScreenShare != newSettings.autoHideScreenShare {
+                self.updateFullscreenAutoHide()
             }
             self.updateOverlayVisibility()
             self.updateTimerCadence()
@@ -234,7 +249,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
             // Expand to full screen when dragging a spider (or bug across screen) so user can drag freely!
             let oldFrame = window.frame
-            self.preDragWindowFrame = oldFrame
+            if !self.isExpandedForDrag {
+                self.preDragWindowFrame = oldFrame
+            }
             var fullFrame = screen.visibleFrame.union(oldFrame)
             if self.simulation.settings.territorySpan == .allMonitors {
                 for sc in NSScreen.screens {
@@ -274,38 +291,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
         canvas.onDragDelta = { [weak self] delta in
             guard let self else { return }
-            let currentPos: Vec2
-            if let bugId = self.simulation.draggedBugId,
-               let bug = self.simulation.bugs.bugs.first(where: { $0.id == bugId }) {
-                currentPos = bug.position
-            } else {
-                currentPos = self.simulation.spider.position
-            }
+            let currentPos = self.simulation.activeDraggedPosition
             let next = self.simulation.bounds.clamped(currentPos + delta, inset: 12)
             self.simulation.updateInteractiveDrag(to: next)
             self.canvasView?.needsDisplay = true
         }
 
         canvas.onPinchMagnify = { [weak self] mag in
-            guard let self else { return }
+            guard let self, self.simulation.settings.trackpadGesturesEnabled else { return }
             let nextScale = Math2D.clamp(self.simulation.settings.sizeScale + mag * 0.65, min: 0.7, max: 1.5)
             self.viewModel.update(animated: false) { $0.sizeScale = nextScale }
         }
 
-        canvas.onTwistRotate = { [weak self] degrees in
-            guard let self else { return }
+        canvas.onTwistRotate = { [weak self] degrees, pt in
+            guard let self, self.simulation.settings.trackpadGesturesEnabled else { return }
             let radians = degrees * .pi / 180.0
-            self.simulation.spider.heading = Math2D.normalizeAngle(self.simulation.spider.heading + radians * 1.4)
+            self.simulation.rotateSpider(by: radians * 1.4, near: pt)
             self.updateTimerCadence()
             self.canvasView?.needsDisplay = true
         }
 
-        canvas.onTrackpadDoubleTap = { [weak self] _ in
-            guard let self else { return }
+        canvas.onTrackpadDoubleTap = { [weak self] pt in
+            guard let self, self.simulation.settings.trackpadGesturesEnabled else { return }
             if self.simulation.settings.hapticsEnabled {
                 NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
             }
-            self.simulation.triggerPlayfulReaction()
+            self.simulation.triggerPlayfulReaction(near: pt)
             self.updateTimerCadence()
             self.canvasView?.needsDisplay = true
         }
@@ -313,15 +324,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         canvas.onDragEnded = { [weak self] in
             guard let self, let window = self.overlayWindow else { return }
             self.isDraggingSpider = false
+            self.isGlobalTwoFingerDragging = false
             window.ignoresMouseEvents = true
 
             let wasSpiderDrag = (self.simulation.draggedBugId == nil)
-            if wasSpiderDrag && self.simulation.settings.stayWhereDropped, let screen = self.screenContainingCursor() {
+            let dropLocal = self.simulation.activeDraggedPosition
+            let dropGlobal = NSPoint(
+                x: window.frame.origin.x + CGFloat(dropLocal.x),
+                y: window.frame.origin.y + CGFloat(dropLocal.y)
+            )
+            let dropScreen = NSScreen.screens.first { $0.frame.contains(dropGlobal) } ?? self.screenContainingCursor()
+
+            if wasSpiderDrag && self.simulation.settings.stayWhereDropped, let screen = dropScreen {
                 let vf = screen.visibleFrame
-                let dropGlobal = NSPoint(
-                    x: window.frame.origin.x + CGFloat(self.simulation.spider.position.x),
-                    y: window.frame.origin.y + CGFloat(self.simulation.spider.position.y)
-                )
                 let boxSize = min(400.0, min(vf.width, vf.height) * 0.65)
                 let newX = max(vf.minX, min(vf.maxX - boxSize, dropGlobal.x - boxSize * 0.5))
                 let newY = max(vf.minY, min(vf.maxY - boxSize, dropGlobal.y - boxSize * 0.5))
@@ -378,6 +393,69 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         systemBridge.registerGlobalHotkeys()
     }
 
+    /// Passive global trackpad gesture monitor so 2-finger drag, pinch, twist & double-tap work over spiders/bugs
+    /// WITHOUT ever setting `ignoresMouseEvents = false` on hover (so normal desktop clicks & scrolling are NEVER swallowed!).
+    private func setupTrackpadMonitor() {
+        trackpadMonitor = NSEvent.addGlobalMonitorForEvents(
+            matching: [.scrollWheel, .magnify, .rotate, .smartMagnify]
+        ) { [weak self] event in
+            MainActor.assumeIsolated {
+                self?.handleGlobalTrackpadEvent(event)
+            }
+        }
+    }
+
+    private func handleGlobalTrackpadEvent(_ event: NSEvent) {
+        guard simulation.settings.trackpadGesturesEnabled,
+              !simulation.settings.isHidden,
+              !isAutoHiddenForFullscreen,
+              let window = overlayWindow else { return }
+
+        let mouseGlobal = NSEvent.mouseLocation
+        let pt = Vec2(
+            x: Double(mouseGlobal.x - window.frame.origin.x),
+            y: Double(mouseGlobal.y - window.frame.origin.y)
+        )
+
+        switch event.type {
+        case .scrollWheel:
+            guard event.hasPreciseScrollingDeltas, event.momentumPhase.isEmpty else { return }
+            switch event.phase {
+            case .began:
+                if !isDraggingSpider && simulation.isCursorOverDraggable(pt) {
+                    isGlobalTwoFingerDragging = true
+                    canvasView?.onDragBegan?(pt)
+                }
+            case .changed:
+                if isGlobalTwoFingerDragging {
+                    let delta = Vec2(x: Double(event.scrollingDeltaX) * 1.15, y: Double(-event.scrollingDeltaY) * 1.15)
+                    canvasView?.onDragDelta?(delta)
+                }
+            case .ended, .cancelled:
+                if isGlobalTwoFingerDragging {
+                    isGlobalTwoFingerDragging = false
+                    canvasView?.onDragEnded?()
+                }
+            default:
+                break
+            }
+        case .magnify:
+            if simulation.isCursorOverSpider(pt) {
+                canvasView?.onPinchMagnify?(Double(event.magnification))
+            }
+        case .rotate:
+            if simulation.isCursorOverSpider(pt) {
+                canvasView?.onTwistRotate?(Double(event.rotation), pt)
+            }
+        case .smartMagnify:
+            if simulation.isCursorOverSpider(pt) {
+                canvasView?.onTrackpadDoubleTap?(pt)
+            }
+        default:
+            break
+        }
+    }
+
     private func setupMenuBarItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = item.button {
@@ -411,7 +489,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.updateFullscreenAutoHide()
+                guard let self else { return }
+                if self.isDraggingSpider && !self.isGlobalTwoFingerDragging {
+                    self.cancelActiveDrag()
+                }
+                self.updateFullscreenAutoHide()
             }
         }
         let spaceObs = wsCenter.addObserver(
@@ -532,10 +614,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             let flags = NSEvent.modifierFlags
             simulation.isLureActive = flags.contains(.control)
 
+            // Safety net: if a mouseUp was lost mid Option-drag, release input capture immediately!
+            let isTwoFingerActive = isGlobalTwoFingerDragging || (canvasView?.isTwoFingerDragging ?? false)
+            if isDraggingSpider && !isTwoFingerActive && NSEvent.pressedMouseButtons == 0 {
+                cancelActiveDrag()
+            }
+
+            // ONLY intercept mouse events when Option is held over a spider/bug or during an active Option-drag!
+            // Normal desktop clicks, right-clicks, and scrolling pass straight through to underlying apps 100% of the time.
             let canOptionDrag = simulation.settings.interactiveDragEnabled && flags.contains(.option)
-            let canTrackpadGesture = simulation.settings.trackpadGesturesEnabled && NSEvent.pressedMouseButtons == 0
-            if canOptionDrag || canTrackpadGesture || isDraggingSpider {
-                let shouldCapture = isDraggingSpider || simulation.isCursorOverDraggable(localPt)
+            let isOptionDragging = isDraggingSpider && !isGlobalTwoFingerDragging
+            if canOptionDrag || isOptionDragging {
+                let shouldCapture = isOptionDragging || simulation.isCursorOverDraggable(localPt)
                 if window.ignoresMouseEvents == shouldCapture {
                     window.ignoresMouseEvents = !shouldCapture
                 }
@@ -548,18 +638,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             simulation.step(dt: min(0.05, rawDt))
             triggerOptionalFeedback(for: simulation.lastFrameEvents)
 
-            // Periodically sync silk tethers to the frontmost app window's top edge (~2Hz)
+            // Periodically sync silk tethers to the frontmost app window's top edge (~2Hz while active)
             windowEdgeCheckCounter += 1
             if windowEdgeCheckCounter >= 18 {
                 windowEdgeCheckCounter = 0
                 syncWindowEdgeTethers()
             }
 
-            // Shrink full-screen drag overlay back to lean territory once spider returns home
+            // Shrink full-screen drag overlay back to lean territory once all spiders return to perch
+            let allSpidersCalm = {
+                if case .perched = simulation.spider.activity {
+                    return simulation.companions.allSatisfy {
+                        if case .perched = $0.agent.activity { return true }
+                        return false
+                    }
+                }
+                return false
+            }()
             if isExpandedForDrag && !isDraggingSpider,
                let targetFrame = preDragWindowFrame,
                let window = overlayWindow,
-               case .perched = simulation.spider.activity {
+               allSpidersCalm {
                 let delta = Vec2(
                     x: Double(window.frame.origin.x - targetFrame.origin.x),
                     y: Double(window.frame.origin.y - targetFrame.origin.y)
@@ -574,17 +673,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             }
             canvasView?.needsDisplay = true
         } else {
-            // True 0-FPS idle sleep: advance bug timer with real elapsed time, zero redraws unless tethers changed!
+            // True 0-FPS idle sleep: zero CGWindowList IPC, zero redraws!
             simulation.advanceIdleTime(dt: rawDt)
-            windowEdgeCheckCounter += 1
-            if windowEdgeCheckCounter >= 5 {
-                windowEdgeCheckCounter = 0
-                let prevTethers = simulation.web.windowTethers
-                syncWindowEdgeTethers()
-                if simulation.web.windowTethers != prevTethers {
-                    canvasView?.needsDisplay = true
-                }
-            }
         }
 
         // Smoothly switch between 36Hz active and 5Hz idle timer
@@ -593,11 +683,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         statsSyncCounter += 1
         if statsSyncCounter >= 100 {
             statsSyncCounter = 0
-            if viewModel.stats != simulation.stats {
-                if popover?.isShown == true {
-                    viewModel.stats = simulation.stats
-                }
+            if lastSavedStats != simulation.stats {
+                lastSavedStats = simulation.stats
                 saveStats(simulation.stats)
+            }
+            if popover?.isShown == true && viewModel.stats != simulation.stats {
+                viewModel.stats = simulation.stats
             }
         }
     }
