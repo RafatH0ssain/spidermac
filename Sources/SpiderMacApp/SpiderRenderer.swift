@@ -34,9 +34,12 @@ enum SpiderRenderer {
         // 3. Ambient / trapped / wrapped bugs
         drawBugs(sim: sim, in: ctx)
 
-        // 4. Radioactive Origin venom projectiles & splatters + Ink Minimal ripples
+        // 4. Radioactive Origin venom projectiles & splatters + Ink Minimal ripples + Firefly Lure
         drawVenom(sim: sim, in: ctx)
         drawInkRipples(sim: sim, in: ctx, isDarkMode: isDarkMode)
+        if sim.isLureActive && sim.bounds.contains(sim.cursorPosition) {
+            drawFireflyLure(at: sim.cursorPosition, time: sim.elapsedTime, in: ctx)
+        }
 
         // 5. Spider (3-segment non-crossing legs + 5 distinct locked-in species silhouettes)
         drawSpider(sim: sim, in: ctx, isDarkMode: isDarkMode)
@@ -46,16 +49,25 @@ enum SpiderRenderer {
 
     // MARK: - Organic Curved Web
 
-    private static func silkBaseColor(for species: SpiderSpecies, isDarkMode: Bool) -> (r: CGFloat, g: CGFloat, b: CGFloat) {
-        switch species {
-        case .inkMinimal:
-            return isDarkMode ? (0.86, 0.88, 0.92) : (0.14, 0.16, 0.20)
-        case .radioactiveOrigin:
-            return isDarkMode ? (0.76, 0.92, 1.0) : (0.34, 0.46, 0.62)
-        case .suitSpider:
-            return isDarkMode ? (0.95, 0.97, 1.0) : (0.24, 0.26, 0.32)
-        case .orbWeaver, .jumpingSpider:
-            return isDarkMode ? (0.90, 0.93, 0.97) : (0.38, 0.41, 0.46)
+    private static func silkBaseColor(for sim: WorldSimulation, isDarkMode: Bool) -> (r: CGFloat, g: CGFloat, b: CGFloat) {
+        switch sim.settings.silkTint {
+        case .golden:
+            return isDarkMode ? (0.98, 0.84, 0.42) : (0.68, 0.48, 0.14)
+        case .cyan:
+            return isDarkMode ? (0.45, 0.90, 1.0) : (0.14, 0.50, 0.68)
+        case .crimson:
+            return isDarkMode ? (1.0, 0.48, 0.54) : (0.68, 0.16, 0.22)
+        case .natural:
+            switch sim.settings.species {
+            case .inkMinimal:
+                return isDarkMode ? (0.86, 0.88, 0.92) : (0.14, 0.16, 0.20)
+            case .radioactiveOrigin:
+                return isDarkMode ? (0.76, 0.92, 1.0) : (0.34, 0.46, 0.62)
+            case .suitSpider:
+                return isDarkMode ? (0.95, 0.97, 1.0) : (0.24, 0.26, 0.32)
+            case .orbWeaver, .jumpingSpider:
+                return isDarkMode ? (0.90, 0.93, 0.97) : (0.38, 0.41, 0.46)
+            }
         }
     }
 
@@ -64,7 +76,7 @@ enum SpiderRenderer {
         let opacity = sim.settings.webOpacity
         guard opacity > 0.01 else { return }
 
-        let baseColor = silkBaseColor(for: sim.settings.species, isDarkMode: isDarkMode)
+        let baseColor = silkBaseColor(for: sim, isDarkMode: isDarkMode)
 
         // Batch calm strands by kind into 3 CoreGraphics draw calls (5x+ faster than stroking 150 paths individually!)
         let anchorAlpha = CGFloat(Math2D.clamp(opacity * 0.68, min: 0.08, max: 0.92))
@@ -223,7 +235,7 @@ enum SpiderRenderer {
     }
 
     private static func drawSilkLine(from a: Vec2, to b: Vec2, sim: WorldSimulation, isDarkMode: Bool, in ctx: CGContext) {
-        let baseColor = silkBaseColor(for: sim.settings.species, isDarkMode: isDarkMode)
+        let baseColor = silkBaseColor(for: sim, isDarkMode: isDarkMode)
         let alpha = CGFloat(Math2D.clamp(sim.settings.webOpacity * 0.62, min: 0.16, max: 0.88))
         ctx.setStrokeColor(CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: alpha))
         ctx.setLineWidth(0.85)
@@ -301,6 +313,15 @@ enum SpiderRenderer {
             ctx.setFillColor(CGColor(srgbRed: 0.42, green: 1.0, blue: 0.64, alpha: CGFloat(0.75 * alpha)))
             ctx.fillEllipse(in: CGRect(x: splat.position.x - r, y: splat.position.y - r, width: r * 2.0, height: r * 2.0))
         }
+    }
+
+    private static func drawFireflyLure(at pt: Vec2, time: Double, in ctx: CGContext) {
+        let pulse = 0.65 + 0.35 * sin(time * 9.0)
+        let outerR = CGFloat(10.0 + pulse * 4.0)
+        ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.85, blue: 0.25, alpha: CGFloat(0.24 * pulse)))
+        ctx.fillEllipse(in: CGRect(x: pt.x - outerR, y: pt.y - outerR, width: outerR * 2, height: outerR * 2))
+        ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.96, blue: 0.62, alpha: 0.95))
+        ctx.fillEllipse(in: CGRect(x: pt.x - 3.0, y: pt.y - 3.0, width: 6.0, height: 6.0))
     }
 
     private static func drawInkRipples(sim: WorldSimulation, in ctx: CGContext, isDarkMode: Bool) {

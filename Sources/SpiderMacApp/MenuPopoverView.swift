@@ -167,6 +167,24 @@ struct MenuPopoverView: View {
                         set: { v in viewModel.update(animated: false) { $0.curiosity = v } }
                     ), range: 0.0...1.0)
 
+                    HStack(spacing: 6) {
+                        Text("Silk")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 52, alignment: .leading)
+                        Picker("", selection: Binding(
+                            get: { viewModel.settings.silkTint },
+                            set: { t in viewModel.update(animated: false) { $0.silkTint = t } }
+                        )) {
+                            ForEach(SilkTint.allCases) { tint in
+                                Text(tint.displayName).tag(tint)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .controlSize(.mini)
+                    }
+
                     toggleRow("Ambient Bugs", isOn: Binding(
                         get: { viewModel.settings.ambientBugsEnabled },
                         set: { v in viewModel.update { $0.ambientBugsEnabled = v } }
@@ -191,6 +209,14 @@ struct MenuPopoverView: View {
                         get: { viewModel.settings.stayWhereDropped },
                         set: { v in viewModel.update { $0.stayWhereDropped = v } }
                     ))
+                    toggleRow("Trackpad Haptics", isOn: Binding(
+                        get: { viewModel.settings.hapticsEnabled },
+                        set: { v in viewModel.update { $0.hapticsEnabled = v } }
+                    ))
+                    toggleRow("Subtle Sound", isOn: Binding(
+                        get: { viewModel.settings.soundEnabled },
+                        set: { v in viewModel.update { $0.soundEnabled = v } }
+                    ))
                     toggleRow("Launch at Login", isOn: Binding(
                         get: { launchAtLogin },
                         set: { v in
@@ -200,7 +226,7 @@ struct MenuPopoverView: View {
                         }
                     ))
 
-                    Text("Shortcuts: ⌥⌘S hide/show · ⌥⌘B spawn bug")
+                    Text("⌥⌘S hide · ⌥⌘B bug · Hold ⌃ firefly lure")
                         .font(.system(size: 10))
                         .foregroundStyle(.tertiary)
                         .frame(maxWidth: .infinity, alignment: .leading)

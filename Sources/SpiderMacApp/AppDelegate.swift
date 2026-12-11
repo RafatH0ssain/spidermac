@@ -213,6 +213,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         canvas.onDragBegan = { [weak self] pt in
             guard let self, let window = self.overlayWindow, let screen = self.screenContainingCursor() else { return }
             self.isDraggingSpider = true
+            if self.simulation.settings.hapticsEnabled {
+                NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+            }
 
             // Expand to union of current frame and cursor screen (or all screens) so spider can be dragged anywhere!
             let oldFrame = window.frame
@@ -439,8 +442,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             )
             simulation.updateCursor(to: localPt, dt: min(0.25, rawDt))
 
+            let flags = NSEvent.modifierFlags
+            simulation.isLureActive = flags.contains(.control)
+
             if simulation.settings.interactiveDragEnabled {
-                let optionHeld = NSEvent.modifierFlags.contains(.option)
+                let optionHeld = flags.contains(.option)
                 let shouldCapture = isDraggingSpider || (optionHeld && simulation.isCursorOverSpider(localPt))
                 if window.ignoresMouseEvents == shouldCapture {
                     window.ignoresMouseEvents = !shouldCapture
@@ -452,6 +458,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         if simulation.needsActiveRendering || isDraggingSpider {
             simulation.step(dt: min(0.05, rawDt))
+            triggerOptionalFeedback(for: simulation.lastFrameEvents)
 
             // Periodically sync silk tethers to the frontmost app window's top edge (~2Hz)
             windowEdgeCheckCounter += 1
@@ -492,6 +499,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if viewModel.stats != simulation.stats {
                 viewModel.stats = simulation.stats
                 saveStats(simulation.stats)
+            }
+        }
+    }
+
+    private var lastFeedbackTime: CFTimeInterval = 0
+
+    private func triggerOptionalFeedback(for events: WorldSimulation.FrameFeedbackEvents) {
+        let now = CACurrentMediaTime()
+        guard now - lastFeedbackTime > 0.14 else { return }
+
+        if events.webTorn || events.bugCaught || events.venomFired {
+            lastFeedbackTime = now
+            if simulation.settings.hapticsEnabled {
+                NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
+            }
+            if simulation.settings.soundEnabled {
+                if let sound = NSSound(named: events.bugCaught ? "Pop" : "Tink") {
+                    sound.volume = 0.08
+                    sound.play()
+                }
+            }
+        } else if events.webPlucked && simulation.settings.soundEnabled {
+            lastFeedbackTime = now
+            if let sound = NSSound(named: "Tink") {
+                sound.volume = 0.04
+                sound.play()
             }
         }
     }

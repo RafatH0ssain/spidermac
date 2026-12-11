@@ -12,7 +12,16 @@ public struct WorldSimulation: Sendable {
     public private(set) var prevCursorPosition: Vec2
     private var lastSteppedCursorPosition: Vec2
     public private(set) var cursorSpeed: Double = 0
+    public var isLureActive: Bool = false
+    public private(set) var lastFrameEvents: FrameFeedbackEvents = FrameFeedbackEvents()
     public private(set) var elapsedTime: Double = 0
+
+    public struct FrameFeedbackEvents: Equatable, Sendable {
+        public var webPlucked: Bool = false
+        public var webTorn: Bool = false
+        public var bugCaught: Bool = false
+        public var venomFired: Bool = false
+    }
 
     public init(
         bounds: Rect2,
@@ -197,6 +206,7 @@ public struct WorldSimulation: Sendable {
 
     public var needsActiveRendering: Bool {
         if settings.isHidden || settings.isPaused { return false }
+        if isLureActive && bounds.contains(cursorPosition) { return true }
         if spider.isMoving { return true }
         if !bugs.bugs.isEmpty { return true }
         if web.kineticEnergy > 0.03 { return true }
@@ -227,16 +237,29 @@ public struct WorldSimulation: Sendable {
 
         web.step(dt: clampedDt)
 
+        let prevBugsCaught = stats.bugsCaught
+        let prevVenomShots = stats.venomShots
+        let toreWeb = vibrations.contains(where: { $0.source == .tear })
+        let pluckedWeb = vibrations.contains(where: { $0.source == .cursor && $0.intensity > 0.25 })
+
         spider.step(
             dt: clampedDt,
             bounds: bounds,
             cursor: cursorPosition,
             cursorSpeed: cursorSpeed,
+            isLureActive: isLureActive,
             vibrations: vibrations,
             settings: settings,
             web: &web,
             bugs: &bugs,
             stats: &stats
+        )
+
+        lastFrameEvents = FrameFeedbackEvents(
+            webPlucked: pluckedWeb,
+            webTorn: toreWeb,
+            bugCaught: stats.bugsCaught > prevBugsCaught,
+            venomFired: stats.venomShots > prevVenomShots
         )
     }
 }

@@ -259,6 +259,9 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
     public var autoHideFullscreen: Bool
     public var autoHideScreenShare: Bool
     public var windowEdgeWebbing: Bool
+    public var hapticsEnabled: Bool
+    public var soundEnabled: Bool
+    public var silkTint: SilkTint
     public var ambientBugsEnabled: Bool
     public var bugFrequency: Double
     public var interactiveDragEnabled: Bool
@@ -276,6 +279,9 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
         autoHideFullscreen: Bool = true,
         autoHideScreenShare: Bool = true,
         windowEdgeWebbing: Bool = true,
+        hapticsEnabled: Bool = false,
+        soundEnabled: Bool = false,
+        silkTint: SilkTint = .natural,
         ambientBugsEnabled: Bool = true,
         bugFrequency: Double = 1.0,
         interactiveDragEnabled: Bool = true,
@@ -292,6 +298,9 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
         self.autoHideFullscreen = autoHideFullscreen
         self.autoHideScreenShare = autoHideScreenShare
         self.windowEdgeWebbing = windowEdgeWebbing
+        self.hapticsEnabled = hapticsEnabled
+        self.soundEnabled = soundEnabled
+        self.silkTint = silkTint
         self.ambientBugsEnabled = ambientBugsEnabled
         self.bugFrequency = bugFrequency
         self.interactiveDragEnabled = interactiveDragEnabled
@@ -311,12 +320,32 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
         autoHideFullscreen = try c.decodeIfPresent(Bool.self, forKey: .autoHideFullscreen) ?? true
         autoHideScreenShare = try c.decodeIfPresent(Bool.self, forKey: .autoHideScreenShare) ?? true
         windowEdgeWebbing = try c.decodeIfPresent(Bool.self, forKey: .windowEdgeWebbing) ?? true
+        hapticsEnabled = try c.decodeIfPresent(Bool.self, forKey: .hapticsEnabled) ?? false
+        soundEnabled = try c.decodeIfPresent(Bool.self, forKey: .soundEnabled) ?? false
+        silkTint = try c.decodeIfPresent(SilkTint.self, forKey: .silkTint) ?? .natural
         ambientBugsEnabled = try c.decodeIfPresent(Bool.self, forKey: .ambientBugsEnabled) ?? true
         bugFrequency = try c.decodeIfPresent(Double.self, forKey: .bugFrequency) ?? 1.0
         interactiveDragEnabled = try c.decodeIfPresent(Bool.self, forKey: .interactiveDragEnabled) ?? true
         stayWhereDropped = try c.decodeIfPresent(Bool.self, forKey: .stayWhereDropped) ?? false
         isHidden = try c.decodeIfPresent(Bool.self, forKey: .isHidden) ?? false
         isPaused = try c.decodeIfPresent(Bool.self, forKey: .isPaused) ?? false
+    }
+}
+
+public enum SilkTint: String, CaseIterable, Identifiable, Codable, Sendable {
+    case natural
+    case golden
+    case cyan
+    case crimson
+
+    public var id: String { rawValue }
+    public var displayName: String {
+        switch self {
+        case .natural: return "Natural"
+        case .golden: return "Gold"
+        case .cyan: return "Cyan"
+        case .crimson: return "Crimson"
+        }
     }
 }
 

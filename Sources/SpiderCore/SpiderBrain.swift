@@ -227,6 +227,7 @@ public struct SpiderAgent: Sendable {
         bounds: Rect2,
         cursor: Vec2,
         cursorSpeed: Double,
+        isLureActive: Bool = false,
         vibrations: [WebVibrationEvent],
         settings: SpiderSettings,
         web: inout WebSystem,
@@ -320,8 +321,30 @@ public struct SpiderAgent: Sendable {
             gentleHoverTimer = max(0, gentleHoverTimer - dt * 2.0)
         }
 
+        // --- Phase C: Firefly Lure (Control-key bait mode!) ---
+        // Spider eagerly stalks & pounces toward the glowing cursor lure instead of fleeing!
+        if isLureActive && bounds.contains(cursor) {
+            if case .leaping = activity {
+                // finish jump
+            } else if distToCursor > 36 && distToCursor < 165 && (profile.canHop || distToCursor > 75) {
+                launchLeap(to: Vec2.lerp(position, cursor, t: 0.78))
+            } else {
+                activity = .stalking(target: cursor, hopCooldown: 0.45)
+            }
+        }
+
+        // --- Phase C: Suit Spider Cursor-Swinging Playground ---
+        if !isLureActive && settings.species == .suitSpider && settings.homeCorner.isTop,
+           distToCursor < 110 && cursorSpeed > 260 && cursorSpeed < fleeSpeedThreshold,
+           case .perched = activity {
+            let swingAnchor = Vec2(x: Math2D.clamp((position.x + cursor.x) * 0.5, min: bounds.minX + 50, max: bounds.maxX - 50), y: bounds.maxY - 8)
+            let rope = Math2D.clamp(position.distance(to: swingAnchor), min: 55, max: 175)
+            velocity = Vec2(x: (cursor.x > position.x ? 240 : -240), y: -50)
+            activity = .pendulumSwing(anchor: swingAnchor, ropeLength: rope, timer: 1.4)
+        }
+
         // Radioactive Origin shoots venom if cursor threatens or tears web
-        if profile.shootsVenom && venomCooldown <= 0 {
+        if !isLureActive && profile.shootsVenom && venomCooldown <= 0 {
             let toreWeb = vibrations.contains(where: { $0.source == .tear })
             let threateningWeb = distCursorToHub < web.webRadius * 0.65 && cursorSpeed > 180
             if toreWeb || threateningWeb {
@@ -329,8 +352,8 @@ public struct SpiderAgent: Sendable {
             }
         }
 
-        // Only allow top-edge peek-off when actually anchored to a top screen edge (never clip mid-screen!)
-        if distToCursor < dangerRadius && cursorSpeed > fleeSpeedThreshold {
+        // Fast swipe startle (suppressed while holding Firefly Lure)
+        if !isLureActive && distToCursor < dangerRadius && cursorSpeed > fleeSpeedThreshold {
             if settings.species == .inkMinimal {
                 let away = (position - cursor).normalized
                 spawnInkRipple()
