@@ -14,6 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var simulation: WorldSimulation!
     private var viewModel: SpiderAppViewModel!
     private var tickTimer: Timer?
+    private var screenShareTimer: Timer?
     private var isTimerHighRate: Bool = false
     private var lastTickTime: CFTimeInterval = CACurrentMediaTime()
     private var statsSyncCounter: Int = 0
@@ -58,11 +59,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         setupTrackpadMonitor()
         observeSystemEvents()
         updateTimerCadence()
+        updateScreenShareTimer()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         tickTimer?.invalidate()
         tickTimer = nil
+        screenShareTimer?.invalidate()
+        screenShareTimer = nil
         systemBridge.unregisterGlobalHotkeys()
         if let monitor = trackpadMonitor {
             NSEvent.removeMonitor(monitor)
@@ -228,6 +232,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             if oldSettings.autoHideFullscreen != newSettings.autoHideFullscreen ||
                oldSettings.autoHideScreenShare != newSettings.autoHideScreenShare {
                 self.updateFullscreenAutoHide()
+                self.updateScreenShareTimer()
             }
             self.updateOverlayVisibility()
             self.updateTimerCadence()
@@ -771,6 +776,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             simulation.web.updateWindowEdgeTethers(windowTopEdge: edge)
         } else if !simulation.web.windowTethers.isEmpty {
             simulation.web.updateWindowEdgeTethers(windowTopEdge: nil)
+        }
+    }
+
+    private func updateScreenShareTimer() {
+        if simulation.settings.autoHideScreenShare {
+            guard screenShareTimer == nil else { return }
+            let timer = Timer(timeInterval: 2.0, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.updateFullscreenAutoHide()
+                }
+            }
+            timer.tolerance = 1.0
+            RunLoop.main.add(timer, forMode: .common)
+            screenShareTimer = timer
+        } else {
+            screenShareTimer?.invalidate()
+            screenShareTimer = nil
         }
     }
 
