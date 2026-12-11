@@ -1,44 +1,43 @@
 # spidermac
 
-A lightweight, native macOS desktop spider pet built with Swift 6, AppKit, and CoreGraphics. Zero Electron, zero external dependencies, no Dock icon, and no Accessibility or Screen Recording permissions required.
+[![tests](https://github.com/RafatH0ssain/spidermac/actions/workflows/tests.yml/badge.svg)](https://github.com/RafatH0ssain/spidermac/actions/workflows/tests.yml)
+
+A spider that lives in the corner of your Mac's screen. It spins a web, hunts the bugs that fly into it, repairs the silk when you tear it, and wanders over to look at your cursor. It's a native AppKit app with no dependencies, it stays out of the Dock, and it doesn't ask for Accessibility or Screen Recording permission.
 
 <p align="center">
-  <img src="assets/demo-canopy.gif" alt="Full-top canopy colony weaving and hunting bugs" width="520" />
+  <img src="assets/demo-canopy.gif" alt="Three spiders weaving a canopy along the top of the screen and hunting bugs" width="520" />
 </p>
-
-<p align="center">
-  <img src="assets/demo-interact.gif" alt="Radioactive Origin cursor reaction and venom defense" width="380" />
-  <img src="assets/demo-custom.gif" alt="Custom spiders and palettes chasing the Firefly Lure" width="460" />
-</p>
-
-## Quick Start
 
 ```bash
 git clone https://github.com/RafatH0ssain/spidermac.git && cd spidermac
 ./scripts/build-app.sh && open dist/SpiderMac.app
 ```
 
-Package a drag-to-Applications DMG with `./scripts/build-dmg.sh` (`dist/SpiderMac.dmg`), or run the test suite with `swift test`.
+You need macOS 14 or newer and Swift 6. `./scripts/build-dmg.sh` makes a drag-to-Applications DMG, and `swift test` runs the tests.
 
-## Highlights
+## What's in it
 
-- **5 Distinct Species + 3 Quick Palettes Each** — Orb Weaver, Jumping Spider, Ink Minimal, Radioactive Origin, and Suit Spider, each with its own silhouette, AI personality, idle quirks, and 3 one-click color palettes in the menu bar.
-- **Spider Studio (Custom Spiders)** — Design your own spiders with custom colors, back markings, leg styles, or imported PNG sprites (with optional animated 8-leg IK), plus JSON import/export.
-- **Colony Mode (1–3 Spiders)** — Spawn any mix of built-in or custom spiders (including 3× of the same species) with independent AI, bug-claiming, and collision separation.
-- **Organic Web Physics** — Per-build randomized corner orb webs or continuous top-edge canopies (MacBook notch-aware, anchoring and draping cleanly around the camera housing) across Corner, Half Top, Full Top, or All Displays, with inter-arch silk bridges, damped plucking, tearing, repairs, and active window-edge silk tethers.
-- **10 Desktop Bugs** — Gnats, mosquitoes, moths, fireflies, ladybugs, dragonflies, butterflies, bumblebees, Golden Beetles (auto-repair torn silk), and Glitch Bugs.
-- **Minimal CPU & RAM** — Territory-sized overlay window, batched CoreGraphics paths, and automatic 0-FPS idle sleep when settled or auto-hidden during fullscreen apps and screen sharing.
+There are five species (Orb Weaver, Jumping Spider, Ink Minimal, Radioactive Origin and Suit Spider). Each one moves and behaves differently and has three color palettes in the menu bar. You can run up to three spiders at once, in any mix, and they share the bugs and keep out of each other's way.
 
-## Controls & Shortcuts
+The web is built fresh each time: either an orb web in one corner or a canopy along the top edge, which bends around the MacBook notch. You can pluck it, tear it and watch it get repaired, and the silk can tether onto the top edge of the window you're working in. Ten kinds of bugs fly in, from gnats and moths to golden beetles, which fix torn silk.
+
+<p align="center">
+  <img src="assets/demo-interact.gif" alt="A spider reacting to the cursor and spitting venom" width="380" />
+  <img src="assets/demo-custom.gif" alt="Custom spiders chasing the firefly lure" width="460" />
+</p>
+
+Spider Studio lets you make your own spider: pick colors, back markings and leg style, or drop in a PNG sprite. You can share a spider as JSON.
+
+It stops drawing entirely when nothing is moving, and it hides itself while a fullscreen app or a screen share is running. Screen share detection covers macOS Screen Sharing, Zoom and Teams.
+
+## Controls
 
 | Action | Input |
 | :--- | :--- |
-| Hide / Show spiders | `⌥⌘S` |
+| Hide or show the spiders | `⌥⌘S` |
 | Spawn a bug | `⌥⌘B` |
-| Firefly Lure (bait spiders toward cursor) | Hold `⌃` |
-| Dangle & relocate spider or drag bugs onto webs | `⌥`-drag or 2-finger trackpad drag |
-| Resize / Spin / Playful reaction | 2-finger pinch / twist / double-tap |
+| Lure spiders toward the cursor | hold `⌃` |
+| Pick up a spider, or drag a bug onto the web | `⌥`-drag, or two-finger drag on the trackpad |
+| Resize, spin, or poke a spider | pinch, twist, or two-finger double-tap |
 
-## Requirements & License
-
-macOS 14+ · Swift 6 · MIT License ([LICENSE](LICENSE))
+MIT licensed, see [LICENSE](LICENSE).
