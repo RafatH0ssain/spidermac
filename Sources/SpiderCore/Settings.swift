@@ -262,6 +262,7 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
     public var hapticsEnabled: Bool
     public var soundEnabled: Bool
     public var silkTint: SilkTint
+    public var spiderCount: Int
     public var ambientBugsEnabled: Bool
     public var bugFrequency: Double
     public var interactiveDragEnabled: Bool
@@ -282,6 +283,7 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
         hapticsEnabled: Bool = false,
         soundEnabled: Bool = false,
         silkTint: SilkTint = .natural,
+        spiderCount: Int = 1,
         ambientBugsEnabled: Bool = true,
         bugFrequency: Double = 1.0,
         interactiveDragEnabled: Bool = true,
@@ -301,6 +303,7 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
         self.hapticsEnabled = hapticsEnabled
         self.soundEnabled = soundEnabled
         self.silkTint = silkTint
+        self.spiderCount = Math2D.clamp(Double(spiderCount), min: 1, max: 3) >= 3 ? 3 : max(1, spiderCount)
         self.ambientBugsEnabled = ambientBugsEnabled
         self.bugFrequency = bugFrequency
         self.interactiveDragEnabled = interactiveDragEnabled
@@ -323,6 +326,7 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
         hapticsEnabled = try c.decodeIfPresent(Bool.self, forKey: .hapticsEnabled) ?? false
         soundEnabled = try c.decodeIfPresent(Bool.self, forKey: .soundEnabled) ?? false
         silkTint = try c.decodeIfPresent(SilkTint.self, forKey: .silkTint) ?? .natural
+        spiderCount = max(1, min(3, try c.decodeIfPresent(Int.self, forKey: .spiderCount) ?? 1))
         ambientBugsEnabled = try c.decodeIfPresent(Bool.self, forKey: .ambientBugsEnabled) ?? true
         bugFrequency = try c.decodeIfPresent(Double.self, forKey: .bugFrequency) ?? 1.0
         interactiveDragEnabled = try c.decodeIfPresent(Bool.self, forKey: .interactiveDragEnabled) ?? true
@@ -354,11 +358,22 @@ public struct SpiderStats: Equatable, Codable, Sendable {
     public var strandsSpun: Int
     public var strandsRepaired: Int
     public var venomShots: Int
+    public var molts: Int
 
-    public init(bugsCaught: Int = 0, strandsSpun: Int = 0, strandsRepaired: Int = 0, venomShots: Int = 0) {
+    public init(bugsCaught: Int = 0, strandsSpun: Int = 0, strandsRepaired: Int = 0, venomShots: Int = 0, molts: Int = 0) {
         self.bugsCaught = bugsCaught
         self.strandsSpun = strandsSpun
         self.strandsRepaired = strandsRepaired
         self.venomShots = venomShots
+        self.molts = molts
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        bugsCaught = try c.decodeIfPresent(Int.self, forKey: .bugsCaught) ?? 0
+        strandsSpun = try c.decodeIfPresent(Int.self, forKey: .strandsSpun) ?? 0
+        strandsRepaired = try c.decodeIfPresent(Int.self, forKey: .strandsRepaired) ?? 0
+        venomShots = try c.decodeIfPresent(Int.self, forKey: .venomShots) ?? 0
+        molts = try c.decodeIfPresent(Int.self, forKey: .molts) ?? 0
     }
 }

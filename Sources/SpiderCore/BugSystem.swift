@@ -2,8 +2,11 @@ import Foundation
 
 public enum BugKind: String, CaseIterable, Sendable {
     case gnat
+    case mosquito
     case moth
     case firefly
+    case butterfly
+    case goldenBeetle
 }
 
 public enum BugState: Equatable, Sendable {
@@ -59,12 +62,18 @@ public struct BugSystem: Sendable {
             chosenKind = kind
         } else {
             let r = nextRandomUnit()
-            if r < 0.55 {
+            if r < 0.34 {
                 chosenKind = .gnat
-            } else if r < 0.85 {
+            } else if r < 0.54 {
+                chosenKind = .mosquito
+            } else if r < 0.74 {
                 chosenKind = .moth
-            } else {
+            } else if r < 0.87 {
                 chosenKind = .firefly
+            } else if r < 0.96 {
+                chosenKind = .butterfly
+            } else {
+                chosenKind = .goldenBeetle
             }
         }
 
@@ -95,7 +104,15 @@ public struct BugSystem: Sendable {
         }
 
         let dirToTarget = (targetPoint - startPos).normalized
-        let speed = chosenKind == .moth ? 58.0 : (chosenKind == .firefly ? 46.0 : 72.0)
+        let speed: Double
+        switch chosenKind {
+        case .gnat: speed = 70
+        case .mosquito: speed = 88
+        case .moth: speed = 56
+        case .firefly: speed = 44
+        case .butterfly: speed = 50
+        case .goldenBeetle: speed = 64
+        }
 
         let bug = DesktopBug(
             id: nextId,
@@ -185,11 +202,20 @@ public struct BugSystem: Sendable {
                 } else {
                     desiredDir = Vec2.fromAngle(bugs[i].wanderPhase)
                 }
+                let jitterMul = bugs[i].kind == .mosquito ? 1.05 : 0.55
                 let jitter = Vec2(
                     x: cos(bugs[i].wanderPhase * 1.9),
                     y: sin(bugs[i].wanderPhase * 2.3)
-                ) * 0.55
-                let speed = bugs[i].kind == .moth ? 56.0 : (bugs[i].kind == .firefly ? 44.0 : 68.0)
+                ) * jitterMul
+                let speed: Double
+                switch bugs[i].kind {
+                case .gnat: speed = 68
+                case .mosquito: speed = 86
+                case .moth: speed = 54
+                case .firefly: speed = 44
+                case .butterfly: speed = 48
+                case .goldenBeetle: speed = 62
+                }
                 let targetVel = (desiredDir + jitter).normalized * speed
                 bugs[i].velocity = Vec2.lerp(bugs[i].velocity, targetVel, t: min(1.0, dt * 2.5))
                 bugs[i].position += bugs[i].velocity * dt

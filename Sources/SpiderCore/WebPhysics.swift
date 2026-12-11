@@ -103,6 +103,13 @@ public struct CachedCocoon: Equatable, Sendable {
     public var life: Double
 }
 
+public struct ShedMolt: Equatable, Sendable {
+    public var position: Vec2
+    public let heading: Double
+    public var life: Double
+    public let maxLife: Double
+}
+
 /// Delicate silk tether anchoring the web to the top edge of an active macOS window (stretches & snaps if window moves!).
 public struct WindowTether: Equatable, Sendable {
     public let webNodeIndex: Int
@@ -123,6 +130,7 @@ public struct WebSystem: Sendable {
     public private(set) var buildQueue: [Int] = []
     public private(set) var hasStabilimentum: Bool = false
     public private(set) var cachedCocoons: [CachedCocoon] = []
+    public private(set) var shedMolts: [ShedMolt] = []
     public private(set) var windowTethers: [WindowTether] = []
     public private(set) var isUniformCanopy: Bool = false
     private var sagDirectionY: Double = -1.0
@@ -718,9 +726,19 @@ public struct WebSystem: Sendable {
         for i in windowTethers.indices {
             windowTethers[i].windowPoint += delta
         }
+        for i in shedMolts.indices {
+            shedMolts[i].position += delta
+        }
         retreatPosition += delta
         cornerAnchor += delta
         needsPhysicsWake = true
+    }
+
+    public mutating func addShedMolt(at position: Vec2, heading: Double) {
+        if shedMolts.count >= 3 {
+            shedMolts.removeFirst()
+        }
+        shedMolts.append(ShedMolt(position: position, heading: heading, life: 24.0, maxLife: 24.0))
     }
 
     public mutating func addCachedCocoon(near pos: Vec2) {
@@ -1061,6 +1079,12 @@ public struct WebSystem: Sendable {
             cachedCocoons[i].life -= clampedDt
             if cachedCocoons[i].life <= 0 {
                 cachedCocoons.remove(at: i)
+            }
+        }
+        for i in (0..<shedMolts.count).reversed() {
+            shedMolts[i].life -= clampedDt
+            if shedMolts[i].life <= 0 {
+                shedMolts.remove(at: i)
             }
         }
     }

@@ -41,8 +41,11 @@ enum SpiderRenderer {
             drawFireflyLure(at: sim.cursorPosition, time: sim.elapsedTime, in: ctx)
         }
 
-        // 5. Spider (3-segment non-crossing legs + 5 distinct locked-in species silhouettes)
-        drawSpider(sim: sim, in: ctx, isDarkMode: isDarkMode)
+        // 5. Render companion spiders (Colony Mode) + primary spider
+        for companion in sim.companions {
+            drawSpider(agent: companion.agent, species: companion.species, scale: sim.settings.sizeScale * 0.92, elapsedTime: sim.elapsedTime, in: ctx, isDarkMode: isDarkMode)
+        }
+        drawSpider(agent: sim.spider, species: sim.settings.species, scale: sim.settings.sizeScale, elapsedTime: sim.elapsedTime, in: ctx, isDarkMode: isDarkMode)
 
         ctx.restoreGState()
     }
@@ -178,21 +181,37 @@ enum SpiderRenderer {
             ctx.strokePath()
         }
 
-        // Subtle dew glints batched into a single path
+        // Subtle dew glints batched into a single path (extra morning dew between 5am and 10am!)
         if opacity > 0.35 && sim.settings.species != .inkMinimal {
+            let hour = Calendar.current.component(.hour, from: Date())
+            let isMorning = hour >= 5 && hour <= 10
             let dewPath = CGMutablePath()
-            let r: CGFloat = 1.25
-            for node in web.nodes where !node.isPinned && !node.isHub && (node.id % 7 == 0) {
+            let strideStep = isMorning ? 4 : 7
+            let r: CGFloat = isMorning ? 1.55 : 1.25
+            for node in web.nodes where !node.isPinned && !node.isHub && (node.id % strideStep == 0) {
                 dewPath.addEllipse(in: CGRect(x: node.position.x - r, y: node.position.y - r, width: r * 2, height: r * 2))
             }
             if !dewPath.isEmpty {
                 let dewColor: CGColor = sim.settings.species == .radioactiveOrigin
                     ? CGColor(srgbRed: 0.25, green: 0.88, blue: 1.0, alpha: CGFloat(opacity * 0.42))
-                    : CGColor(srgbRed: 0.94, green: 0.98, blue: 1.0, alpha: CGFloat(opacity * 0.28))
+                    : CGColor(srgbRed: 0.94, green: 0.98, blue: 1.0, alpha: CGFloat(opacity * (isMorning ? 0.44 : 0.28)))
                 ctx.setFillColor(dewColor)
                 ctx.addPath(dewPath)
                 ctx.fillPath()
             }
+        }
+
+        // Translucent shed molts hanging gently on the web
+        for molt in web.shedMolts {
+            let alpha = Math2D.clamp(molt.life / molt.maxLife, min: 0, max: 1) * 0.38
+            ctx.saveGState()
+            ctx.translateBy(x: molt.position.x, y: molt.position.y)
+            ctx.rotate(by: CGFloat(molt.heading))
+            ctx.setStrokeColor(CGColor(srgbRed: 0.86, green: 0.88, blue: 0.92, alpha: CGFloat(alpha)))
+            ctx.setLineWidth(0.9)
+            ctx.strokeEllipse(in: CGRect(x: -11, y: -4.5, width: 10, height: 9))
+            ctx.strokeEllipse(in: CGRect(x: -2, y: -3.5, width: 7, height: 7))
+            ctx.restoreGState()
         }
 
         // Orb Weaver cached silk cocoons tucked near corner
@@ -267,6 +286,34 @@ enum SpiderRenderer {
                 ctx.fillEllipse(in: CGRect(x: 0.2, y: -1.4 - wingFlap * 2.2, width: 5.4, height: 3.5))
                 ctx.setFillColor(CGColor(srgbRed: 0.34, green: 0.28, blue: 0.22, alpha: 0.95))
                 ctx.fillEllipse(in: CGRect(x: -1.4, y: -3.0, width: 2.8, height: 6.0))
+
+            case .mosquito:
+                ctx.setStrokeColor(CGColor(srgbRed: 0.22, green: 0.20, blue: 0.20, alpha: 0.85))
+                ctx.setLineWidth(0.8)
+                ctx.beginPath()
+                ctx.move(to: CGPoint(x: -4.5, y: 0))
+                ctx.addLine(to: CGPoint(x: 4.5, y: 0))
+                ctx.strokePath()
+                ctx.setFillColor(CGColor(srgbRed: 0.85, green: 0.90, blue: 0.96, alpha: 0.5))
+                ctx.fillEllipse(in: CGRect(x: -3.2, y: 0.6 + wingFlap * 1.8, width: 3.6, height: 1.4))
+                ctx.fillEllipse(in: CGRect(x: -0.4, y: 0.6 - wingFlap * 1.8, width: 3.6, height: 1.4))
+
+            case .butterfly:
+                let flapY = wingFlap * 3.0
+                ctx.setFillColor(CGColor(srgbRed: 0.96, green: 0.56, blue: 0.16, alpha: 0.92))
+                ctx.fillEllipse(in: CGRect(x: -7.5, y: -2.0 + flapY, width: 7.0, height: 5.5))
+                ctx.fillEllipse(in: CGRect(x: 0.5, y: -2.0 - flapY, width: 7.0, height: 5.5))
+                ctx.setFillColor(CGColor(srgbRed: 0.15, green: 0.12, blue: 0.10, alpha: 0.96))
+                ctx.fillEllipse(in: CGRect(x: -1.1, y: -4.0, width: 2.2, height: 8.0))
+
+            case .goldenBeetle:
+                let glint = 0.7 + 0.3 * sin(sim.elapsedTime * 7.0)
+                ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.84, blue: 0.22, alpha: CGFloat(0.28 * glint)))
+                ctx.fillEllipse(in: CGRect(x: -6.5, y: -6.5, width: 13.0, height: 13.0))
+                ctx.setFillColor(CGColor(srgbRed: 0.95, green: 0.76, blue: 0.16, alpha: 0.98))
+                ctx.fillEllipse(in: CGRect(x: -3.2, y: -4.2, width: 6.4, height: 8.4))
+                ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.96, blue: 0.72, alpha: 0.9))
+                ctx.fillEllipse(in: CGRect(x: -1.2, y: 0.5, width: 2.0, height: 2.8))
 
             case .firefly:
                 let pulse = 0.55 + 0.45 * sin(sim.elapsedTime * 5.0 + Double(bug.id))
@@ -397,11 +444,15 @@ enum SpiderRenderer {
         }
     }
 
-    private static func drawSpider(sim: WorldSimulation, in ctx: CGContext, isDarkMode: Bool) {
-        let spider = sim.spider
-        let species = sim.settings.species
+    private static func drawSpider(
+        agent spider: SpiderAgent,
+        species: SpiderSpecies,
+        scale: Double,
+        elapsedTime: Double,
+        in ctx: CGContext,
+        isDarkMode: Bool
+    ) {
         let profile = species.profile
-        let scale = sim.settings.sizeScale
         let ls = legStyle(for: species, scale: scale, isDarkMode: isDarkMode)
 
         let bodyPos = Vec2(x: spider.position.x, y: spider.position.y + spider.hopOffset)
@@ -422,7 +473,7 @@ enum SpiderRenderer {
 
         // Radioactive Origin pulsing cyan/emerald bio-halo (flares brighter when shooting venom!)
         if species == .radioactiveOrigin {
-            let basePulse = 0.16 + 0.08 * sin(sim.elapsedTime * 4.0) + spider.bioPulse * 0.26
+            let basePulse = 0.16 + 0.08 * sin(elapsedTime * 4.0) + spider.bioPulse * 0.26
             let haloR = CGFloat((17.0 + spider.bioPulse * 9.0) * scale)
             ctx.setFillColor(CGColor(srgbRed: 0.16, green: 0.84, blue: 0.98, alpha: CGFloat(basePulse)))
             ctx.fillEllipse(in: CGRect(x: bodyPos.x - haloR, y: bodyPos.y - haloR, width: haloR * 2, height: haloR * 2))

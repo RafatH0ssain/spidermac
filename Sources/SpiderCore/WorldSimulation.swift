@@ -6,6 +6,8 @@ public struct WorldSimulation: Sendable {
     public var stats: SpiderStats
     public var web: WebSystem
     public var spider: SpiderAgent
+    /// Optional companion spiders (for Colony Mode: 2 or 3 spiders sharing the same canopy!)
+    public var companions: [(agent: SpiderAgent, species: SpiderSpecies)] = []
     public var bugs: BugSystem
 
     public private(set) var cursorPosition: Vec2
@@ -54,6 +56,27 @@ public struct WorldSimulation: Sendable {
         self.cursorPosition = Vec2(x: -9999, y: -9999)
         self.prevCursorPosition = self.cursorPosition
         self.lastSteppedCursorPosition = self.cursorPosition
+        syncCompanions()
+    }
+
+    private mutating func syncCompanions() {
+        let desiredCount = max(0, min(2, settings.spiderCount - 1))
+        guard companions.count != desiredCount else { return }
+        companions.removeAll()
+        let allSpecies = SpiderSpecies.allCases.filter { $0 != settings.species }
+        for i in 0..<desiredCount {
+            let sp = allSpecies[i % allSpecies.count]
+            let wp: Vec2
+            if !web.patrolWaypoints.isEmpty {
+                wp = web.patrolWaypoints[(i + 1) % web.patrolWaypoints.count]
+            } else {
+                wp = bounds.clamped(web.hubPosition + Vec2(x: Double(i + 1) * -45, y: -25), inset: 46)
+            }
+            let h = settings.homeCorner.inwardDiagonal.angle
+            var agent = SpiderAgent(position: wp, heading: h)
+            agent.ik.reset(bodyPosition: wp, heading: h, species: sp, sizeScale: settings.sizeScale * 0.92, web: web)
+            companions.append((agent: agent, species: sp))
+        }
     }
 
     public mutating func resize(bounds newBounds: Rect2) {
@@ -69,9 +92,12 @@ public struct WorldSimulation: Sendable {
             newSettings.territorySpan != settings.territorySpan ||
             abs(newSettings.sizeScale - settings.sizeScale) > 0.01
 
+        let countChanged = newSettings.spiderCount != settings.spiderCount
         settings = newSettings
         if needsLayoutRebuild {
             rebuildWeb(prebuildFraction: 0.25)
+        } else if countChanged {
+            syncCompanions()
         }
     }
 
@@ -106,6 +132,8 @@ public struct WorldSimulation: Sendable {
             sizeScale: settings.sizeScale,
             web: web
         )
+        companions.removeAll()
+        syncCompanions()
     }
 
     public mutating func clearWeb() {
@@ -124,6 +152,16 @@ public struct WorldSimulation: Sendable {
         web.shiftAllCoordinates(by: delta)
         bugs.shiftAllCoordinates(by: delta)
         spider.shiftAllCoordinates(by: delta)
+        for i in companions.indices {
+            companions[i].agent.shiftAllCoordinates(by: delta)
+            companions[i].agent.ik.reset(
+                bodyPosition: companions[i].agent.position,
+                heading: companions[i].agent.heading,
+                species: companions[i].species,
+                sizeScale: settings.sizeScale * 0.92,
+                web: web
+            )
+        }
         if cursorPosition.x > -5000 {
             cursorPosition += delta
             prevCursorPosition += delta
@@ -208,6 +246,7 @@ public struct WorldSimulation: Sendable {
         if settings.isHidden || settings.isPaused { return false }
         if isLureActive && bounds.contains(cursorPosition) { return true }
         if spider.isMoving { return true }
+        if companions.contains(where: { $0.agent.isMoving }) { return true }
         if !bugs.bugs.isEmpty { return true }
         if web.kineticEnergy > 0.03 { return true }
         if !web.danglingThreads.isEmpty { return true }
@@ -254,6 +293,31 @@ public struct WorldSimulation: Sendable {
             bugs: &bugs,
             stats: &stats
         )
+
+        // Growth & Molting: every 8 bugs caught leaves a translucent shed molt on the web!
+        if stats.bugsCaught > prevBugsCaught && stats.bugsCaught % 8 == 0 {
+            stats.molts += 1
+            web.addShedMolt(at: spider.position, heading: spider.heading)
+        }
+
+        // Step companion spiders in Colony Mode
+        for i in companions.indices {
+            var compSettings = settings
+            compSettings.species = companions[i].species
+            compSettings.sizeScale = settings.sizeScale * 0.92
+            companions[i].agent.step(
+                dt: clampedDt,
+                bounds: bounds,
+                cursor: cursorPosition,
+                cursorSpeed: cursorSpeed,
+                isLureActive: isLureActive,
+                vibrations: vibrations,
+                settings: compSettings,
+                web: &web,
+                bugs: &bugs,
+                stats: &stats
+            )
+        }
 
         lastFrameEvents = FrameFeedbackEvents(
             webPlucked: pluckedWeb,

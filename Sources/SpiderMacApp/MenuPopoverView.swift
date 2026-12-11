@@ -168,6 +168,24 @@ struct MenuPopoverView: View {
                     ), range: 0.0...1.0)
 
                     HStack(spacing: 6) {
+                        Text("Colony")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 52, alignment: .leading)
+                        Picker("", selection: Binding(
+                            get: { viewModel.settings.spiderCount },
+                            set: { c in viewModel.update(animated: false) { $0.spiderCount = c } }
+                        )) {
+                            Text("1").tag(1)
+                            Text("2").tag(2)
+                            Text("3").tag(3)
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .controlSize(.mini)
+                    }
+
+                    HStack(spacing: 6) {
                         Text("Silk")
                             .font(.system(size: 11))
                             .foregroundStyle(.secondary)
