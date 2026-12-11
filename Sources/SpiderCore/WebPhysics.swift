@@ -108,6 +108,7 @@ public struct WebSystem: Sendable {
     public private(set) var strands: [WebStrand] = []
     public private(set) var hubNodeIndex: Int = 0
     public private(set) var secondaryHubPosition: Vec2? = nil
+    public private(set) var clusterHubPositions: [Vec2] = []
     public private(set) var bridgeWaypoints: [Vec2] = []
     public private(set) var retreatPosition: Vec2 = .zero
     public private(set) var cornerAnchor: Vec2 = .zero
@@ -143,6 +144,7 @@ public struct WebSystem: Sendable {
         danglingThreads.removeAll()
         cachedCocoons.removeAll()
         bridgeWaypoints.removeAll()
+        clusterHubPositions.removeAll()
         secondaryHubPosition = nil
         kineticEnergy = 0
 
@@ -204,6 +206,7 @@ public struct WebSystem: Sendable {
     ) -> Int {
         let localHubIdx = nodes.count
         nodes.append(WebNode(id: localHubIdx, position: hubPos, isPinned: false, isHub: isPrimary, ringIndex: 0, spokeIndex: -1, mass: 1.5))
+        clusterHubPositions.append(hubPos)
 
         let cornerPt = corner.cornerPoint(in: bounds)
         let sweep = corner.sweepAngles
@@ -310,7 +313,8 @@ public struct WebSystem: Sendable {
         return localHubIdx
     }
 
-    /// Generates graceful catenary bridge silk lines along the top (or bottom) edge and a secondary satellite mini-web.
+    /// Generates a rich, cohesive multi-tier silk canopy across the ENTIRE given territory:
+    /// catenary bridge highways, hanging mid-span web clusters, cross-bracing threads, and an opposite-corner web.
     private mutating func buildTopEdgeBridgeWebs(
         in bounds: Rect2,
         homeCorner: HomeCorner,
@@ -318,62 +322,98 @@ public struct WebSystem: Sendable {
         radius: Double,
         profile: SpeciesProfile
     ) {
-        let edgeY = homeCorner.isTop ? (bounds.maxY - 4.0) : (bounds.minY + 4.0)
+        let edgeY = homeCorner.isTop ? (bounds.maxY - 2.0) : (bounds.minY + 2.0)
         let sagDir: Double = homeCorner.isTop ? -1.0 : 1.0
-        let startX = homeCorner.isLeft ? min(bounds.maxX - 40, bounds.minX + radius * 0.72) : max(bounds.minX + 40, bounds.maxX - radius * 0.72)
-        let endX = homeCorner.isLeft ? (bounds.maxX - 24) : (bounds.minX + 24)
+        let startX = homeCorner.isLeft ? min(bounds.maxX - 40, bounds.minX + radius * 0.65) : max(bounds.minX + 40, bounds.maxX - radius * 0.65)
+        let endX = homeCorner.isLeft ? (bounds.maxX - 28) : (bounds.minX + 28)
 
         let spanDist = abs(endX - startX)
         guard spanDist > 90 else { return }
 
-        let segments = max(2, min(6, Int(spanDist / 240.0) + 1))
-        var prevBridgeNode: Int? = nil
+        // 1. Multi-tier catenary bridge highways + hanging mid-span cobweb clusters across the whole width
+        let clusterCount: Int
+        switch territorySpan {
+        case .corner: clusterCount = 0
+        case .halfTop: clusterCount = max(1, Int(spanDist / 260.0))
+        case .fullTop: clusterCount = max(2, min(4, Int(spanDist / 320.0)))
+        case .allMonitors: clusterCount = max(3, min(7, Int(spanDist / 340.0)))
+        }
 
-        for i in 0...segments {
-            let frac = Double(i) / Double(segments)
-            let x = Math2D.lerp(startX, endX, t: frac)
-            // Anchor points tuck lightly near the top/bottom edge
-            let anchorPos = Vec2(x: x, y: edgeY + sagDir * (i == 0 || i == segments ? 12.0 : 4.0))
-            let nodeIdx = nodes.count
-            nodes.append(WebNode(id: nodeIdx, position: anchorPos, isPinned: true, isHub: false, ringIndex: 0, spokeIndex: -1, mass: 1.0))
+        var prevUpperAnchor: Int? = nil
+        var prevHubNode: Int? = hubNodeIndex
 
-            if let prev = prevBridgeNode {
-                // Midpoint sagged node for organic garland bridge line
-                let midX = (nodes[prev].position.x + anchorPos.x) * 0.5
-                let drop = 24.0 + 10.0 * sin(Double(i) * 1.7)
-                let midPos = Vec2(x: midX, y: edgeY + sagDir * drop)
+        for c in 1...max(1, clusterCount) {
+            let frac = Double(c) / Double(clusterCount + 1)
+            let cx = Math2D.lerp(startX, endX, t: frac)
+            // Organic varied depth across the territory (not stuck in a flat line at the very top!)
+            let depthFrac = 0.24 + 0.22 * abs(sin(Double(c) * 1.85 + 0.4))
+            let hubDrop = Math2D.clamp(bounds.height * depthFrac, min: 52, max: bounds.height * 0.56)
+            let clusterHubPos = Vec2(x: cx, y: edgeY + sagDir * hubDrop)
+            let clusterRadius = Math2D.clamp(radius * (0.42 + 0.14 * sin(Double(c) * 2.1)), min: 58, max: bounds.height * 0.48)
+
+            // Build a hanging semi-orb web cluster anchored to the top/bottom edge!
+            let clusterHubIdx = buildHangingClusterWeb(
+                in: bounds,
+                hubPos: clusterHubPos,
+                edgeY: edgeY,
+                sagDir: sagDir,
+                radius: clusterRadius,
+                spokeCount: 7,
+                ringCount: 5,
+                catenarySag: profile.catenarySag
+            )
+            bridgeWaypoints.append(clusterHubPos)
+
+            // Connect previous hub to this hanging cluster hub with a graceful sagging bridge silk line
+            if let prevHub = prevHubNode {
+                let midBridge = Vec2(
+                    x: (nodes[prevHub].position.x + clusterHubPos.x) * 0.5,
+                    y: (nodes[prevHub].position.y + clusterHubPos.y) * 0.5 + sagDir * 18.0
+                )
                 let midIdx = nodes.count
-                nodes.append(WebNode(id: midIdx, position: midPos, isPinned: false, isHub: false, ringIndex: 0, spokeIndex: -1, mass: 0.75))
-                bridgeWaypoints.append(midPos)
+                nodes.append(WebNode(id: midIdx, position: midBridge, isPinned: false, isHub: false, ringIndex: 0, spokeIndex: -1, mass: 0.75))
+                bridgeWaypoints.append(midBridge)
 
                 let s1 = strands.count
                 strands.append(WebStrand(
-                    id: s1, a: prev, b: midIdx,
-                    restLength: nodes[prev].position.distance(to: midPos),
-                    kind: .bridge, catenarySag: 0.08, isBuilt: true
+                    id: s1, a: prevHub, b: midIdx,
+                    restLength: nodes[prevHub].position.distance(to: midBridge),
+                    kind: .bridge, catenarySag: 0.09, isBuilt: true
                 ))
                 let s2 = strands.count
                 strands.append(WebStrand(
-                    id: s2, a: midIdx, b: nodeIdx,
-                    restLength: midPos.distance(to: anchorPos),
-                    kind: .bridge, catenarySag: 0.08, isBuilt: true
+                    id: s2, a: midIdx, b: clusterHubIdx,
+                    restLength: midBridge.distance(to: clusterHubPos),
+                    kind: .bridge, catenarySag: 0.09, isBuilt: true
                 ))
 
-                // Delicate vertical guy-thread anchoring the midpoint lightly up to the menu bar edge
-                let topGuyPos = Vec2(x: midX + sin(Double(i) * 2.3) * 14, y: edgeY)
-                let topGuyIdx = nodes.count
-                nodes.append(WebNode(id: topGuyIdx, position: topGuyPos, isPinned: true, isHub: false, ringIndex: 0, spokeIndex: -1, mass: 1.0))
-                let sGuy = strands.count
+                // Delicate guy-thread from midBridge up to the screen edge
+                let guyAnchorPos = Vec2(x: midBridge.x + sin(Double(c) * 2.4) * 16, y: edgeY)
+                let guyAnchorIdx = nodes.count
+                nodes.append(WebNode(id: guyAnchorIdx, position: guyAnchorPos, isPinned: true, isHub: false, ringIndex: 0, spokeIndex: -1, mass: 1.0))
                 strands.append(WebStrand(
-                    id: sGuy, a: topGuyIdx, b: midIdx,
-                    restLength: topGuyPos.distance(to: midPos),
-                    kind: .bridge, catenarySag: 0, isBuilt: true
+                    id: strands.count, a: guyAnchorIdx, b: midIdx,
+                    restLength: guyAnchorPos.distance(to: midBridge),
+                    kind: .bridge, catenarySag: 0.0, isBuilt: true
                 ))
+
+                // Second upper silk garland closer to the top edge for layered depth
+                let upperAnchorPos = Vec2(x: cx, y: edgeY + sagDir * 8.0)
+                let upperIdx = nodes.count
+                nodes.append(WebNode(id: upperIdx, position: upperAnchorPos, isPinned: true, isHub: false, ringIndex: 0, spokeIndex: -1, mass: 1.0))
+                if let prevUpper = prevUpperAnchor {
+                    strands.append(WebStrand(
+                        id: strands.count, a: prevUpper, b: upperIdx,
+                        restLength: nodes[prevUpper].position.distance(to: upperAnchorPos),
+                        kind: .bridge, catenarySag: 0.10, isBuilt: true
+                    ))
+                }
+                prevUpperAnchor = upperIdx
             }
-            prevBridgeNode = nodeIdx
+            prevHubNode = clusterHubIdx
         }
 
-        // In Full Top / All Monitors, also spin a cozy secondary satellite mini-web in the opposite corner!
+        // 2. Opposite-corner satellite web in Full Top / All Monitors + connecting bridge to last cluster
         if territorySpan == .fullTop || territorySpan == .allMonitors {
             let oppositeCorner: HomeCorner
             switch homeCorner {
@@ -382,21 +422,124 @@ public struct WebSystem: Sendable {
             case .bottomRight: oppositeCorner = .bottomLeft
             case .bottomLeft: oppositeCorner = .bottomRight
             }
-            let miniRadius = radius * 0.54
+            let miniRadius = radius * 0.62
             let oppPt = oppositeCorner.cornerPoint(in: bounds)
-            let oppHub = bounds.clamped(oppPt + oppositeCorner.inwardDiagonal * (miniRadius * 0.28), inset: 12)
+            let oppHub = bounds.clamped(oppPt + oppositeCorner.inwardDiagonal * (miniRadius * 0.27), inset: 12)
             secondaryHubPosition = oppHub
-            _ = buildCornerWeb(
+            let oppHubIdx = buildCornerWeb(
                 in: bounds,
                 corner: oppositeCorner,
                 hubPos: oppHub,
                 radius: miniRadius,
-                spokeCount: 6,
-                ringCount: 5,
+                spokeCount: 7,
+                ringCount: 6,
                 catenarySag: profile.catenarySag,
                 isPrimary: false
             )
+            bridgeWaypoints.append(oppHub)
+
+            if let prevHub = prevHubNode {
+                strands.append(WebStrand(
+                    id: strands.count, a: prevHub, b: oppHubIdx,
+                    restLength: nodes[prevHub].position.distance(to: oppHub),
+                    kind: .bridge, catenarySag: 0.09, isBuilt: true
+                ))
+            }
         }
+    }
+
+    /// Builds an organic hanging semi-orb web suspended from the top (or bottom) edge mid-screen.
+    @discardableResult
+    private mutating func buildHangingClusterWeb(
+        in bounds: Rect2,
+        hubPos: Vec2,
+        edgeY: Double,
+        sagDir: Double,
+        radius: Double,
+        spokeCount: Int,
+        ringCount: Int,
+        catenarySag: Double
+    ) -> Int {
+        let localHubIdx = nodes.count
+        nodes.append(WebNode(id: localHubIdx, position: hubPos, isPinned: false, isHub: false, ringIndex: 0, spokeIndex: -1, mass: 1.2))
+        clusterHubPositions.append(hubPos)
+
+        // Two diagonal anchor cables suspending the hub from the screen edge
+        for side in [-1.0, 1.0] {
+            let anchorPos = bounds.clamped(Vec2(x: hubPos.x + side * radius * 0.85, y: edgeY), inset: 2)
+            let anchorIdx = nodes.count
+            nodes.append(WebNode(id: anchorIdx, position: anchorPos, isPinned: true, isHub: false, ringIndex: 0, spokeIndex: -1, mass: 1.0))
+            strands.append(WebStrand(
+                id: strands.count, a: localHubIdx, b: anchorIdx,
+                restLength: hubPos.distance(to: anchorPos),
+                kind: .anchor, catenarySag: 0, isBuilt: true
+            ))
+        }
+
+        // Fan spokes downward (or upward if bottom-anchored) across a ~150° hanging arc
+        let centerAngle = sagDir < 0 ? (1.5 * .pi) : (0.5 * .pi)
+        let halfSpread = 0.44 * .pi
+        var ringNodes: [[Int]] = Array(repeating: [], count: spokeCount)
+
+        for s in 0..<spokeCount {
+            let frac = Double(s) / Double(spokeCount - 1)
+            let angle = (centerAngle - halfSpread) + frac * (halfSpread * 2.0) + sin(Double(s) * 2.3) * 0.04
+            let dir = Vec2.fromAngle(angle)
+            let organic = 0.84 + 0.20 * sin(Double(s) * 1.7 + hubPos.x * 0.01)
+            let outerPos = bounds.clamped(hubPos + dir * (radius * organic), inset: 6)
+
+            var prevNodeIdx = localHubIdx
+            for r in 1...ringCount {
+                let t = pow(Double(r) / Double(ringCount), 1.25)
+                let pos = Vec2.lerp(hubPos, outerPos, t: t)
+                let isOuter = (r == ringCount)
+                let nodeIdx = nodes.count
+                nodes.append(WebNode(
+                    id: nodeIdx,
+                    position: pos,
+                    isPinned: isOuter,
+                    isHub: false,
+                    ringIndex: r,
+                    spokeIndex: s,
+                    mass: isOuter ? 1.0 : 0.85
+                ))
+                ringNodes[s].append(nodeIdx)
+
+                let strandId = strands.count
+                strands.append(WebStrand(
+                    id: strandId,
+                    a: prevNodeIdx,
+                    b: nodeIdx,
+                    restLength: nodes[prevNodeIdx].position.distance(to: pos),
+                    kind: (s == 0 || s == spokeCount - 1) ? .anchor : .spoke,
+                    catenarySag: 0,
+                    isBuilt: false
+                ))
+                buildQueue.append(strandId)
+                prevNodeIdx = nodeIdx
+            }
+        }
+
+        for r in 0..<ringCount {
+            let isOutermost = (r == ringCount - 1)
+            for s in 0..<(spokeCount - 1) {
+                let a = ringNodes[s][r]
+                let b = ringNodes[s + 1][r]
+                let strandId = strands.count
+                strands.append(WebStrand(
+                    id: strandId,
+                    a: a,
+                    b: b,
+                    restLength: nodes[a].position.distance(to: nodes[b].position),
+                    kind: isOutermost ? .anchor : .spiral,
+                    catenarySag: isOutermost ? catenarySag * 0.5 : catenarySag,
+                    isBuilt: false
+                ))
+                buildQueue.append(strandId)
+            }
+        }
+
+        return localHubIdx
     }
 
     public mutating func clearAllStrands() {
@@ -627,10 +770,15 @@ public struct WebSystem: Sendable {
             ctrl.y -= min(18.0, span * strand.catenarySag)
             ctrl.x += wind
         } else if strand.catenarySag > 0 {
-            // Pull spiral midpoint inward toward nearest hub (primary or secondary)
+            // Pull spiral midpoint inward toward its nearest cluster hub (primary, mid-span hanging, or opposite corner)
             var targetHub = hubPosition
-            if let sec = secondaryHubPosition, mid.distanceSquared(to: sec) < mid.distanceSquared(to: targetHub) {
-                targetHub = sec
+            var bestDistSq = mid.distanceSquared(to: targetHub)
+            for candidate in clusterHubPositions {
+                let dSq = mid.distanceSquared(to: candidate)
+                if dSq < bestDistSq {
+                    bestDistSq = dSq
+                    targetHub = candidate
+                }
             }
             ctrl += (targetHub - mid) * strand.catenarySag
         }

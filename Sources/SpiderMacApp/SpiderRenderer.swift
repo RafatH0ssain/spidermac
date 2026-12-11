@@ -23,12 +23,12 @@ enum SpiderRenderer {
         // 1. Organic catenary curved web + stabilimentum + cached cocoons
         drawWeb(sim: sim, in: ctx, isDarkMode: isDarkMode)
 
-        // 2. Live silk dragline & Suit Spider web-zip line
+        // 2. Live silk dragline & travel thread — matches exact web silk color, weight, and opacity!
         if let anchor = sim.spider.draglineAnchor {
-            drawSilkLine(from: anchor, to: sim.spider.position, width: 0.9, alpha: max(0.4, sim.settings.webOpacity * 0.85), isDarkMode: isDarkMode, in: ctx)
+            drawSilkLine(from: anchor, to: sim.spider.position, sim: sim, isDarkMode: isDarkMode, in: ctx)
         }
         if let zipEnd = sim.spider.webZipLineEnd {
-            drawSilkLine(from: sim.spider.position, to: zipEnd, width: 1.35, alpha: 0.92, isDarkMode: isDarkMode, in: ctx)
+            drawSilkLine(from: sim.spider.position, to: zipEnd, sim: sim, isDarkMode: isDarkMode, in: ctx)
         }
 
         // 3. Ambient / trapped / wrapped bugs
@@ -46,22 +46,25 @@ enum SpiderRenderer {
 
     // MARK: - Organic Curved Web
 
+    private static func silkBaseColor(for species: SpiderSpecies, isDarkMode: Bool) -> (r: CGFloat, g: CGFloat, b: CGFloat) {
+        switch species {
+        case .inkMinimal:
+            return isDarkMode ? (0.86, 0.88, 0.92) : (0.14, 0.16, 0.20)
+        case .radioactiveOrigin:
+            return isDarkMode ? (0.76, 0.92, 1.0) : (0.34, 0.46, 0.62)
+        case .suitSpider:
+            return isDarkMode ? (0.95, 0.97, 1.0) : (0.24, 0.26, 0.32)
+        case .orbWeaver, .jumpingSpider:
+            return isDarkMode ? (0.90, 0.93, 0.97) : (0.38, 0.41, 0.46)
+        }
+    }
+
     private static func drawWeb(sim: WorldSimulation, in ctx: CGContext, isDarkMode: Bool) {
         let web = sim.web
         let opacity = sim.settings.webOpacity
         guard opacity > 0.01 else { return }
 
-        let baseColor: (r: CGFloat, g: CGFloat, b: CGFloat)
-        switch sim.settings.species {
-        case .inkMinimal:
-            baseColor = isDarkMode ? (0.86, 0.88, 0.92) : (0.14, 0.16, 0.20)
-        case .radioactiveOrigin:
-            baseColor = isDarkMode ? (0.76, 0.92, 1.0) : (0.34, 0.46, 0.62)
-        case .suitSpider:
-            baseColor = isDarkMode ? (0.95, 0.97, 1.0) : (0.24, 0.26, 0.32)
-        case .orbWeaver, .jumpingSpider:
-            baseColor = isDarkMode ? (0.90, 0.93, 0.97) : (0.38, 0.41, 0.46)
-        }
+        let baseColor = silkBaseColor(for: sim.settings.species, isDarkMode: isDarkMode)
 
         // Batch calm strands by kind into 3 CoreGraphics draw calls (5x+ faster than stroking 150 paths individually!)
         let anchorAlpha = CGFloat(Math2D.clamp(opacity * 0.68, min: 0.08, max: 0.92))
@@ -192,12 +195,11 @@ enum SpiderRenderer {
         }
     }
 
-    private static func drawSilkLine(from a: Vec2, to b: Vec2, width: CGFloat, alpha: Double, isDarkMode: Bool, in ctx: CGContext) {
-        let color: CGColor = isDarkMode
-            ? CGColor(srgbRed: 0.95, green: 0.97, blue: 1.0, alpha: CGFloat(alpha))
-            : CGColor(srgbRed: 0.28, green: 0.30, blue: 0.36, alpha: CGFloat(alpha))
-        ctx.setStrokeColor(color)
-        ctx.setLineWidth(width)
+    private static func drawSilkLine(from a: Vec2, to b: Vec2, sim: WorldSimulation, isDarkMode: Bool, in ctx: CGContext) {
+        let baseColor = silkBaseColor(for: sim.settings.species, isDarkMode: isDarkMode)
+        let alpha = CGFloat(Math2D.clamp(sim.settings.webOpacity * 0.62, min: 0.16, max: 0.88))
+        ctx.setStrokeColor(CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: alpha))
+        ctx.setLineWidth(0.85)
         ctx.beginPath()
         ctx.move(to: CGPoint(x: a.x, y: a.y))
         ctx.addLine(to: CGPoint(x: b.x, y: b.y))
