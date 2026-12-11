@@ -2,8 +2,7 @@ import AppKit
 import SpiderCore
 
 final class OverlayWindow: NSWindow {
-    init(screen: NSScreen) {
-        let frame = screen.visibleFrame
+    init(frame: NSRect) {
         super.init(
             contentRect: frame,
             styleMask: [.borderless],
@@ -51,7 +50,7 @@ final class SpiderCanvasView: NSView {
             return
         }
 
-        ctx.clear(bounds)
+        ctx.clear(dirtyRect)
         SpiderRenderer.render(
             simulation: sim,
             in: ctx,

@@ -13,34 +13,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var viewModel: SpiderAppViewModel!
     private var tickTimer: Timer?
     private var lastTickTime: CFTimeInterval = CACurrentMediaTime()
-    private var idleFrameSkipCounter: Int = 0
+    private var idleTickDivider: Int = 0
     private var fullscreenCheckCounter: Int = 0
     private var statsSyncCounter: Int = 0
     private var isAutoHiddenForFullscreen: Bool = false
     private var isDraggingSpider: Bool = false
 
-    private let settingsKey = "spidermac.settings.v1"
-    private let statsKey = "spidermac.stats.v1"
+    private let settingsKey = "spidermac.settings.v2"
+    private let statsKey = "spidermac.stats.v2"
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
 
         let savedSettings = loadSettings()
         let savedStats = loadStats()
-        let screen = NSScreen.main ?? NSScreen.screens.first!
-        let frame = screen.visibleFrame
-        let localBounds = Rect2(x: 0, y: 0, width: Double(frame.width), height: Double(frame.height))
+        let overlayRect = computeOverlayFrame(for: savedSettings)
+        let localBounds = Rect2(x: 0, y: 0, width: Double(overlayRect.width), height: Double(overlayRect.height))
 
         simulation = WorldSimulation(
             bounds: localBounds,
             settings: savedSettings,
             stats: savedStats,
-            prebuildWebFraction: 0.35
+            prebuildWebFraction: 0.45
         )
 
         viewModel = SpiderAppViewModel(settings: savedSettings, stats: savedStats)
         setupViewModelCallbacks()
-        setupOverlayWindow(for: screen)
+        setupOverlayWindow(frame: overlayRect)
         setupMenuBarItem()
         observeScreenChanges()
         startSimulationLoop()
@@ -51,11 +50,64 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         saveStats(simulation.stats)
     }
 
+    // MARK: - Territory Window Sizing (Top Priority: Minimal Graphics Memory!)
+
+    /// Computes the leanest possible NSWindow frame for the selected TerritorySpan.
+    /// In Corner mode this is only 340×340 (~1.8 MB Retina buffer vs ~48 MB fullscreen!).
+    private func computeOverlayFrame(for settings: SpiderSettings) -> NSRect {
+        let mainScreen = NSScreen.main ?? NSScreen.screens.first!
+        let vf = mainScreen.visibleFrame
+
+        switch settings.territorySpan {
+        case .corner:
+            let size = min(340.0, min(vf.width, vf.height) * 0.6)
+            let x = settings.homeCorner.isLeft ? vf.minX : (vf.maxX - size)
+            let y = settings.homeCorner.isTop ? (vf.maxY - size) : vf.minY
+            return NSRect(x: x, y: y, width: size, height: size)
+
+        case .halfTop:
+            let w = vf.width * 0.52
+            let h = min(320.0, vf.height * 0.45)
+            let x = settings.homeCorner.isLeft ? vf.minX : (vf.maxX - w)
+            let y = settings.homeCorner.isTop ? (vf.maxY - h) : vf.minY
+            return NSRect(x: x, y: y, width: w, height: h)
+
+        case .fullTop:
+            let h = min(320.0, vf.height * 0.45)
+            let y = settings.homeCorner.isTop ? (vf.maxY - h) : vf.minY
+            return NSRect(x: vf.minX, y: y, width: vf.width, height: h)
+
+        case .allMonitors:
+            let screens = NSScreen.screens
+            var minX = vf.minX
+            var maxX = vf.maxX
+            var topY = vf.maxY
+            for sc in screens {
+                minX = min(minX, sc.visibleFrame.minX)
+                maxX = max(maxX, sc.visibleFrame.maxX)
+                topY = max(topY, sc.visibleFrame.maxY)
+            }
+            let h = min(320.0, vf.height * 0.45)
+            return NSRect(x: minX, y: topY - h, width: maxX - minX, height: h)
+        }
+    }
+
     // MARK: - Setup
 
     private func setupViewModelCallbacks() {
         viewModel.onSettingsChanged = { [weak self] newSettings in
             guard let self else { return }
+            let oldSettings = self.simulation.settings
+            let needsResize =
+                oldSettings.homeCorner != newSettings.homeCorner ||
+                oldSettings.territorySpan != newSettings.territorySpan
+
+            if needsResize {
+                let newFrame = self.computeOverlayFrame(for: newSettings)
+                self.overlayWindow?.setFrame(newFrame, display: true)
+                self.simulation.bounds = Rect2(x: 0, y: 0, width: Double(newFrame.width), height: Double(newFrame.height))
+            }
+
             self.simulation.applySettings(newSettings)
             self.saveSettings(newSettings)
             self.updateOverlayVisibility()
@@ -89,9 +141,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func setupOverlayWindow(for screen: NSScreen) {
-        let window = OverlayWindow(screen: screen)
-        let canvas = SpiderCanvasView(frame: NSRect(origin: .zero, size: screen.visibleFrame.size))
+    private func setupOverlayWindow(frame: NSRect) {
+        let window = OverlayWindow(frame: frame)
+        let canvas = SpiderCanvasView(frame: NSRect(origin: .zero, size: frame.size))
         canvas.autoresizingMask = [.width, .height]
         canvas.simulation = simulation
 
@@ -129,9 +181,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             button.toolTip = "spidermac"
         }
 
+        let hosting = NSHostingController(rootView: MenuPopoverView(viewModel: viewModel))
+        hosting.sizingOptions = [.preferredContentSize]
+
         let pop = NSPopover()
         pop.behavior = .transient
-        pop.contentViewController = NSHostingController(rootView: MenuPopoverView(viewModel: viewModel))
+        pop.animates = true
+        pop.contentViewController = hosting
 
         self.statusItem = item
         self.popover = pop
@@ -150,9 +206,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func handleScreenChange() {
-        guard let screen = NSScreen.main ?? NSScreen.screens.first,
-              let window = overlayWindow else { return }
-        let frame = screen.visibleFrame
+        guard let window = overlayWindow else { return }
+        let frame = computeOverlayFrame(for: simulation.settings)
         window.setFrame(frame, display: true)
         simulation.resize(bounds: Rect2(x: 0, y: 0, width: Double(frame.width), height: Double(frame.height)))
         canvasView?.simulation = simulation
@@ -170,7 +225,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    // MARK: - Simulation Loop
+    // MARK: - Ultra-Low-Power Adaptive Simulation Loop
 
     private func startSimulationLoop() {
         lastTickTime = CACurrentMediaTime()
@@ -180,6 +235,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         if let tickTimer {
+            tickTimer.tolerance = 0.004
             RunLoop.main.add(tickTimer, forMode: .common)
         }
     }
@@ -187,28 +243,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func tick() {
         let now = CACurrentMediaTime()
         let dt = min(0.05, max(1.0 / 240.0, now - lastTickTime))
-        lastTickTime = now
 
-        // Periodic fullscreen check (~every 0.75s)
+        // Fullscreen auto-hide check (~once per second)
         fullscreenCheckCounter += 1
-        if fullscreenCheckCounter >= 45 {
+        if fullscreenCheckCounter >= 60 {
             fullscreenCheckCounter = 0
             updateFullscreenAutoHide()
         }
 
         guard !simulation.settings.isHidden && !isAutoHiddenForFullscreen else {
+            lastTickTime = now
             return
         }
 
-        // Poll global mouse location in overlay-local coordinates (no Accessibility permission needed)
+        // True 0-FPS idle sleep when perched & web settled: only check mouse proximity at ~8Hz
+        let active = simulation.needsActiveRendering
+        if !active {
+            idleTickDivider += 1
+            if idleTickDivider < 8 {
+                return
+            }
+            idleTickDivider = 0
+        } else {
+            idleTickDivider = 0
+        }
+
+        lastTickTime = now
+
         if let window = overlayWindow {
             let mouseGlobal = NSEvent.mouseLocation
-            let localX = Double(mouseGlobal.x - window.frame.origin.x)
-            let localY = Double(mouseGlobal.y - window.frame.origin.y)
-            let localPt = Vec2(x: localX, y: localY)
-            simulation.updateCursor(to: localPt, dt: dt)
+            let localPt = Vec2(
+                x: Double(mouseGlobal.x - window.frame.origin.x),
+                y: Double(mouseGlobal.y - window.frame.origin.y)
+            )
+            simulation.updateCursor(to: localPt, dt: active ? dt : dt * 8.0)
 
-            // Only accept clicks when Option is held directly over the spider (or while dragging)
             if simulation.settings.interactiveDragEnabled {
                 let optionHeld = NSEvent.modifierFlags.contains(.option)
                 let shouldCapture = isDraggingSpider || (optionHeld && simulation.isCursorOverSpider(localPt))
@@ -220,23 +289,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
-        // Adaptive throttling: run at 60Hz when active, ~10Hz when perched and web is still
-        if !simulation.needsHighFrameRate {
-            idleFrameSkipCounter += 1
-            if idleFrameSkipCounter < 6 {
-                return
-            }
-            idleFrameSkipCounter = 0
-            simulation.step(dt: dt * 6.0)
-        } else {
-            idleFrameSkipCounter = 0
-            simulation.step(dt: dt)
+        // Only step physics & redraw if active or woken by cursor/bugs
+        if active || simulation.needsActiveRendering {
+            simulation.step(dt: active ? dt : 1.0 / 60.0)
+            canvasView?.simulation = simulation
+            canvasView?.needsDisplay = true
+        } else if simulation.settings.ambientBugsEnabled {
+            // Advance ambient bug spawn timer cheaply while sleeping (0 redraws!)
+            simulation.step(dt: dt * 8.0)
         }
 
-        canvasView?.simulation = simulation
-        canvasView?.needsDisplay = true
-
-        // Sync stats to popover & persist periodically
         statsSyncCounter += 1
         if statsSyncCounter >= 120 {
             statsSyncCounter = 0
@@ -256,17 +318,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
-        let detectedFullscreen = isActiveAppFullscreen()
-        if detectedFullscreen != isAutoHiddenForFullscreen {
-            isAutoHiddenForFullscreen = detectedFullscreen
+        let detected = isActiveAppFullscreen()
+        if detected != isAutoHiddenForFullscreen {
+            isAutoHiddenForFullscreen = detected
             updateOverlayVisibility()
         }
     }
 
     private func isActiveAppFullscreen() -> Bool {
-        guard let screen = NSScreen.main ?? NSScreen.screens.first else { return false }
-        guard let frontApp = NSWorkspace.shared.frontmostApplication else { return false }
-        if frontApp.bundleIdentifier == Bundle.main.bundleIdentifier { return false }
+        guard let screen = NSScreen.main ?? NSScreen.screens.first,
+              let frontApp = NSWorkspace.shared.frontmostApplication,
+              frontApp.bundleIdentifier != Bundle.main.bundleIdentifier else {
+            return false
+        }
 
         let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
         guard let infoList = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else {
@@ -275,7 +339,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let screenW = screen.frame.width
         let screenH = screen.frame.height
-
         for info in infoList {
             guard let ownerPID = info[kCGWindowOwnerPID as String] as? pid_t,
                   ownerPID == frontApp.processIdentifier,
@@ -340,13 +403,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSColor.black.setStroke()
             NSColor.black.setFill()
 
-            // Abdomen & head
             let abd = NSBezierPath(ovalIn: NSRect(x: 6.2, y: 3.0, width: 5.6, height: 6.4))
             abd.fill()
             let head = NSBezierPath(ovalIn: NSRect(x: 7.0, y: 9.0, width: 4.0, height: 3.8))
             head.fill()
 
-            // 8 crisp legs
             let legs = NSBezierPath()
             legs.lineWidth = 1.25
             legs.lineCapStyle = .round
