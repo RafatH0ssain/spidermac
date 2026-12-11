@@ -167,6 +167,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
             self.simulation.applySettings(newSettings)
             self.saveSettings(newSettings)
+            if oldSettings.windowEdgeWebbing != newSettings.windowEdgeWebbing {
+                self.syncWindowEdgeTethers()
+            }
             self.updateOverlayVisibility()
             self.updateTimerCadence()
             self.canvasView?.needsDisplay = true
@@ -486,8 +489,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             canvasView?.needsDisplay = true
         } else {
-            // True 0-FPS idle sleep: advance bug timer with real elapsed time, zero redraws!
+            // True 0-FPS idle sleep: advance bug timer with real elapsed time, zero redraws unless tethers changed!
             simulation.advanceIdleTime(dt: rawDt)
+            windowEdgeCheckCounter += 1
+            if windowEdgeCheckCounter >= 5 {
+                windowEdgeCheckCounter = 0
+                let prevTethers = simulation.web.windowTethers
+                syncWindowEdgeTethers()
+                if simulation.web.windowTethers != prevTethers {
+                    canvasView?.needsDisplay = true
+                }
+            }
         }
 
         // Smoothly switch between 36Hz active and 5Hz idle timer
@@ -504,6 +516,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private var lastFeedbackTime: CFTimeInterval = 0
+    private lazy var popSound: NSSound? = {
+        let s = NSSound(named: "Pop")
+        s?.volume = 0.08
+        return s
+    }()
+    private lazy var tinkSound: NSSound? = {
+        let s = NSSound(named: "Tink")
+        s?.volume = 0.06
+        return s
+    }()
 
     private func triggerOptionalFeedback(for events: WorldSimulation.FrameFeedbackEvents) {
         let now = CACurrentMediaTime()
@@ -515,17 +537,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
             }
             if simulation.settings.soundEnabled {
-                if let sound = NSSound(named: events.bugCaught ? "Pop" : "Tink") {
-                    sound.volume = 0.08
-                    sound.play()
-                }
+                let sound = events.bugCaught ? popSound : tinkSound
+                sound?.stop()
+                sound?.play()
             }
         } else if events.webPlucked && simulation.settings.soundEnabled {
             lastFeedbackTime = now
-            if let sound = NSSound(named: "Tink") {
-                sound.volume = 0.04
-                sound.play()
-            }
+            tinkSound?.stop()
+            tinkSound?.play()
         }
     }
 

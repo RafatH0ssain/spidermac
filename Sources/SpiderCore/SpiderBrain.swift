@@ -387,7 +387,7 @@ public struct SpiderAgent: Sendable {
             } else {
                 activity = .hunting(bugId: nearbyFlyingBug.id, wrapProgress: 0)
             }
-        } else if let strongest = vibrations.max(by: { $0.intensity < $1.intensity }) {
+        } else if !isLureActive, let strongest = vibrations.max(by: { $0.intensity < $1.intensity }) {
             switch strongest.source {
             case .tear:
                 repairDelay = 2.6
@@ -660,7 +660,7 @@ public struct SpiderAgent: Sendable {
             lookTarget = anchor
 
             if timer <= 0 || (velocity.length < 18 && timer < 1.2) {
-                activity = .webZipping(target: anchor)
+                activity = .webZipping(target: bounds.clamped(anchor, inset: legSafeMargin))
             } else {
                 activity = .pendulumSwing(anchor: anchor, ropeLength: ropeLength, timer: timer)
             }
@@ -781,7 +781,7 @@ public struct SpiderAgent: Sendable {
                 if settings.species == .jumpingSpider {
                     desiredHeadTilt = 0.24
                 }
-                if cursorSpeed > 240 {
+                if !isLureActive && cursorSpeed > 240 {
                     activity = .fleeing(timer: 1.4)
                 }
             } else {

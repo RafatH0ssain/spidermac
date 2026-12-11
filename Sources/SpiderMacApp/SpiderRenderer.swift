@@ -23,20 +23,32 @@ enum SpiderRenderer {
         // 1. Organic catenary curved web + stabilimentum + cached cocoons
         drawWeb(sim: sim, in: ctx, isDarkMode: isDarkMode)
 
-        // 2. Live silk dragline & travel thread — matches exact web silk color, weight, and opacity!
+        // 2. Live silk dragline & travel thread for primary + companion spiders
         if let anchor = sim.spider.draglineAnchor {
             drawSilkLine(from: anchor, to: sim.spider.position, sim: sim, isDarkMode: isDarkMode, in: ctx)
         }
         if let zipEnd = sim.spider.webZipLineEnd {
             drawSilkLine(from: sim.spider.position, to: zipEnd, sim: sim, isDarkMode: isDarkMode, in: ctx)
         }
+        for comp in sim.companions {
+            if let anchor = comp.agent.draglineAnchor {
+                drawSilkLine(from: anchor, to: comp.agent.position, sim: sim, isDarkMode: isDarkMode, in: ctx)
+            }
+            if let zipEnd = comp.agent.webZipLineEnd {
+                drawSilkLine(from: comp.agent.position, to: zipEnd, sim: sim, isDarkMode: isDarkMode, in: ctx)
+            }
+        }
 
         // 3. Ambient / trapped / wrapped bugs
         drawBugs(sim: sim, in: ctx)
 
-        // 4. Radioactive Origin venom projectiles & splatters + Ink Minimal ripples + Firefly Lure
-        drawVenom(sim: sim, in: ctx)
-        drawInkRipples(sim: sim, in: ctx, isDarkMode: isDarkMode)
+        // 4. Venom projectiles/splatters & Ink ripples (primary + companions) + Firefly Lure
+        drawVenom(agent: sim.spider, in: ctx)
+        drawInkRipples(agent: sim.spider, in: ctx, isDarkMode: isDarkMode)
+        for comp in sim.companions {
+            drawVenom(agent: comp.agent, in: ctx)
+            drawInkRipples(agent: comp.agent, in: ctx, isDarkMode: isDarkMode)
+        }
         if sim.isLureActive && sim.bounds.contains(sim.cursorPosition) {
             drawFireflyLure(at: sim.cursorPosition, time: sim.elapsedTime, in: ctx)
         }
@@ -50,7 +62,18 @@ enum SpiderRenderer {
         ctx.restoreGState()
     }
 
-    // MARK: - Organic Curved Web
+    @MainActor private static var cachedMorningCheckTime: CFAbsoluteTime = 0
+    @MainActor private static var cachedIsMorning: Bool = false
+
+    @MainActor private static func isMorningHour() -> Bool {
+        let now = CFAbsoluteTimeGetCurrent()
+        if now - cachedMorningCheckTime > 60.0 || cachedMorningCheckTime == 0 {
+            cachedMorningCheckTime = now
+            let hour = Calendar.current.component(.hour, from: Date())
+            cachedIsMorning = hour >= 5 && hour <= 10
+        }
+        return cachedIsMorning
+    }
 
     private static func silkBaseColor(for sim: WorldSimulation, isDarkMode: Bool) -> (r: CGFloat, g: CGFloat, b: CGFloat) {
         switch sim.settings.silkTint {
@@ -181,10 +204,9 @@ enum SpiderRenderer {
             ctx.strokePath()
         }
 
-        // Subtle dew glints batched into a single path (extra morning dew between 5am and 10am!)
+        // Subtle dew glints batched into a single path (extra morning dew between 5am and 10am, cached 60s!)
         if opacity > 0.35 && sim.settings.species != .inkMinimal {
-            let hour = Calendar.current.component(.hour, from: Date())
-            let isMorning = hour >= 5 && hour <= 10
+            let isMorning = MainActor.assumeIsolated { isMorningHour() }
             let dewPath = CGMutablePath()
             let strideStep = isMorning ? 4 : 7
             let r: CGFloat = isMorning ? 1.55 : 1.25
@@ -333,9 +355,9 @@ enum SpiderRenderer {
         }
     }
 
-    private static func drawVenom(sim: WorldSimulation, in ctx: CGContext) {
+    private static func drawVenom(agent: SpiderAgent, in ctx: CGContext) {
         // Flying glowing venom droplets
-        for proj in sim.spider.venomProjectiles {
+        for proj in agent.venomProjectiles {
             let p = proj.position
             let tail = p - proj.velocity.normalized * 8.0
             ctx.setStrokeColor(CGColor(srgbRed: 0.22, green: 0.96, blue: 0.56, alpha: 0.55))
@@ -352,7 +374,7 @@ enum SpiderRenderer {
         }
 
         // Fading venom splatters
-        for splat in sim.spider.venomSplatters {
+        for splat in agent.venomSplatters {
             let alpha = Math2D.clamp(splat.life / splat.maxLife, min: 0, max: 1)
             let r = CGFloat(splat.radius)
             ctx.setFillColor(CGColor(srgbRed: 0.16, green: 0.92, blue: 0.48, alpha: CGFloat(0.28 * alpha)))
@@ -371,9 +393,9 @@ enum SpiderRenderer {
         ctx.fillEllipse(in: CGRect(x: pt.x - 3.0, y: pt.y - 3.0, width: 6.0, height: 6.0))
     }
 
-    private static func drawInkRipples(sim: WorldSimulation, in ctx: CGContext, isDarkMode: Bool) {
-        guard !sim.spider.inkRipples.isEmpty else { return }
-        for ripple in sim.spider.inkRipples {
+    private static func drawInkRipples(agent: SpiderAgent, in ctx: CGContext, isDarkMode: Bool) {
+        guard !agent.inkRipples.isEmpty else { return }
+        for ripple in agent.inkRipples {
             let alpha = Math2D.clamp(ripple.life / ripple.maxLife, min: 0, max: 1) * 0.35
             let r = CGFloat(ripple.radius)
             let color = isDarkMode

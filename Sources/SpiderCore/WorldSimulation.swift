@@ -67,10 +67,11 @@ public struct WorldSimulation: Sendable {
         for i in 0..<desiredCount {
             let sp = allSpecies[i % allSpecies.count]
             let wp: Vec2
-            if !web.patrolWaypoints.isEmpty {
+            if web.patrolWaypoints.count > 1 {
                 wp = web.patrolWaypoints[(i + 1) % web.patrolWaypoints.count]
             } else {
-                wp = bounds.clamped(web.hubPosition + Vec2(x: Double(i + 1) * -45, y: -25), inset: 46)
+                let offset = Vec2(x: Double(i + 1) * (settings.homeCorner.isLeft ? 52.0 : -52.0), y: settings.homeCorner.isTop ? -36.0 : 36.0)
+                wp = bounds.clamped(web.hubPosition + offset, inset: 46)
             }
             let h = settings.homeCorner.inwardDiagonal.angle
             var agent = SpiderAgent(position: wp, heading: h)
@@ -110,6 +111,12 @@ public struct WorldSimulation: Sendable {
                 spider.activity = .perched
                 spider.draglineAnchor = nil
             }
+            for i in companions.indices {
+                if case .weaving = companions[i].agent.activity {
+                    companions[i].agent.activity = .perched
+                    companions[i].agent.draglineAnchor = nil
+                }
+            }
         }
     }
 
@@ -139,6 +146,11 @@ public struct WorldSimulation: Sendable {
     public mutating func clearWeb() {
         web.clearAllStrands()
         spider.activity = .perched
+        spider.draglineAnchor = nil
+        for i in companions.indices {
+            companions[i].agent.activity = .perched
+            companions[i].agent.draglineAnchor = nil
+        }
     }
 
     @discardableResult
@@ -174,6 +186,8 @@ public struct WorldSimulation: Sendable {
             sizeScale: settings.sizeScale,
             web: web
         )
+        companions.removeAll()
+        syncCompanions()
     }
 
     /// Anchors a fresh local web right where the user dropped the spider (when Stay Where Dropped is enabled).
@@ -199,6 +213,8 @@ public struct WorldSimulation: Sendable {
             sizeScale: settings.sizeScale,
             web: web
         )
+        companions.removeAll()
+        syncCompanions()
     }
 
     public mutating func updateCursor(to newPosition: Vec2, dt: Double) {
@@ -294,12 +310,6 @@ public struct WorldSimulation: Sendable {
             stats: &stats
         )
 
-        // Growth & Molting: every 8 bugs caught leaves a translucent shed molt on the web!
-        if stats.bugsCaught > prevBugsCaught && stats.bugsCaught % 8 == 0 {
-            stats.molts += 1
-            web.addShedMolt(at: spider.position, heading: spider.heading)
-        }
-
         // Step companion spiders in Colony Mode
         for i in companions.indices {
             var compSettings = settings
@@ -317,6 +327,12 @@ public struct WorldSimulation: Sendable {
                 bugs: &bugs,
                 stats: &stats
             )
+        }
+
+        // Growth & Molting: every 8 bugs caught (by primary or companions) leaves a translucent shed molt!
+        if stats.bugsCaught / 8 > prevBugsCaught / 8 {
+            stats.molts += 1
+            web.addShedMolt(at: spider.position, heading: spider.heading)
         }
 
         lastFrameEvents = FrameFeedbackEvents(

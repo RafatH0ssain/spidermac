@@ -276,6 +276,9 @@ struct MenuPopoverView: View {
         }
         .padding(12)
         .frame(width: 264)
+        .onAppear {
+            launchAtLogin = MacOSSystemBridge.isLaunchAtLoginEnabled
+        }
     }
 
     private func speciesRow(_ species: SpiderSpecies) -> some View {

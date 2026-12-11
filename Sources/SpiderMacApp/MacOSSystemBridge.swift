@@ -57,16 +57,16 @@ final class MacOSSystemBridge {
                     nil,
                     &hotKeyID
                 )
-                guard err == noErr else { return err }
+                guard err == noErr, hotKeyID.signature == 0x53504D43 else { return OSStatus(eventNotHandledErr) }
                 let bridge = Unmanaged<MacOSSystemBridge>.fromOpaque(userData).takeUnretainedValue()
-                MainActor.assumeIsolated {
-                    if hotKeyID.id == 1 {
-                        bridge.onToggleHide?()
-                    } else if hotKeyID.id == 2 {
-                        bridge.onSpawnBug?()
-                    }
+                if hotKeyID.id == 1 {
+                    MainActor.assumeIsolated { bridge.onToggleHide?() }
+                    return noErr
+                } else if hotKeyID.id == 2 {
+                    MainActor.assumeIsolated { bridge.onSpawnBug?() }
+                    return noErr
                 }
-                return noErr
+                return OSStatus(eventNotHandledErr)
             },
             1,
             &eventType,

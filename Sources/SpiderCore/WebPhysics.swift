@@ -177,6 +177,7 @@ public struct WebSystem: Sendable {
         buildQueue.removeAll()
         danglingThreads.removeAll()
         cachedCocoons.removeAll()
+        shedMolts.removeAll()
         windowTethers.removeAll()
         patrolWaypoints.removeAll()
         kineticEnergy = 0
@@ -556,6 +557,7 @@ public struct WebSystem: Sendable {
         buildQueue.removeAll()
         danglingThreads.removeAll()
         cachedCocoons.removeAll()
+        shedMolts.removeAll()
         windowTethers.removeAll()
         patrolWaypoints.removeAll()
         kineticEnergy = 0
@@ -683,8 +685,9 @@ public struct WebSystem: Sendable {
             for node in nodes where !node.isPinned && node.position.x >= edge.minX + 10 && node.position.x <= edge.maxX - 10 {
                 let dy = node.position.y - edge.y
                 if dy > 16 && dy < 115 {
+                    let hasActiveStrand = strands.contains { $0.isActive && ($0.a == node.id || $0.b == node.id) }
                     let alreadyAttached = windowTethers.contains(where: { $0.webNodeIndex == node.id })
-                    if !alreadyAttached {
+                    if hasActiveStrand && !alreadyAttached {
                         candidates.append((node.id, dy))
                     }
                 }
@@ -705,6 +708,8 @@ public struct WebSystem: Sendable {
     public mutating func clearAllStrands() {
         setBuiltFraction(0.0)
         cachedCocoons.removeAll()
+        shedMolts.removeAll()
+        windowTethers.removeAll()
     }
 
     public mutating func shiftAllCoordinates(by delta: Vec2) {
@@ -991,6 +996,10 @@ public struct WebSystem: Sendable {
             for i in (0..<cachedCocoons.count).reversed() {
                 cachedCocoons[i].life -= clampedDt
                 if cachedCocoons[i].life <= 0 { cachedCocoons.remove(at: i) }
+            }
+            for i in (0..<shedMolts.count).reversed() {
+                shedMolts[i].life -= clampedDt
+                if shedMolts[i].life <= 0 { shedMolts.remove(at: i) }
             }
             return
         }
