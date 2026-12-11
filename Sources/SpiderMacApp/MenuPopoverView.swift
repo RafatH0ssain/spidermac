@@ -20,7 +20,7 @@ final class SpiderAppViewModel: ObservableObject {
         var next = settings
         transform(&next)
         if animated {
-            withAnimation(.spring(response: 0.26, dampingFraction: 1.0)) {
+            withAnimation(.spring(response: 0.24, dampingFraction: 1.0)) {
                 settings = next
             }
         } else {
@@ -28,234 +28,83 @@ final class SpiderAppViewModel: ObservableObject {
         }
         onSettingsChanged?(next)
     }
+
+    func count(of species: SpiderSpecies) -> Int {
+        settings.activeSpecies.filter { $0 == species }.count
+    }
+
+    func selectOnly(_ species: SpiderSpecies) {
+        update { s in
+            s.species = species
+            s.activeSpecies = [species]
+            s.spiderCount = 1
+        }
+    }
+
+    func addSpider(_ species: SpiderSpecies) {
+        guard settings.activeSpecies.count < 3 else { return }
+        update { s in
+            s.activeSpecies.append(species)
+            s.species = s.activeSpecies.first ?? species
+            s.spiderCount = s.activeSpecies.count
+        }
+    }
+
+    func removeSpider(_ species: SpiderSpecies) {
+        guard settings.activeSpecies.count > 1,
+              let idx = settings.activeSpecies.lastIndex(of: species) else { return }
+        update { s in
+            s.activeSpecies.remove(at: idx)
+            if let first = s.activeSpecies.first {
+                s.species = first
+            }
+            s.spiderCount = s.activeSpecies.count
+        }
+    }
 }
 
-/// Minimal native macOS menu bar popover: clean hierarchy, custom 5-species spider icons,
-/// instant web-fill presets, zero heavy card clutter, zero text clipping.
+private enum MenuTab: String, CaseIterable, Identifiable {
+    case spiders = "Spiders"
+    case web = "Web"
+    case settings = "Settings"
+
+    var id: String { rawValue }
+}
+
+/// Clean 3-tab native macOS menu bar popover:
+/// - Explicit species roster (spawn any combination up to 3 spiders)
+/// - Crisp left-aligned labels & right-aligned switches (never centered!)
+/// - Compact height with zero jumping.
 struct MenuPopoverView: View {
     @ObservedObject var viewModel: SpiderAppViewModel
-    @State private var showOptions = false
+    @State private var tab: MenuTab = .spiders
     @State private var launchAtLogin = MacOSSystemBridge.isLaunchAtLoginEnabled
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            // 1. Species (5 custom spider vector icons, clean native rows)
-            VStack(spacing: 1) {
-                ForEach(SpiderSpecies.allCases) { species in
-                    speciesRow(species)
+            // Top 3-tab switcher
+            Picker("", selection: $tab) {
+                ForEach(MenuTab.allCases) { item in
+                    Text(item.rawValue).tag(item)
                 }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .controlSize(.small)
+
+            // Tab content
+            switch tab {
+            case .spiders:
+                spidersTab
+            case .web:
+                webTab
+            case .settings:
+                settingsTab
             }
 
             Divider()
 
-            // 2. Territory & Corner
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 6) {
-                    Text("Corner")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    ForEach(HomeCorner.allCases) { corner in
-                        let selected = viewModel.settings.homeCorner == corner
-                        Button {
-                            viewModel.update { $0.homeCorner = corner }
-                        } label: {
-                            Image(systemName: cornerSymbol(corner))
-                                .font(.system(size: 10, weight: .semibold))
-                                .frame(width: 24, height: 20)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                        .fill(selected ? Color.accentColor : Color.primary.opacity(0.07))
-                                )
-                                .foregroundStyle(selected ? Color.white : Color.primary)
-                        }
-                        .buttonStyle(.plain)
-                        .help(corner.displayName)
-                    }
-                }
-
-                Picker("", selection: Binding(
-                    get: { viewModel.settings.territorySpan },
-                    set: { span in viewModel.update { $0.territorySpan = span } }
-                )) {
-                    Text("Corner").tag(TerritorySpan.corner)
-                    Text("Half").tag(TerritorySpan.halfTop)
-                    Text("Full").tag(TerritorySpan.fullTop)
-                    Text("All").tag(TerritorySpan.allMonitors)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .controlSize(.small)
-            }
-
-            Divider()
-
-            // 3. Instant Web Fill & Bug Action
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 4) {
-                    Text("Web")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    ForEach([(0.0, "0%"), (0.25, "25%"), (0.5, "50%"), (1.0, "100%")], id: \.1) { frac, label in
-                        Button(label) {
-                            viewModel.onSetWebFill?(frac)
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.mini)
-                    }
-                }
-
-                Button {
-                    viewModel.onSpawnBug?()
-                } label: {
-                    HStack {
-                        Image(systemName: "ant")
-                            .font(.system(size: 11))
-                        Text("Spawn Bug")
-                            .font(.system(size: 12, weight: .medium))
-                        Spacer()
-                        if viewModel.stats.bugsCaught > 0 {
-                            Text("\(viewModel.stats.bugsCaught)")
-                                .font(.system(size: 11).monospacedDigit())
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 5)
-                    .background(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(Color.primary.opacity(0.06))
-                    )
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-
-            Divider()
-
-            // 4. Collapsible Options (crisp non-jumping toggle)
-            Button {
-                showOptions.toggle()
-            } label: {
-                HStack {
-                    Text("Options")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(.tertiary)
-                        .rotationEffect(.degrees(showOptions ? 90 : 0))
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-
-            if showOptions {
-                VStack(spacing: 7) {
-                    sliderRow("Size", value: Binding(
-                        get: { viewModel.settings.sizeScale },
-                        set: { v in viewModel.update(animated: false) { $0.sizeScale = v } }
-                    ), range: 0.7...1.5)
-                    sliderRow("Opacity", value: Binding(
-                        get: { viewModel.settings.webOpacity },
-                        set: { v in viewModel.update(animated: false) { $0.webOpacity = v } }
-                    ), range: 0.15...1.0)
-                    sliderRow("Curiosity", value: Binding(
-                        get: { viewModel.settings.curiosity },
-                        set: { v in viewModel.update(animated: false) { $0.curiosity = v } }
-                    ), range: 0.0...1.0)
-
-                    HStack(spacing: 6) {
-                        Text("Colony")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 52, alignment: .leading)
-                        Picker("", selection: Binding(
-                            get: { viewModel.settings.spiderCount },
-                            set: { c in viewModel.update(animated: false) { $0.spiderCount = c } }
-                        )) {
-                            Text("1").tag(1)
-                            Text("2").tag(2)
-                            Text("3").tag(3)
-                        }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                        .controlSize(.mini)
-                    }
-
-                    HStack(spacing: 6) {
-                        Text("Silk")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 52, alignment: .leading)
-                        Picker("", selection: Binding(
-                            get: { viewModel.settings.silkTint },
-                            set: { t in viewModel.update(animated: false) { $0.silkTint = t } }
-                        )) {
-                            ForEach(SilkTint.allCases) { tint in
-                                Text(tint.displayName).tag(tint)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                        .controlSize(.mini)
-                    }
-
-                    toggleRow("Ambient Bugs", isOn: Binding(
-                        get: { viewModel.settings.ambientBugsEnabled },
-                        set: { v in viewModel.update { $0.ambientBugsEnabled = v } }
-                    ))
-                    toggleRow("Window-Edge Silk", isOn: Binding(
-                        get: { viewModel.settings.windowEdgeWebbing },
-                        set: { v in viewModel.update { $0.windowEdgeWebbing = v } }
-                    ))
-                    toggleRow("Auto-Hide Fullscreen", isOn: Binding(
-                        get: { viewModel.settings.autoHideFullscreen },
-                        set: { v in viewModel.update { $0.autoHideFullscreen = v } }
-                    ))
-                    toggleRow("Auto-Hide Screen Share", isOn: Binding(
-                        get: { viewModel.settings.autoHideScreenShare },
-                        set: { v in viewModel.update { $0.autoHideScreenShare = v } }
-                    ))
-                    toggleRow("Option-Drag Dangle", isOn: Binding(
-                        get: { viewModel.settings.interactiveDragEnabled },
-                        set: { v in viewModel.update { $0.interactiveDragEnabled = v } }
-                    ))
-                    toggleRow("Stay Where Dropped", isOn: Binding(
-                        get: { viewModel.settings.stayWhereDropped },
-                        set: { v in viewModel.update { $0.stayWhereDropped = v } }
-                    ))
-                    toggleRow("Trackpad Haptics", isOn: Binding(
-                        get: { viewModel.settings.hapticsEnabled },
-                        set: { v in viewModel.update { $0.hapticsEnabled = v } }
-                    ))
-                    toggleRow("Subtle Sound", isOn: Binding(
-                        get: { viewModel.settings.soundEnabled },
-                        set: { v in viewModel.update { $0.soundEnabled = v } }
-                    ))
-                    toggleRow("Launch at Login", isOn: Binding(
-                        get: { launchAtLogin },
-                        set: { v in
-                            if MacOSSystemBridge.setLaunchAtLogin(v) {
-                                launchAtLogin = v
-                            }
-                        }
-                    ))
-
-                    Text("⌥⌘S hide · ⌥⌘B bug · Hold ⌃ firefly lure")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.tertiary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.top, 2)
-                }
-                .padding(.top, 2)
-            }
-
-            Divider()
-
-            // 5. Minimal Footer
+            // Minimal Footer
             HStack {
                 Button(viewModel.settings.isHidden ? "Show Spider" : "Hide Spider") {
                     viewModel.update { $0.isHidden.toggle() }
@@ -275,40 +124,285 @@ struct MenuPopoverView: View {
             }
         }
         .padding(12)
-        .frame(width: 264)
+        .frame(width: 276)
         .onAppear {
             launchAtLogin = MacOSSystemBridge.isLaunchAtLoginEnabled
         }
     }
 
-    private func speciesRow(_ species: SpiderSpecies) -> some View {
-        let isSelected = viewModel.settings.species == species
-        return Button {
-            viewModel.update { $0.species = species }
-        } label: {
-            HStack(spacing: 8) {
-                SpiderMiniIcon(species: species)
-                    .frame(width: 20, height: 20)
-                Text(species.displayName)
-                    .font(.system(size: 12.5, weight: isSelected ? .medium : .regular))
-                    .foregroundStyle(.primary)
+    // MARK: - Tab 1: Spiders (Explicit Roster Picker + Spawn Bug)
+
+    private var spidersTab: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Click to switch · + to add up to 3")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
                 Spacer()
-                if isSelected {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Color.accentColor)
+                Text("\(viewModel.settings.activeSpecies.count)/3")
+                    .font(.system(size: 10.5, weight: .medium).monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+
+            VStack(spacing: 2) {
+                ForEach(SpiderSpecies.allCases) { species in
+                    speciesRosterRow(species)
                 }
             }
-            .padding(.horizontal, 6)
-            .padding(.vertical, 4)
-            .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(isSelected ? Color.primary.opacity(0.08) : Color.clear)
-            )
-            .contentShape(Rectangle())
+
+            Divider()
+
+            Button {
+                viewModel.onSpawnBug?()
+            } label: {
+                HStack {
+                    Image(systemName: "ant")
+                        .font(.system(size: 11))
+                    Text("Spawn Bug")
+                        .font(.system(size: 12, weight: .medium))
+                    Spacer()
+                    if viewModel.stats.bugsCaught > 0 {
+                        Text("\(viewModel.stats.bugsCaught) caught")
+                            .font(.system(size: 10.5).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(Color.primary.opacity(0.06))
+                )
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
         }
-        .buttonStyle(.plain)
     }
+
+    private func speciesRosterRow(_ species: SpiderSpecies) -> some View {
+        let count = viewModel.count(of: species)
+        let isActive = count > 0
+        let canAdd = viewModel.settings.activeSpecies.count < 3
+        let canRemove = count > 0 && viewModel.settings.activeSpecies.count > 1
+
+        return HStack(spacing: 8) {
+            Button {
+                viewModel.selectOnly(species)
+            } label: {
+                HStack(spacing: 8) {
+                    SpiderMiniIcon(species: species)
+                        .frame(width: 20, height: 20)
+                    Text(species.displayName)
+                        .font(.system(size: 12.5, weight: isActive ? .medium : .regular))
+                        .foregroundStyle(.primary)
+                    Spacer(minLength: 4)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if count > 0 {
+                Text("\(count)")
+                    .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(Color.accentColor)
+                    .frame(minWidth: 14)
+            }
+
+            HStack(spacing: 2) {
+                if canRemove {
+                    Button {
+                        viewModel.removeSpider(species)
+                    } label: {
+                        Image(systemName: "minus")
+                            .font(.system(size: 9, weight: .bold))
+                            .frame(width: 18, height: 18)
+                            .background(RoundedRectangle(cornerRadius: 4).fill(Color.primary.opacity(0.08)))
+                    }
+                    .buttonStyle(.plain)
+                    .help("Remove \(species.displayName)")
+                }
+
+                Button {
+                    viewModel.addSpider(species)
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 9, weight: .bold))
+                        .frame(width: 18, height: 18)
+                        .background(RoundedRectangle(cornerRadius: 4).fill(Color.primary.opacity(canAdd ? 0.08 : 0.03)))
+                        .foregroundStyle(canAdd ? .primary : .tertiary)
+                }
+                .buttonStyle(.plain)
+                .disabled(!canAdd)
+                .help("Add \(species.displayName) to canopy")
+            }
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 4)
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(isActive ? Color.primary.opacity(0.07) : Color.clear)
+        )
+    }
+
+    // MARK: - Tab 2: Web & Territory
+
+    private var webTab: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            // Corner selector
+            HStack(spacing: 6) {
+                Text("Corner")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                ForEach(HomeCorner.allCases) { corner in
+                    let selected = viewModel.settings.homeCorner == corner
+                    Button {
+                        viewModel.update { $0.homeCorner = corner }
+                    } label: {
+                        Image(systemName: cornerSymbol(corner))
+                            .font(.system(size: 10, weight: .semibold))
+                            .frame(width: 26, height: 22)
+                            .background(
+                                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                    .fill(selected ? Color.accentColor : Color.primary.opacity(0.07))
+                            )
+                            .foregroundStyle(selected ? Color.white : Color.primary)
+                    }
+                    .buttonStyle(.plain)
+                    .help(corner.displayName)
+                }
+            }
+
+            // Territory span
+            VStack(alignment: .leading, spacing: 5) {
+                Text("Area")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                Picker("", selection: Binding(
+                    get: { viewModel.settings.territorySpan },
+                    set: { span in viewModel.update { $0.territorySpan = span } }
+                )) {
+                    Text("Corner").tag(TerritorySpan.corner)
+                    Text("Half").tag(TerritorySpan.halfTop)
+                    Text("Full").tag(TerritorySpan.fullTop)
+                    Text("All").tag(TerritorySpan.allMonitors)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .controlSize(.small)
+            }
+
+            // Instant Web Fill
+            HStack(spacing: 4) {
+                Text("Web Fill")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                ForEach([(0.0, "0%"), (0.25, "25%"), (0.5, "50%"), (1.0, "100%")], id: \.1) { frac, label in
+                    Button(label) {
+                        viewModel.onSetWebFill?(frac)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                }
+            }
+
+            // Silk Tint
+            HStack(spacing: 8) {
+                Text("Silk")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 48, alignment: .leading)
+                Picker("", selection: Binding(
+                    get: { viewModel.settings.silkTint },
+                    set: { t in viewModel.update(animated: false) { $0.silkTint = t } }
+                )) {
+                    ForEach(SilkTint.allCases) { tint in
+                        Text(tint.displayName).tag(tint)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .controlSize(.mini)
+            }
+
+            Divider()
+
+            sliderRow("Size", value: Binding(
+                get: { viewModel.settings.sizeScale },
+                set: { v in viewModel.update(animated: false) { $0.sizeScale = v } }
+            ), range: 0.7...1.5)
+
+            sliderRow("Opacity", value: Binding(
+                get: { viewModel.settings.webOpacity },
+                set: { v in viewModel.update(animated: false) { $0.webOpacity = v } }
+            ), range: 0.15...1.0)
+
+            alignedToggle("Window-Edge Silk", isOn: Binding(
+                get: { viewModel.settings.windowEdgeWebbing },
+                set: { v in viewModel.update { $0.windowEdgeWebbing = v } }
+            ))
+        }
+    }
+
+    // MARK: - Tab 3: Settings (Clean Left-Aligned Labels + Right-Aligned Switches)
+
+    private var settingsTab: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            sliderRow("Curiosity", value: Binding(
+                get: { viewModel.settings.curiosity },
+                set: { v in viewModel.update(animated: false) { $0.curiosity = v } }
+            ), range: 0.0...1.0)
+
+            Divider()
+
+            VStack(spacing: 6) {
+                alignedToggle("Ambient Bugs", isOn: Binding(
+                    get: { viewModel.settings.ambientBugsEnabled },
+                    set: { v in viewModel.update { $0.ambientBugsEnabled = v } }
+                ))
+                alignedToggle("Auto-Hide Fullscreen", isOn: Binding(
+                    get: { viewModel.settings.autoHideFullscreen },
+                    set: { v in viewModel.update { $0.autoHideFullscreen = v } }
+                ))
+                alignedToggle("Auto-Hide Screen Share", isOn: Binding(
+                    get: { viewModel.settings.autoHideScreenShare },
+                    set: { v in viewModel.update { $0.autoHideScreenShare = v } }
+                ))
+                alignedToggle("Option-Drag Dangle", isOn: Binding(
+                    get: { viewModel.settings.interactiveDragEnabled },
+                    set: { v in viewModel.update { $0.interactiveDragEnabled = v } }
+                ))
+                alignedToggle("Stay Where Dropped", isOn: Binding(
+                    get: { viewModel.settings.stayWhereDropped },
+                    set: { v in viewModel.update { $0.stayWhereDropped = v } }
+                ))
+                alignedToggle("Trackpad Haptics", isOn: Binding(
+                    get: { viewModel.settings.hapticsEnabled },
+                    set: { v in viewModel.update { $0.hapticsEnabled = v } }
+                ))
+                alignedToggle("Subtle Sound", isOn: Binding(
+                    get: { viewModel.settings.soundEnabled },
+                    set: { v in viewModel.update { $0.soundEnabled = v } }
+                ))
+                alignedToggle("Launch at Login", isOn: Binding(
+                    get: { launchAtLogin },
+                    set: { v in
+                        if MacOSSystemBridge.setLaunchAtLogin(v) {
+                            launchAtLogin = v
+                        }
+                    }
+                ))
+            }
+
+            Text("⌥⌘S hide · ⌥⌘B bug · Hold ⌃ firefly lure")
+                .font(.system(size: 10))
+                .foregroundStyle(.tertiary)
+                .padding(.top, 2)
+        }
+    }
+
+    // MARK: - Helpers
 
     private func cornerSymbol(_ corner: HomeCorner) -> String {
         switch corner {
@@ -322,21 +416,26 @@ struct MenuPopoverView: View {
     private func sliderRow(_ label: String, value: Binding<Double>, range: ClosedRange<Double>) -> some View {
         HStack(spacing: 8) {
             Text(label)
-                .font(.system(size: 11))
+                .font(.system(size: 12))
                 .foregroundStyle(.secondary)
-                .frame(width: 52, alignment: .leading)
+                .frame(width: 56, alignment: .leading)
             Slider(value: value, in: range)
                 .controlSize(.mini)
         }
     }
 
-    private func toggleRow(_ label: String, isOn: Binding<Bool>) -> some View {
-        Toggle(isOn: isOn) {
+    /// Properly left-aligned label + right-aligned native macOS switch!
+    private func alignedToggle(_ label: String, isOn: Binding<Bool>) -> some View {
+        HStack {
             Text(label)
-                .font(.system(size: 11.5))
+                .font(.system(size: 12))
+                .foregroundStyle(.primary)
+            Spacer()
+            Toggle("", isOn: isOn)
+                .toggleStyle(.switch)
+                .labelsHidden()
+                .controlSize(.mini)
         }
-        .toggleStyle(.switch)
-        .controlSize(.mini)
     }
 }
 
@@ -386,7 +485,6 @@ private struct SpiderMiniIcon: View {
                 }
             }()
 
-            // 8 bilateral crisp legs
             let legWidth: CGFloat = species == .jumpingSpider ? 1.5 : 1.15
             var legs = Path()
             let pairs: [(CGFloat, CGFloat, CGFloat, CGFloat)] = [
@@ -408,22 +506,18 @@ private struct SpiderMiniIcon: View {
             }
             ctx.stroke(legs, with: .color(legColor), style: StrokeStyle(lineWidth: legWidth, lineCap: .round, lineJoin: .round))
 
-            // Abdomen
             let abdW: CGFloat = species == .jumpingSpider ? 5.6 : 5.4
             let abdH: CGFloat = species == .jumpingSpider ? 5.8 : 6.8
             let abdRect = CGRect(x: cx - abdW * 0.5, y: cy + 0.4, width: abdW, height: abdH)
             ctx.fill(Path(ellipseIn: abdRect), with: .color(abdColor))
 
-            // Head
             let headW: CGFloat = species == .jumpingSpider ? 6.0 : 4.4
             let headH: CGFloat = species == .jumpingSpider ? 4.8 : 4.4
             let headRect = CGRect(x: cx - headW * 0.5, y: cy - headH + 0.6, width: headW, height: headH)
             ctx.fill(Path(ellipseIn: headRect), with: .color(headColor))
 
-            // Species signature micro-detail
             switch species {
             case .orbWeaver:
-                // Tiny antique-gold cross on back
                 var cross = Path()
                 cross.move(to: CGPoint(x: cx, y: cy + 2.0))
                 cross.addLine(to: CGPoint(x: cx, y: cy + 5.4))
@@ -431,13 +525,11 @@ private struct SpiderMiniIcon: View {
                 cross.addLine(to: CGPoint(x: cx + 1.4, y: cy + 3.4))
                 ctx.stroke(cross, with: .color(accentColor), lineWidth: 1.0)
             case .jumpingSpider:
-                // Emerald fangs + bright front eyes
                 ctx.fill(Path(ellipseIn: CGRect(x: cx - 2.0, y: cy - 4.0, width: 1.6, height: 1.6)), with: .color(accentColor))
                 ctx.fill(Path(ellipseIn: CGRect(x: cx + 0.4, y: cy - 4.0, width: 1.6, height: 1.6)), with: .color(accentColor))
             case .inkMinimal:
                 break
             case .radioactiveOrigin:
-                // Scarlet diamond hourglass on back
                 var d = Path()
                 d.move(to: CGPoint(x: cx, y: cy + 1.8))
                 d.addLine(to: CGPoint(x: cx + 1.7, y: cy + 3.8))
@@ -446,7 +538,6 @@ private struct SpiderMiniIcon: View {
                 d.closeSubpath()
                 ctx.fill(d, with: .color(accentColor))
             case .suitSpider:
-                // Tiny white Spider-Man lenses on red head
                 ctx.fill(Path(ellipseIn: CGRect(x: cx - 1.9, y: cy - 3.2, width: 1.5, height: 1.2)), with: .color(accentColor))
                 ctx.fill(Path(ellipseIn: CGRect(x: cx + 0.4, y: cy - 3.2, width: 1.5, height: 1.2)), with: .color(accentColor))
             }

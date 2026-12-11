@@ -251,6 +251,8 @@ public enum TerritorySpan: String, CaseIterable, Identifiable, Codable, Sendable
 
 public struct SpiderSettings: Equatable, Codable, Sendable {
     public var species: SpiderSpecies
+    /// Explicit roster of spawned spiders (1–3 spiders, user can pick any combination of species!)
+    public var activeSpecies: [SpiderSpecies]
     public var homeCorner: HomeCorner
     public var territorySpan: TerritorySpan
     public var sizeScale: Double
@@ -272,6 +274,7 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
 
     public init(
         species: SpiderSpecies = .orbWeaver,
+        activeSpecies: [SpiderSpecies]? = nil,
         homeCorner: HomeCorner = .topRight,
         territorySpan: TerritorySpan = .corner,
         sizeScale: Double = 1.0,
@@ -292,6 +295,8 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
         isPaused: Bool = false
     ) {
         self.species = species
+        let resolvedRoster = activeSpecies ?? [species]
+        self.activeSpecies = resolvedRoster.isEmpty ? [species] : Array(resolvedRoster.prefix(3))
         self.homeCorner = homeCorner
         self.territorySpan = territorySpan
         self.sizeScale = sizeScale
@@ -315,6 +320,12 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         species = try c.decodeIfPresent(SpiderSpecies.self, forKey: .species) ?? .orbWeaver
+        let decodedRoster = try c.decodeIfPresent([SpiderSpecies].self, forKey: .activeSpecies)
+        if let decodedRoster, !decodedRoster.isEmpty {
+            activeSpecies = Array(decodedRoster.prefix(3))
+        } else {
+            activeSpecies = [species]
+        }
         homeCorner = try c.decodeIfPresent(HomeCorner.self, forKey: .homeCorner) ?? .topRight
         territorySpan = try c.decodeIfPresent(TerritorySpan.self, forKey: .territorySpan) ?? .corner
         sizeScale = try c.decodeIfPresent(Double.self, forKey: .sizeScale) ?? 1.0

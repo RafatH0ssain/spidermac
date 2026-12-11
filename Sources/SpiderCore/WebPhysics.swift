@@ -782,18 +782,18 @@ public struct WebSystem: Sendable {
         strands.reduce(0) { $0 + ($1.isTorn ? 1 : 0) }
     }
 
-    public func nextStrandToBuild() -> Int? {
+    public func nextStrandToBuild(excluding claimed: Set<Int> = []) -> Int? {
         for id in buildQueue {
-            if !strands[id].isBuilt && !strands[id].isTorn {
+            if !strands[id].isBuilt && !strands[id].isTorn && !claimed.contains(id) {
                 return id
             }
         }
         return nil
     }
 
-    public func nextStrandToRepair() -> Int? {
+    public func nextStrandToRepair(excluding claimed: Set<Int> = []) -> Int? {
         for id in buildQueue {
-            if strands[id].isTorn {
+            if strands[id].isTorn && !claimed.contains(id) {
                 return id
             }
         }

@@ -152,4 +152,29 @@ final class SpiderBrainTests: XCTestCase {
             XCTFail("Rappelling deadlocked at sizeScale=1.4")
         }
     }
+
+    func testCustomRosterSpawnsExactSpeciesAndSeparatesOverlappingSpiders() {
+        var sim = WorldSimulation(
+            bounds: Rect2(x: 0, y: 0, width: 1000, height: 340),
+            settings: SpiderSettings(
+                species: .orbWeaver,
+                activeSpecies: [.orbWeaver, .jumpingSpider, .suitSpider],
+                homeCorner: .topRight,
+                territorySpan: .fullTop,
+                ambientBugsEnabled: false
+            ),
+            prebuildWebFraction: 1.0
+        )
+        XCTAssertEqual(sim.companions.count, 2)
+        XCTAssertEqual(sim.companions[0].species, .jumpingSpider)
+        XCTAssertEqual(sim.companions[1].species, .suitSpider)
+
+        // Force overlap and verify personal-space separation pushes them cleanly apart
+        sim.companions[0].agent.position = sim.spider.position + Vec2(x: 4, y: 0)
+        for _ in 0..<45 {
+            sim.step(dt: 1.0 / 36.0)
+        }
+        let dist = sim.spider.position.distance(to: sim.companions[0].agent.position)
+        XCTAssertGreaterThan(dist, 30.0, "Personal-space separation should prevent spiders from stacking on the same pixel")
+    }
 }

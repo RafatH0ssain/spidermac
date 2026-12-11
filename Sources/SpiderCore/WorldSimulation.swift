@@ -60,24 +60,32 @@ public struct WorldSimulation: Sendable {
     }
 
     private mutating func syncCompanions() {
-        let desiredCount = max(0, min(2, settings.spiderCount - 1))
-        guard companions.count != desiredCount else { return }
+        let roster = settings.activeSpecies.isEmpty ? [settings.species] : settings.activeSpecies
+        let desiredCompanions = Array(roster.dropFirst())
+        let currentSpecies = companions.map { $0.species }
+        guard currentSpecies != desiredCompanions else { return }
+
         companions.removeAll()
-        let allSpecies = SpiderSpecies.allCases.filter { $0 != settings.species }
-        for i in 0..<desiredCount {
-            let sp = allSpecies[i % allSpecies.count]
-            let wp: Vec2
-            if web.patrolWaypoints.count > 1 {
-                wp = web.patrolWaypoints[(i + 1) % web.patrolWaypoints.count]
-            } else {
-                let offset = Vec2(x: Double(i + 1) * (settings.homeCorner.isLeft ? 52.0 : -52.0), y: settings.homeCorner.isTop ? -36.0 : 36.0)
-                wp = bounds.clamped(web.hubPosition + offset, inset: 46)
-            }
+        for (i, sp) in desiredCompanions.enumerated() {
+            let wp = perchForSpider(index: i + 1, total: roster.count)
             let h = settings.homeCorner.inwardDiagonal.angle
             var agent = SpiderAgent(position: wp, heading: h)
-            agent.ik.reset(bodyPosition: wp, heading: h, species: sp, sizeScale: settings.sizeScale * 0.92, web: web)
+            agent.ik.reset(bodyPosition: wp, heading: h, species: sp, sizeScale: settings.sizeScale * 0.94, web: web)
             companions.append((agent: agent, species: sp))
         }
+    }
+
+    private func perchForSpider(index: Int, total: Int) -> Vec2 {
+        if web.patrolWaypoints.count >= total && total > 1 {
+            // Spread spiders evenly across distinct canopy arches so they never overlap!
+            let step = Double(web.patrolWaypoints.count - 1) / Double(total - 1)
+            let wpIdx = min(web.patrolWaypoints.count - 1, Int(round(Double(index) * step)))
+            return web.patrolWaypoints[wpIdx]
+        }
+        if index == 0 { return web.hubPosition }
+        let angle = Double(index) * 1.35 + (settings.homeCorner.isLeft ? -0.6 : 2.5)
+        let offset = Vec2.fromAngle(angle, length: 78.0 * settings.sizeScale)
+        return bounds.clamped(web.hubPosition + offset, inset: 48)
     }
 
     public mutating func resize(bounds newBounds: Rect2) {
@@ -93,11 +101,11 @@ public struct WorldSimulation: Sendable {
             newSettings.territorySpan != settings.territorySpan ||
             abs(newSettings.sizeScale - settings.sizeScale) > 0.01
 
-        let countChanged = newSettings.spiderCount != settings.spiderCount
+        let rosterChanged = newSettings.activeSpecies != settings.activeSpecies
         settings = newSettings
         if needsLayoutRebuild {
             rebuildWeb(prebuildFraction: 0.25)
-        } else if countChanged {
+        } else if rosterChanged {
             syncCompanions()
         }
     }
@@ -297,36 +305,61 @@ public struct WorldSimulation: Sendable {
         let toreWeb = vibrations.contains(where: { $0.source == .tear })
         let pluckedWeb = vibrations.contains(where: { $0.source == .cursor && $0.intensity > 0.25 })
 
+        let totalSpiders = 1 + companions.count
+        var claimedStrands: Set<Int> = []
+        if case .weaving(let id, _, _) = spider.activity { claimedStrands.insert(id) }
+        for comp in companions {
+            if case .weaving(let id, _, _) = comp.agent.activity { claimedStrands.insert(id) }
+        }
+
+        let companionPositions = companions.map { $0.agent.position }
+        let primaryPerch = perchForSpider(index: 0, total: totalSpiders)
+
         spider.step(
             dt: clampedDt,
             bounds: bounds,
             cursor: cursorPosition,
             cursorSpeed: cursorSpeed,
             isLureActive: isLureActive,
+            homePerch: primaryPerch,
+            otherSpiders: companionPositions,
+            claimedStrands: claimedStrands,
             vibrations: vibrations,
             settings: settings,
             web: &web,
             bugs: &bugs,
             stats: &stats
         )
+        if case .weaving(let id, _, _) = spider.activity { claimedStrands.insert(id) }
 
-        // Step companion spiders in Colony Mode
+        // Step companion spiders with distinct perches, claimed strands, and personal-space separation!
         for i in companions.indices {
             var compSettings = settings
             compSettings.species = companions[i].species
-            compSettings.sizeScale = settings.sizeScale * 0.92
+            compSettings.sizeScale = settings.sizeScale * 0.94
+
+            var others = [spider.position]
+            for j in companions.indices where j != i {
+                others.append(companions[j].agent.position)
+            }
+            let compPerch = perchForSpider(index: i + 1, total: totalSpiders)
+
             companions[i].agent.step(
                 dt: clampedDt,
                 bounds: bounds,
                 cursor: cursorPosition,
                 cursorSpeed: cursorSpeed,
                 isLureActive: isLureActive,
+                homePerch: compPerch,
+                otherSpiders: others,
+                claimedStrands: claimedStrands,
                 vibrations: vibrations,
                 settings: compSettings,
                 web: &web,
                 bugs: &bugs,
                 stats: &stats
             )
+            if case .weaving(let id, _, _) = companions[i].agent.activity { claimedStrands.insert(id) }
         }
 
         // Growth & Molting: every 8 bugs caught (by primary or companions) leaves a translucent shed molt!

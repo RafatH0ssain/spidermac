@@ -228,6 +228,9 @@ public struct SpiderAgent: Sendable {
         cursor: Vec2,
         cursorSpeed: Double,
         isLureActive: Bool = false,
+        homePerch: Vec2? = nil,
+        otherSpiders: [Vec2] = [],
+        claimedStrands: Set<Int> = [],
         vibrations: [WebVibrationEvent],
         settings: SpiderSettings,
         web: inout WebSystem,
@@ -320,6 +323,27 @@ public struct SpiderAgent: Sendable {
         } else {
             gentleHoverTimer = max(0, gentleHoverTimer - dt * 2.0)
         }
+
+        // --- Personal-Space Separation so colony spiders NEVER pile on top of each other! ---
+        let minSeparation = 62.0 * max(0.7, settings.sizeScale)
+        if !otherSpiders.isEmpty {
+            var push = Vec2.zero
+            for other in otherSpiders {
+                let diff = position - other
+                let d = diff.length
+                if d < minSeparation {
+                    let dir = d > 0.5 ? (diff / d) : Vec2.fromAngle(breathPhase * 3.1 + Double(other.x))
+                    let strength = (minSeparation - d) / minSeparation
+                    push += dir * (strength * 145.0)
+                }
+            }
+            if push.lengthSquared > 1.0 {
+                position += push * dt
+            }
+        }
+
+        // Species-distinct home perch so every spider owns its own zone of the canopy!
+        let myPerch = homePerch ?? web.hubPosition
 
         // --- Phase C: Firefly Lure (Control-key bait mode!) ---
         // Spider eagerly stalks & pounces toward the glowing cursor lure instead of fleeing!
@@ -426,6 +450,13 @@ public struct SpiderAgent: Sendable {
             webZipLineEnd = nil
             velocity = Vec2.lerp(velocity, .zero, t: min(1.0, dt * 10.0))
 
+            // Drift back to this spider's own assigned perch if far away (only for territorial species!)
+            if (settings.species == .orbWeaver || settings.species == .inkMinimal) && position.distance(to: myPerch) > 48.0 && idleTimer > 1.8 {
+                activity = .roaming(target: myPerch)
+                idleTimer = 0
+                break
+            }
+
             let awarenessRadius = max(web.webRadius * 1.5, 220)
             if distToCursor < awarenessRadius && bounds.contains(cursor) {
                 lookTarget = cursor
@@ -433,7 +464,9 @@ public struct SpiderAgent: Sendable {
                 if settings.species == .jumpingSpider {
                     desiredHeadTilt = sin(breathPhase * 1.3) * 0.20
                 }
-                if distToCursor < awarenessRadius * 0.85 && distToCursor > 44 && cursorSpeed < 220 && effectiveCuriosity > 0.45 && idleTimer > 0.65 {
+                // Jumping Spider & Suit Spider eagerly stalk; Ink Minimal stays calm & zen!
+                let stalkDelay = settings.species == .jumpingSpider ? 0.35 : 0.75
+                if settings.species != .inkMinimal && distToCursor < awarenessRadius * 0.85 && distToCursor > 44 && cursorSpeed < 220 && effectiveCuriosity > 0.45 && idleTimer > stalkDelay {
                     activity = .stalking(target: cursor, hopCooldown: 0.7)
                     idleTimer = 0
                 }
@@ -443,15 +476,22 @@ public struct SpiderAgent: Sendable {
 
             if repairDelay > 0 { repairDelay -= dt }
 
-            // Patiently weave remaining strands one by one (calm pace, taking its time!)
-            if let nextUnbuilt = web.nextStrandToBuild(), idleTimer > 0.35 {
+            // Distinct Species AI priorities!
+            // Orb Weaver & Radioactive Origin prioritize weaving/repairing; Jumping & Suit prefer roaming/jumping first!
+            let weavePriority = (settings.species == .orbWeaver || settings.species == .radioactiveOrigin)
+            if weavePriority, let nextUnbuilt = web.nextStrandToBuild(excluding: claimedStrands), idleTimer > 0.3 {
                 activity = .weaving(strandId: nextUnbuilt, isRepair: false, phase: .movingToStart)
                 idleTimer = 0
-            } else if repairDelay <= 0, let nextTorn = web.nextStrandToRepair(), idleTimer > 0.75 {
+            } else if repairDelay <= 0, let nextTorn = web.nextStrandToRepair(excluding: claimedStrands), idleTimer > 0.7 {
                 activity = .weaving(strandId: nextTorn, isRepair: true, phase: .movingToStart)
                 idleTimer = 0
+            } else if !weavePriority && quirkCooldown <= 0 && idleTimer > 1.6 {
+                triggerIdleQuirk(bounds: bounds, cursor: cursor, myPerch: myPerch, settings: settings, web: web)
+            } else if let nextUnbuilt = web.nextStrandToBuild(excluding: claimedStrands), idleTimer > 0.8 {
+                activity = .weaving(strandId: nextUnbuilt, isRepair: false, phase: .movingToStart)
+                idleTimer = 0
             } else if quirkCooldown <= 0 && idleTimer > 2.4 {
-                triggerIdleQuirk(bounds: bounds, cursor: cursor, settings: settings, web: web)
+                triggerIdleQuirk(bounds: bounds, cursor: cursor, myPerch: myPerch, settings: settings, web: web)
             }
 
         case .leaping(let start, let target, var progress, let duration, let arcHeight):
@@ -713,9 +753,9 @@ public struct SpiderAgent: Sendable {
                 velocity = .zero
                 t -= dt
                 if t <= 0 {
-                    if !isRepair, let nextId = web.nextStrandToBuild() {
+                    if !isRepair, let nextId = web.nextStrandToBuild(excluding: claimedStrands) {
                         activity = .weaving(strandId: nextId, isRepair: false, phase: .movingToStart)
-                    } else if isRepair, let nextTorn = web.nextStrandToRepair() {
+                    } else if isRepair, let nextTorn = web.nextStrandToRepair(excluding: claimedStrands) {
                         activity = .weaving(strandId: nextTorn, isRepair: true, phase: .movingToStart)
                     } else {
                         activity = .perched
@@ -892,57 +932,93 @@ public struct SpiderAgent: Sendable {
     private mutating func triggerIdleQuirk(
         bounds: Rect2,
         cursor: Vec2,
+        myPerch: Vec2,
         settings: SpiderSettings,
         web: WebSystem
     ) {
-        let profile = settings.species.profile
-        let roll = abs(sin(breathPhase * 7.31 + Double(position.x) * 0.03))
+        let roll = abs(sin(breathPhase * 7.31 + Double(position.x) * 0.03 + Double(position.y) * 0.02))
 
-        if roll < 0.20 {
-            activity = .grooming(timer: 2.2)
-            idleTimer = 0
-            quirkCooldown = 7.0
-            return
-        }
-
-        // Menu-Bar Peeker: occasionally tuck up under the menu bar seam and peek down!
-        if settings.homeCorner.isTop && roll >= 0.20 && roll < 0.34 {
-            let peekX = Math2D.clamp(position.x, min: bounds.minX + 52, max: bounds.maxX - 52)
-            activity = .menuBarPeeking(edgePos: Vec2(x: peekX, y: bounds.maxY - 6), timer: 2.8, emerging: true)
-            idleTimer = 0
-            quirkCooldown = 9.0
-            return
-        }
-
-        // Patrol or JUMP across the canopy waypoints — no need to deploy a single web line every time!
-        if !web.patrolWaypoints.isEmpty && roll < 0.72 {
-            let idx = Int(roll * 100.0) % web.patrolWaypoints.count
-            let wp = web.patrolWaypoints[idx]
-            let dist = position.distance(to: wp)
-
-            if dist > 45 && dist < 240 && (profile.canHop || roll > 0.48) {
-                // Clean parabolic jump across the canopy!
-                launchLeap(to: wp)
-            } else if profile.canWebZip && dist >= 220 {
-                // Suit Spider web-zips only for long cross-screen leaps
-                activity = .webZipping(target: wp)
+        // Distinct AI personality per species!
+        switch settings.species {
+        case .orbWeaver:
+            // Patient architect: stays near its web, grooms, or peeks from menu bar
+            if roll < 0.45 {
+                activity = .grooming(timer: 2.6)
+                quirkCooldown = 7.5
+            } else if settings.homeCorner.isTop && roll < 0.70 {
+                let peekX = Math2D.clamp(myPerch.x, min: bounds.minX + 52, max: bounds.maxX - 52)
+                activity = .menuBarPeeking(edgePos: Vec2(x: peekX, y: bounds.maxY - 6), timer: 2.6, emerging: true)
+                quirkCooldown = 10.0
             } else {
-                // Smooth walk/patrol along the canopy
-                activity = .silkPatrol(target: wp)
+                activity = .roaming(target: myPerch)
+                quirkCooldown = 6.5
             }
             idleTimer = 0
-            quirkCooldown = 6.0
-            return
-        }
 
-        if profile.canRappel && settings.homeCorner.isTop {
-            let dropDist = min(140.0, bounds.height * 0.46)
-            let targetY = max(bounds.minY + 35, position.y - dropDist)
-            activity = .rappelling(anchor: position, targetY: targetY, returning: false)
+        case .jumpingSpider:
+            // Restless, curious explorer: loves leaping & roaming across the ENTIRE territory!
+            let targetX = bounds.minX + 52 + (bounds.width - 104) * abs(sin(breathPhase * 4.7 + roll * 5.0))
+            let targetY = bounds.minY + 52 + (bounds.height - 104) * (0.25 + 0.55 * abs(cos(breathPhase * 3.1)))
+            let dest = Vec2(x: targetX, y: targetY)
+            if position.distance(to: dest) < 230 && roll > 0.25 {
+                launchLeap(to: dest)
+            } else {
+                activity = .roaming(target: dest)
+            }
             idleTimer = 0
-            quirkCooldown = 9.0
-        } else {
-            quirkCooldown = 5.0
+            quirkCooldown = 3.6
+
+        case .inkMinimal:
+            // Calm zen drifter: long meditative rests, slow glides along outer canopy
+            if roll < 0.55 {
+                activity = .grooming(timer: 3.4)
+                quirkCooldown = 9.0
+            } else if !web.patrolWaypoints.isEmpty {
+                let idx = Int(roll * 100.0) % web.patrolWaypoints.count
+                activity = .silkPatrol(target: web.patrolWaypoints[idx])
+                quirkCooldown = 8.5
+            } else {
+                quirkCooldown = 7.0
+            }
+            idleTimer = 0
+
+        case .radioactiveOrigin:
+            // Ambush predator: loves rappelling down from high perches & darting between zones
+            if settings.homeCorner.isTop && roll < 0.55 {
+                let dropDist = min(145.0, bounds.height * 0.48)
+                let targetY = max(bounds.minY + 46, position.y - dropDist)
+                activity = .rappelling(anchor: position, targetY: targetY, returning: false)
+                quirkCooldown = 7.5
+            } else if !web.patrolWaypoints.isEmpty {
+                let idx = Int(roll * 100.0) % web.patrolWaypoints.count
+                launchLeap(to: web.patrolWaypoints[idx])
+                quirkCooldown = 5.5
+            } else {
+                activity = .grooming(timer: 1.8)
+                quirkCooldown = 5.5
+            }
+            idleTimer = 0
+
+        case .suitSpider:
+            // Acrobat patrol: swings & web-zips across wide spans, leaps across short gaps!
+            if !web.patrolWaypoints.isEmpty {
+                let idx = Int(roll * 100.0) % web.patrolWaypoints.count
+                let wp = web.patrolWaypoints[idx]
+                let dist = position.distance(to: wp)
+                if dist >= 190 {
+                    activity = .webZipping(target: wp)
+                } else if dist > 45 {
+                    launchLeap(to: wp)
+                } else {
+                    activity = .silkPatrol(target: wp)
+                }
+                quirkCooldown = 4.5
+            } else {
+                let farX = abs(position.x - bounds.minX) > abs(position.x - bounds.maxX) ? bounds.minX + 64 : bounds.maxX - 64
+                activity = .webZipping(target: Vec2(x: farX, y: bounds.maxY - 52))
+                quirkCooldown = 5.5
+            }
+            idleTimer = 0
         }
     }
 
