@@ -35,6 +35,7 @@ final class SpiderAppViewModel: ObservableObject {
 struct MenuPopoverView: View {
     @ObservedObject var viewModel: SpiderAppViewModel
     @State private var showOptions = false
+    @State private var launchAtLogin = MacOSSystemBridge.isLaunchAtLoginEnabled
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -170,9 +171,17 @@ struct MenuPopoverView: View {
                         get: { viewModel.settings.ambientBugsEnabled },
                         set: { v in viewModel.update { $0.ambientBugsEnabled = v } }
                     ))
+                    toggleRow("Window-Edge Silk", isOn: Binding(
+                        get: { viewModel.settings.windowEdgeWebbing },
+                        set: { v in viewModel.update { $0.windowEdgeWebbing = v } }
+                    ))
                     toggleRow("Auto-Hide Fullscreen", isOn: Binding(
                         get: { viewModel.settings.autoHideFullscreen },
                         set: { v in viewModel.update { $0.autoHideFullscreen = v } }
+                    ))
+                    toggleRow("Auto-Hide Screen Share", isOn: Binding(
+                        get: { viewModel.settings.autoHideScreenShare },
+                        set: { v in viewModel.update { $0.autoHideScreenShare = v } }
                     ))
                     toggleRow("Option-Drag Dangle", isOn: Binding(
                         get: { viewModel.settings.interactiveDragEnabled },
@@ -182,6 +191,20 @@ struct MenuPopoverView: View {
                         get: { viewModel.settings.stayWhereDropped },
                         set: { v in viewModel.update { $0.stayWhereDropped = v } }
                     ))
+                    toggleRow("Launch at Login", isOn: Binding(
+                        get: { launchAtLogin },
+                        set: { v in
+                            if MacOSSystemBridge.setLaunchAtLogin(v) {
+                                launchAtLogin = v
+                            }
+                        }
+                    ))
+
+                    Text("Shortcuts: ⌥⌘S hide/show · ⌥⌘B spawn bug")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.tertiary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.top, 2)
                 }
                 .padding(.top, 2)
             }

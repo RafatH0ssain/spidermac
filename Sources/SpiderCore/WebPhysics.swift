@@ -103,6 +103,14 @@ public struct CachedCocoon: Equatable, Sendable {
     public var life: Double
 }
 
+/// Delicate silk tether anchoring the web to the top edge of an active macOS window (stretches & snaps if window moves!).
+public struct WindowTether: Equatable, Sendable {
+    public let webNodeIndex: Int
+    public var windowPoint: Vec2
+    public let restLength: Double
+    public var tension: Double
+}
+
 public struct WebSystem: Sendable {
     public private(set) var nodes: [WebNode] = []
     public private(set) var strands: [WebStrand] = []
@@ -115,6 +123,7 @@ public struct WebSystem: Sendable {
     public private(set) var buildQueue: [Int] = []
     public private(set) var hasStabilimentum: Bool = false
     public private(set) var cachedCocoons: [CachedCocoon] = []
+    public private(set) var windowTethers: [WindowTether] = []
     public private(set) var isUniformCanopy: Bool = false
     private var sagDirectionY: Double = -1.0
     private var ambientWindTime: Double = 0
@@ -160,6 +169,7 @@ public struct WebSystem: Sendable {
         buildQueue.removeAll()
         danglingThreads.removeAll()
         cachedCocoons.removeAll()
+        windowTethers.removeAll()
         patrolWaypoints.removeAll()
         kineticEnergy = 0
 
@@ -538,6 +548,7 @@ public struct WebSystem: Sendable {
         buildQueue.removeAll()
         danglingThreads.removeAll()
         cachedCocoons.removeAll()
+        windowTethers.removeAll()
         patrolWaypoints.removeAll()
         kineticEnergy = 0
         isUniformCanopy = false
@@ -607,6 +618,82 @@ public struct WebSystem: Sendable {
         setBuiltFraction(prebuildFraction)
     }
 
+    /// Updates silk tethers anchored to the active macOS window top edge; snaps with dangling silk if dragged too far!
+    public mutating func updateWindowEdgeTethers(windowTopEdge: (minX: Double, maxX: Double, y: Double)?) {
+        guard let edge = windowTopEdge else {
+            // Window moved away or closed -> snap any existing tethers cleanly into dangling threads!
+            for tether in windowTethers where tether.webNodeIndex < nodes.count {
+                let anchor = nodes[tether.webNodeIndex].position
+                if danglingThreads.count < 20 {
+                    danglingThreads.append(DanglingThread(
+                        anchorNode: tether.webNodeIndex,
+                        tip: Vec2.lerp(anchor, tether.windowPoint, t: 0.55),
+                        prevTip: Vec2.lerp(anchor, tether.windowPoint, t: 0.55),
+                        length: max(10, tether.restLength * 0.6),
+                        life: 5.5
+                    ))
+                }
+                pluckNode(tether.webNodeIndex, impulse: Vec2(x: 0, y: 1.6))
+            }
+            windowTethers.removeAll()
+            return
+        }
+
+        // Check existing tethers for stretching / snapping
+        for i in (0..<windowTethers.count).reversed() {
+            let idx = windowTethers[i].webNodeIndex
+            guard idx < nodes.count else {
+                windowTethers.remove(at: i)
+                continue
+            }
+            let webPt = nodes[idx].position
+            let clampedX = Math2D.clamp(windowTethers[i].windowPoint.x, min: edge.minX, max: edge.maxX)
+            let newWinPt = Vec2(x: clampedX, y: edge.y)
+            let dist = webPt.distance(to: newWinPt)
+            if dist > windowTethers[i].restLength * 1.65 || dist > 155.0 {
+                // Stretched past breaking point -> snap!
+                if danglingThreads.count < 20 {
+                    danglingThreads.append(DanglingThread(
+                        anchorNode: idx,
+                        tip: Vec2.lerp(webPt, newWinPt, t: 0.5),
+                        prevTip: Vec2.lerp(webPt, newWinPt, t: 0.5),
+                        length: max(10, dist * 0.45),
+                        life: 5.5
+                    ))
+                }
+                pluckNode(idx, impulse: Vec2(x: 0, y: 2.0))
+                windowTethers.remove(at: i)
+            } else {
+                windowTethers[i].windowPoint = newWinPt
+                windowTethers[i].tension = Math2D.clamp((dist - windowTethers[i].restLength) / max(1, windowTethers[i].restLength), min: 0, max: 1)
+            }
+        }
+
+        // Attach up to 2 delicate tethers from lower web nodes down to the window top edge
+        if windowTethers.count < 2 && builtStrandCount > 10 {
+            var candidates: [(Int, Double)] = []
+            for node in nodes where !node.isPinned && node.position.x >= edge.minX + 10 && node.position.x <= edge.maxX - 10 {
+                let dy = node.position.y - edge.y
+                if dy > 16 && dy < 115 {
+                    let alreadyAttached = windowTethers.contains(where: { $0.webNodeIndex == node.id })
+                    if !alreadyAttached {
+                        candidates.append((node.id, dy))
+                    }
+                }
+            }
+            candidates.sort { $0.1 < $1.1 }
+            for (nodeId, dy) in candidates.prefix(2 - windowTethers.count) {
+                let wp = Vec2(x: nodes[nodeId].position.x + randRange(-12, 12), y: edge.y)
+                windowTethers.append(WindowTether(
+                    webNodeIndex: nodeId,
+                    windowPoint: Vec2(x: Math2D.clamp(wp.x, min: edge.minX, max: edge.maxX), y: edge.y),
+                    restLength: max(18, dy),
+                    tension: 0
+                ))
+            }
+        }
+    }
+
     public mutating func clearAllStrands() {
         setBuiltFraction(0.0)
         cachedCocoons.removeAll()
@@ -627,6 +714,9 @@ public struct WebSystem: Sendable {
         }
         for i in cachedCocoons.indices {
             cachedCocoons[i].position += delta
+        }
+        for i in windowTethers.indices {
+            windowTethers[i].windowPoint += delta
         }
         retreatPosition += delta
         cornerAnchor += delta

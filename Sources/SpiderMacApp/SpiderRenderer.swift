@@ -191,6 +191,23 @@ enum SpiderRenderer {
             ctx.fillEllipse(in: CGRect(x: cocoon.position.x - r, y: cocoon.position.y - r * 0.72, width: r * 2, height: r * 1.44))
         }
 
+        // Window-edge silk tethers (stretch & snap dynamically when user moves active app windows!)
+        if !web.windowTethers.isEmpty {
+            let tetherPath = CGMutablePath()
+            for tether in web.windowTethers where tether.webNodeIndex < web.nodes.count {
+                let a = web.nodes[tether.webNodeIndex].position
+                let b = tether.windowPoint
+                tetherPath.move(to: CGPoint(x: a.x, y: a.y))
+                tetherPath.addLine(to: CGPoint(x: b.x, y: b.y))
+            }
+            if !tetherPath.isEmpty {
+                ctx.setStrokeColor(CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: CGFloat(opacity * 0.56)))
+                ctx.setLineWidth(0.8)
+                ctx.addPath(tetherPath)
+                ctx.strokePath()
+            }
+        }
+
         // Dangling severed silk threads
         for thread in web.danglingThreads {
             guard thread.anchorNode < web.nodes.count else { continue }

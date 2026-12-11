@@ -20,6 +20,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var isExpandedForDrag: Bool = false
     private var preDragWindowFrame: NSRect? = nil
     private var observerTokens: [NSObjectProtocol] = []
+    private let systemBridge = MacOSSystemBridge()
+    private var windowEdgeCheckCounter: Int = 0
 
     private let settingsKey = "spidermac.settings.v2"
     private let statsKey = "spidermac.stats.v2"
@@ -43,6 +45,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setupViewModelCallbacks()
         setupOverlayWindow(frame: overlayRect)
         setupMenuBarItem()
+        setupGlobalHotkeys()
         observeSystemEvents()
         updateTimerCadence()
     }
@@ -50,6 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         tickTimer?.invalidate()
         tickTimer = nil
+        systemBridge.unregisterGlobalHotkeys()
         for token in observerTokens {
             NotificationCenter.default.removeObserver(token)
             NSWorkspace.shared.notificationCenter.removeObserver(token)
@@ -289,6 +293,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updateOverlayVisibility()
     }
 
+    private func setupGlobalHotkeys() {
+        systemBridge.onToggleHide = { [weak self] in
+            guard let self else { return }
+            self.viewModel.update { $0.isHidden.toggle() }
+        }
+        systemBridge.onSpawnBug = { [weak self] in
+            guard let self else { return }
+            _ = self.simulation.spawnBug()
+            self.updateTimerCadence()
+            self.canvasView?.needsDisplay = true
+        }
+        systemBridge.registerGlobalHotkeys()
+    }
+
     private func setupMenuBarItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = item.button {
@@ -435,6 +453,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if simulation.needsActiveRendering || isDraggingSpider {
             simulation.step(dt: min(0.05, rawDt))
 
+            // Periodically sync silk tethers to the frontmost app window's top edge (~2Hz)
+            windowEdgeCheckCounter += 1
+            if windowEdgeCheckCounter >= 18 {
+                windowEdgeCheckCounter = 0
+                syncWindowEdgeTethers()
+            }
+
             // Shrink full-screen drag overlay back to lean territory once spider returns home
             if isExpandedForDrag && !isDraggingSpider,
                let targetFrame = preDragWindowFrame,
@@ -471,22 +496,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    private func syncWindowEdgeTethers() {
+        guard let window = overlayWindow, !isDraggingSpider else { return }
+        if simulation.settings.windowEdgeWebbing && simulation.settings.homeCorner.isTop {
+            let edge = MacOSSystemBridge.frontmostWindowTopEdge(inWindowFrame: window.frame)
+            simulation.web.updateWindowEdgeTethers(windowTopEdge: edge)
+        } else if !simulation.web.windowTethers.isEmpty {
+            simulation.web.updateWindowEdgeTethers(windowTopEdge: nil)
+        }
+    }
+
     private func updateFullscreenAutoHide() {
         guard !simulation.settings.isHidden, !isDraggingSpider else { return }
-        guard simulation.settings.autoHideFullscreen else {
-            if isAutoHiddenForFullscreen {
-                isAutoHiddenForFullscreen = false
-                updateOverlayVisibility()
-                updateTimerCadence()
-            }
-            return
+
+        var shouldHide = false
+        if simulation.settings.autoHideFullscreen && isActiveAppFullscreen() {
+            shouldHide = true
+        }
+        if !shouldHide && simulation.settings.autoHideScreenShare && MacOSSystemBridge.isScreenSharingActive() {
+            shouldHide = true
         }
 
-        let detected = isActiveAppFullscreen()
-        if detected != isAutoHiddenForFullscreen {
-            isAutoHiddenForFullscreen = detected
+        if shouldHide != isAutoHiddenForFullscreen {
+            isAutoHiddenForFullscreen = shouldHide
             updateOverlayVisibility()
             updateTimerCadence()
+        }
+        if !shouldHide {
+            syncWindowEdgeTethers()
         }
     }
 

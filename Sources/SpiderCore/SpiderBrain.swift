@@ -17,6 +17,7 @@ public enum SpiderActivity: Equatable, Sendable {
     case perched
     case grooming(timer: Double)
     case waving(timer: Double)
+    case menuBarPeeking(edgePos: Vec2, timer: Double, emerging: Bool)
     case peeking(edgePos: Vec2, timer: Double, phase: PeekPhase)
     case roaming(target: Vec2)
     case silkPatrol(target: Vec2)
@@ -146,6 +147,8 @@ public struct SpiderAgent: Sendable {
             activity = .pendulumSwing(anchor: anchor + delta, ropeLength: ropeLength, timer: timer)
         case .dangling(let anchor):
             activity = .dangling(anchor: anchor + delta)
+        case .menuBarPeeking(let edgePos, let timer, let emerging):
+            activity = .menuBarPeeking(edgePos: edgePos + delta, timer: timer, emerging: emerging)
         case .peeking(let edgePos, let timer, let phase):
             activity = .peeking(edgePos: edgePos + delta, timer: timer, phase: phase)
         case .weaving, .perched, .grooming, .waving, .fleeing, .hunting, .sleeping:
@@ -480,6 +483,35 @@ public struct SpiderAgent: Sendable {
                 idleTimer = 0
             } else {
                 activity = .waving(timer: timer)
+            }
+
+        case .menuBarPeeking(let edgePos, var timer, let emerging):
+            allowOutOfBounds = true
+            draglineAnchor = nil
+            webZipLineEnd = nil
+            limbPosture = .probing
+            lookTarget = cursor
+            if emerging {
+                // Climb gently right up to the menu bar seam so eyes & front legs peek down!
+                let dist = moveSmooth(to: edgePos, speed: profile.walkSpeed * 0.65, dt: dt, species: settings.species)
+                if dist < 5.0 {
+                    velocity = .zero
+                    turnToward(-.pi * 0.5, maxRate: 6.0, dt: dt)
+                    timer -= dt
+                    if timer <= 0 {
+                        activity = .menuBarPeeking(edgePos: web.hubPosition, timer: 0, emerging: false)
+                    } else {
+                        activity = .menuBarPeeking(edgePos: edgePos, timer: timer, emerging: true)
+                    }
+                }
+            } else {
+                // Scuttle smoothly back down onto the web
+                let dist = moveSmooth(to: web.hubPosition, speed: profile.walkSpeed * 0.9, dt: dt, species: settings.species)
+                if dist < 12.0 {
+                    activity = .perched
+                    idleTimer = 0
+                    quirkCooldown = 7.5
+                }
             }
 
         case .peeking(let edgePos, var timer, let phase):
@@ -843,10 +875,19 @@ public struct SpiderAgent: Sendable {
         let profile = settings.species.profile
         let roll = abs(sin(breathPhase * 7.31 + Double(position.x) * 0.03))
 
-        if roll < 0.22 {
+        if roll < 0.20 {
             activity = .grooming(timer: 2.2)
             idleTimer = 0
             quirkCooldown = 7.0
+            return
+        }
+
+        // Menu-Bar Peeker: occasionally tuck up under the menu bar seam and peek down!
+        if settings.homeCorner.isTop && roll >= 0.20 && roll < 0.34 {
+            let peekX = Math2D.clamp(position.x, min: bounds.minX + 52, max: bounds.maxX - 52)
+            activity = .menuBarPeeking(edgePos: Vec2(x: peekX, y: bounds.maxY - 6), timer: 2.8, emerging: true)
+            idleTimer = 0
+            quirkCooldown = 9.0
             return
         }
 

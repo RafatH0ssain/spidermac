@@ -257,6 +257,8 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
     public var webOpacity: Double
     public var curiosity: Double
     public var autoHideFullscreen: Bool
+    public var autoHideScreenShare: Bool
+    public var windowEdgeWebbing: Bool
     public var ambientBugsEnabled: Bool
     public var bugFrequency: Double
     public var interactiveDragEnabled: Bool
@@ -272,6 +274,8 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
         webOpacity: Double = 0.72,
         curiosity: Double = 0.65,
         autoHideFullscreen: Bool = true,
+        autoHideScreenShare: Bool = true,
+        windowEdgeWebbing: Bool = true,
         ambientBugsEnabled: Bool = true,
         bugFrequency: Double = 1.0,
         interactiveDragEnabled: Bool = true,
@@ -286,12 +290,33 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
         self.webOpacity = webOpacity
         self.curiosity = curiosity
         self.autoHideFullscreen = autoHideFullscreen
+        self.autoHideScreenShare = autoHideScreenShare
+        self.windowEdgeWebbing = windowEdgeWebbing
         self.ambientBugsEnabled = ambientBugsEnabled
         self.bugFrequency = bugFrequency
         self.interactiveDragEnabled = interactiveDragEnabled
         self.stayWhereDropped = stayWhereDropped
         self.isHidden = isHidden
         self.isPaused = isPaused
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        species = try c.decodeIfPresent(SpiderSpecies.self, forKey: .species) ?? .orbWeaver
+        homeCorner = try c.decodeIfPresent(HomeCorner.self, forKey: .homeCorner) ?? .topRight
+        territorySpan = try c.decodeIfPresent(TerritorySpan.self, forKey: .territorySpan) ?? .corner
+        sizeScale = try c.decodeIfPresent(Double.self, forKey: .sizeScale) ?? 1.0
+        webOpacity = try c.decodeIfPresent(Double.self, forKey: .webOpacity) ?? 0.72
+        curiosity = try c.decodeIfPresent(Double.self, forKey: .curiosity) ?? 0.65
+        autoHideFullscreen = try c.decodeIfPresent(Bool.self, forKey: .autoHideFullscreen) ?? true
+        autoHideScreenShare = try c.decodeIfPresent(Bool.self, forKey: .autoHideScreenShare) ?? true
+        windowEdgeWebbing = try c.decodeIfPresent(Bool.self, forKey: .windowEdgeWebbing) ?? true
+        ambientBugsEnabled = try c.decodeIfPresent(Bool.self, forKey: .ambientBugsEnabled) ?? true
+        bugFrequency = try c.decodeIfPresent(Double.self, forKey: .bugFrequency) ?? 1.0
+        interactiveDragEnabled = try c.decodeIfPresent(Bool.self, forKey: .interactiveDragEnabled) ?? true
+        stayWhereDropped = try c.decodeIfPresent(Bool.self, forKey: .stayWhereDropped) ?? false
+        isHidden = try c.decodeIfPresent(Bool.self, forKey: .isHidden) ?? false
+        isPaused = try c.decodeIfPresent(Bool.self, forKey: .isPaused) ?? false
     }
 }
 
