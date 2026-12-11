@@ -133,6 +133,8 @@ public struct WebSystem: Sendable {
     public private(set) var shedMolts: [ShedMolt] = []
     public private(set) var windowTethers: [WindowTether] = []
     public private(set) var isUniformCanopy: Bool = false
+    /// Overlay-local MacBook camera housing notch rectangle (nil on external / non-notch displays).
+    public private(set) var notchRect: Rect2? = nil
     private var sagDirectionY: Double = -1.0
     private var ambientWindTime: Double = 0
     private var needsPhysicsWake: Bool = true
@@ -170,7 +172,8 @@ public struct WebSystem: Sendable {
         territorySpan: TerritorySpan = .corner,
         species: SpiderSpecies,
         sizeScale: Double,
-        prebuildFraction: Double = 0.25
+        prebuildFraction: Double = 0.25,
+        notchRect: Rect2? = nil
     ) {
         nodes.removeAll()
         strands.removeAll()
@@ -180,7 +183,9 @@ public struct WebSystem: Sendable {
         shedMolts.removeAll()
         windowTethers.removeAll()
         patrolWaypoints.removeAll()
+        self.notchRect = notchRect
         kineticEnergy = 0
+        needsPhysicsWake = true
 
         let profile = species.profile
         // Fresh random seed on every build so every single web is genuinely unique!
@@ -196,7 +201,7 @@ public struct WebSystem: Sendable {
             buildCornerOrbWeb(in: bounds, corner: corner, profile: profile, sizeScale: sizeScale)
         } else {
             isUniformCanopy = true
-            buildUniformCanopyWeb(in: bounds, corner: corner, profile: profile, sizeScale: sizeScale)
+            buildUniformCanopyWeb(in: bounds, corner: corner, profile: profile, sizeScale: sizeScale, notchRect: notchRect)
         }
 
         setBuiltFraction(prebuildFraction)
@@ -263,32 +268,33 @@ public struct WebSystem: Sendable {
             ))
         }
 
-        let spokeCount = max(5, profile.spokeCount + (randUnit() < 0.35 ? -1 : (randUnit() > 0.65 ? 1 : 0)))
-        let ringCount = max(3, profile.ringCount + (randUnit() < 0.3 ? -1 : 0))
+        let spokeCount = max(5, profile.spokeCount + (randUnit() < 0.30 ? -1 : (randUnit() > 0.55 ? 2 : 0)))
+        let ringCount = max(4, profile.ringCount + (randUnit() < 0.30 ? -1 : (randUnit() > 0.65 ? 1 : 0)))
+        let radialCurveExp = randRange(1.06, 1.38)
         let sweep = corner.sweepAngles
         var ringNodes: [[Int]] = Array(repeating: [], count: spokeCount)
 
         for s in 0..<spokeCount {
             let frac = Double(s) / Double(spokeCount - 1)
-            let angleJitter = (s == 0 || s == spokeCount - 1) ? 0.0 : randRange(-0.085, 0.085)
+            let angleJitter = (s == 0 || s == spokeCount - 1) ? 0.0 : randRange(-0.11, 0.11)
             let angle = Math2D.lerp(sweep.start, sweep.end, t: frac) + angleJitter
             let dir = Vec2.fromAngle(angle)
 
             let outerPos: Vec2
             if s == 0 || s == spokeCount - 1 {
-                outerPos = bounds.clamped(cornerPt + dir * (radius * randRange(0.88, 1.06)), inset: 4)
+                outerPos = bounds.clamped(cornerPt + dir * (radius * randRange(0.86, 1.12)), inset: 4)
             } else {
-                let organic = randRange(0.76, 1.06)
-                outerPos = bounds.clamped(hubPos + dir * (radius * 0.72 * organic), inset: 42)
+                let organic = randRange(0.70, 1.12)
+                outerPos = bounds.clamped(hubPos + dir * (radius * 0.74 * organic), inset: 42)
             }
 
             var prevNodeIdx = hubNodeIndex
             for r in 1...ringCount {
-                let t = pow(Double(r) / Double(ringCount), randRange(1.16, 1.32))
+                let t = pow(Double(r) / Double(ringCount), radialCurveExp * randRange(0.95, 1.06))
                 var pos = Vec2.lerp(hubPos, outerPos, t: t)
                 let isOuter = (r == ringCount)
                 if !isOuter {
-                    pos += dir.perpendicular() * randRange(-3.2, 3.2)
+                    pos += dir.perpendicular() * randRange(-4.2, 4.2)
                 }
                 let nodeIdx = nodes.count
                 nodes.append(WebNode(id: nodeIdx, position: pos, isPinned: isOuter, isHub: false, ringIndex: r, spokeIndex: s, mass: isOuter ? 1.0 : 0.9))
@@ -311,12 +317,12 @@ public struct WebSystem: Sendable {
             let forward = (r % 2 == 0)
             let spokePairs: [Int] = forward ? Array(0..<(spokeCount - 1)) : Array((0..<(spokeCount - 1)).reversed())
             for s in spokePairs {
-                // Occasional organic gap on outermost interior spiral gives handmade realism
-                if !isOutermost && r > 1 && randUnit() < 0.06 { continue }
+                // Occasional organic gap on interior spirals gives handmade realism
+                if !isOutermost && r > 1 && randUnit() < 0.07 { continue }
                 let a = ringNodes[s][r]
                 let b = ringNodes[s + 1][r]
                 let strandId = strands.count
-                let sag = isOutermost ? profile.catenarySag * randRange(0.4, 0.7) : profile.catenarySag * randRange(0.7, 1.45)
+                let sag = isOutermost ? profile.catenarySag * randRange(0.55, 0.95) : profile.catenarySag * randRange(0.75, 1.55)
                 strands.append(WebStrand(
                     id: strandId, a: a, b: b,
                     restLength: nodes[a].position.distance(to: nodes[b].position),
@@ -326,102 +332,230 @@ public struct WebSystem: Sendable {
                 buildQueue.append(strandId)
             }
         }
+
+        // Secondary tension guy-wires anchoring outer web sectors to the monitor bezel + delicate diagonal cross-ties
+        if spokeCount >= 5 && ringCount >= 3 {
+            let edgeY = corner.isTop ? bounds.maxY : bounds.minY
+            let edgeX = corner.isLeft ? bounds.minX : bounds.maxX
+            let outerMidS = spokeCount / 2
+            let outerNode = ringNodes[outerMidS][ringCount - 1]
+            let topGuyPos = Vec2(x: Math2D.clamp(nodes[outerNode].position.x + randRange(-26, 26), min: bounds.minX + 6, max: bounds.maxX - 6), y: edgeY)
+            let sideGuyPos = Vec2(x: edgeX, y: Math2D.clamp(nodes[outerNode].position.y + randRange(-26, 26), min: bounds.minY + 6, max: bounds.maxY - 6))
+            for guyPos in [topGuyPos, sideGuyPos] {
+                let guyIdx = nodes.count
+                nodes.append(WebNode(id: guyIdx, position: guyPos, isPinned: true, isHub: false, ringIndex: ringCount, spokeIndex: -1, mass: 1.0))
+                let sid = strands.count
+                strands.append(WebStrand(
+                    id: sid, a: outerNode, b: guyIdx,
+                    restLength: nodes[outerNode].position.distance(to: guyPos),
+                    kind: .bridge, catenarySag: randRange(0.08, 0.16), isBuilt: false
+                ))
+                buildQueue.append(sid)
+            }
+
+            // 1–2 delicate diagonal silk cross-ties inside mid-rings for organic complexity
+            let tieCount = randUnit() < 0.5 ? 1 : 2
+            for _ in 0..<tieCount {
+                let sA = Int(randUnit() * Double(spokeCount - 1))
+                let rA = max(1, Int(randUnit() * Double(ringCount - 2)))
+                let nodeA = ringNodes[sA][rA]
+                let nodeB = ringNodes[sA + 1][min(ringCount - 1, rA + 1)]
+                let sid = strands.count
+                strands.append(WebStrand(
+                    id: sid, a: nodeA, b: nodeB,
+                    restLength: nodes[nodeA].position.distance(to: nodes[nodeB].position),
+                    kind: .bridge, catenarySag: randRange(0.10, 0.22), isBuilt: false
+                ))
+                buildQueue.append(sid)
+            }
+        }
     }
 
-    // MARK: - 2. Uniform Continuous Canopy Web (Half Top / Full Top / All Displays)
+    // MARK: - 2. Uniform Continuous Canopy Web (Half Top / Full Top / All Displays + MacBook Notch-Aware!)
 
     /// Builds ONE organic, continuous ceiling-draped cobweb canopy across the entire width using
-    /// angled radial fans & flowing scalloped arches — ZERO vertical skyscraper/building columns!
+    /// angled radial fans, flowing scalloped arches, inter-arch silk bridges, and MacBook notch cradling!
     private mutating func buildUniformCanopyWeb(
         in bounds: Rect2,
         corner: HomeCorner,
         profile: SpeciesProfile,
-        sizeScale: Double
+        sizeScale: Double,
+        notchRect: Rect2?
     ) {
         let edgeY = corner.isTop ? bounds.maxY : bounds.minY
         let sagDir: Double = corner.isTop ? -1.0 : 1.0
-        let width = bounds.width
         let baseDepth = Math2D.clamp(
-            (profile.prefersHammock ? 96.0 : 154.0) * (0.82 + 0.18 * sizeScale),
+            (profile.prefersHammock ? 98.0 : 162.0) * (0.82 + 0.18 * sizeScale),
             min: 76,
-            max: bounds.height - 62
+            max: bounds.height - 58
         )
         self.webRadius = baseDepth
 
-        // Randomized organic overlapping arches (variable widths, depths, and spoke counts per build!)
-        let archCount = max(3, min(10, Int(round(width / randRange(145, 195)))))
-        var splitPoints: [Double] = [bounds.minX + 6]
-        var weights: [Double] = []
-        for _ in 0..<archCount { weights.append(randRange(0.65, 1.45)) }
-        let totalW = weights.reduce(0, +)
-        var acc = 0.0
-        for w in weights {
-            acc += w
-            splitPoints.append(Math2D.lerp(bounds.minX + 6, bounds.maxX - 6, t: acc / totalW))
+        // Determine if a MacBook display notch sits along our top edge!
+        let activeNotch: Rect2? = {
+            guard corner.isTop, let n = notchRect, n.width > 20 else { return nil }
+            let clampedMinX = max(bounds.minX + 36, n.minX)
+            let clampedMaxX = min(bounds.maxX - 36, n.maxX)
+            guard clampedMaxX - clampedMinX > 24 else { return nil }
+            return Rect2(x: clampedMinX, y: n.y, width: clampedMaxX - clampedMinX, height: n.height)
+        }()
+
+        // Build arch specs: (leftX, rightX, isNotchCradle)
+        struct ArchSpec {
+            let leftX: Double
+            let rightX: Double
+            let isNotchCradle: Bool
+        }
+        var archSpecs: [ArchSpec] = []
+
+        func appendRandomArches(from x0: Double, to x1: Double) {
+            let spanW = x1 - x0
+            guard spanW > 28 else { return }
+            let count = max(1, min(6, Int(round(spanW / randRange(135, 195)))))
+            var weights: [Double] = []
+            for _ in 0..<count { weights.append(randRange(0.62, 1.48)) }
+            let totalW = weights.reduce(0, +)
+            var acc = 0.0
+            var prevX = x0
+            for (i, w) in weights.enumerated() {
+                acc += w
+                let nextX = (i == count - 1) ? x1 : Math2D.lerp(x0, x1, t: acc / totalW)
+                archSpecs.append(ArchSpec(leftX: prevX, rightX: nextX, isNotchCradle: false))
+                prevX = nextX
+            }
         }
 
-        let ringCount = profile.prefersHammock ? 4 : 5
+        if let notch = activeNotch {
+            appendRandomArches(from: bounds.minX + 6, to: notch.minX)
+            archSpecs.append(ArchSpec(leftX: notch.minX, rightX: notch.maxX, isNotchCradle: true))
+            appendRandomArches(from: notch.maxX, to: bounds.maxX - 6)
+        } else {
+            appendRandomArches(from: bounds.minX + 6, to: bounds.maxX - 6)
+        }
+
+        let archCount = archSpecs.count
+        let ringCount = profile.prefersHammock ? 4 : (randUnit() < 0.45 ? 5 : 6)
         var prevRightEdgeNodes: [Int] = []
         var prevRightAnchorIdx: Int? = nil
+        var prevArchGrid: [[Int]] = []
         var allArchColumnOrder: [[Int]] = []
 
         for a in 0..<archCount {
-            let leftX = splitPoints[a]
-            let rightX = splitPoints[a + 1]
+            let spec = archSpecs[a]
+            let leftX = spec.leftX
+            let rightX = spec.rightX
             let midX = (leftX + rightX) * 0.5
             let archWidth = rightX - leftX
-            let spokesPerArch = randUnit() < 0.4 ? 3 : (randUnit() < 0.75 ? 4 : 5)
+            let spokesPerArch = spec.isNotchCradle
+                ? 5
+                : (randUnit() < 0.30 ? 4 : (randUnit() < 0.72 ? 5 : 6))
 
-            let normPos = (Double(a) + 0.5) / Double(archCount)
-            let edgeBoost = (1.0 - sin(normPos * .pi)) * 0.22
-            let archDepth = min(bounds.height - 54, baseDepth * (0.64 + edgeBoost + randRange(0.0, 0.42)))
+            // If this arch cradles a MacBook notch, anchor flush to the notch's bottom bezel so nothing hides behind hardware!
+            let notchBottomY: Double
+            if spec.isNotchCradle, let notch = activeNotch {
+                notchBottomY = min(edgeY, max(bounds.minY + 90, notch.minY))
+            } else {
+                notchBottomY = edgeY
+            }
+            let localEdgeY = spec.isNotchCradle ? notchBottomY : edgeY
 
-            // Pin apex flush against the top (or bottom) edge — 0px gap!
+            let normPos = (Double(a) + 0.5) / Double(max(1, archCount))
+            let edgeBoost = (1.0 - sin(normPos * .pi)) * 0.24
+            let archDepth: Double
+            if spec.isNotchCradle {
+                // Lush scalloped hammock cradling right underneath the MacBook notch!
+                archDepth = min(bounds.height - 54, baseDepth * randRange(0.72, 0.96))
+            } else {
+                archDepth = min(bounds.height - 54, baseDepth * (0.60 + edgeBoost + randRange(0.0, 0.48)))
+            }
+
+            // Pin apex flush against top edge (or bottom of MacBook notch) — 0px gap!
             let apexPos = Vec2(
-                x: Math2D.clamp(midX + randRange(-archWidth * 0.22, archWidth * 0.22), min: leftX + 12, max: rightX - 12),
-                y: edgeY
+                x: Math2D.clamp(midX + randRange(-archWidth * 0.20, archWidth * 0.20), min: leftX + 10, max: rightX - 10),
+                y: localEdgeY
             )
             let apexIdx = nodes.count
             nodes.append(WebNode(id: apexIdx, position: apexPos, isPinned: true, isHub: false, ringIndex: 0, spokeIndex: a, mass: 1.0))
 
-            // Reuse neighbor's right anchor on shared arch boundaries so zero duplicate nodes/strands are created
+            var archStrands: [Int] = []
+
             let leftAnchorIdx: Int
-            if let shared = prevRightAnchorIdx {
+            if spec.isNotchCradle && notchBottomY < edgeY - 2.0 {
+                // Pin directly to the MacBook notch's bottom-left corner & tie a vertical guy-line up along the notch side!
+                leftAnchorIdx = nodes.count
+                nodes.append(WebNode(id: leftAnchorIdx, position: Vec2(x: leftX, y: notchBottomY), isPinned: true, isHub: false, ringIndex: 0, spokeIndex: a, mass: 1.0))
+                if let topSide = prevRightAnchorIdx {
+                    let guyId = strands.count
+                    strands.append(WebStrand(
+                        id: guyId, a: topSide, b: leftAnchorIdx,
+                        restLength: nodes[topSide].position.distance(to: nodes[leftAnchorIdx].position),
+                        kind: .anchor, catenarySag: 0.04, isBuilt: false
+                    ))
+                    archStrands.append(guyId)
+                }
+            } else if let shared = prevRightAnchorIdx {
                 leftAnchorIdx = shared
             } else {
                 leftAnchorIdx = nodes.count
-                nodes.append(WebNode(id: leftAnchorIdx, position: Vec2(x: leftX, y: edgeY), isPinned: true, isHub: false, ringIndex: 0, spokeIndex: a, mass: 1.0))
+                nodes.append(WebNode(id: leftAnchorIdx, position: Vec2(x: leftX, y: localEdgeY), isPinned: true, isHub: false, ringIndex: 0, spokeIndex: a, mass: 1.0))
             }
-            let rightAnchorIdx = nodes.count
-            nodes.append(WebNode(id: rightAnchorIdx, position: Vec2(x: rightX, y: edgeY), isPinned: true, isHub: false, ringIndex: 0, spokeIndex: a, mass: 1.0))
-            prevRightAnchorIdx = rightAnchorIdx
+
+            let rightAnchorIdx: Int
+            if spec.isNotchCradle && notchBottomY < edgeY - 2.0 {
+                // Pin to notch bottom-right corner & add top-right side anchor so the next arch starts cleanly at the top bar!
+                rightAnchorIdx = nodes.count
+                nodes.append(WebNode(id: rightAnchorIdx, position: Vec2(x: rightX, y: notchBottomY), isPinned: true, isHub: false, ringIndex: 0, spokeIndex: a, mass: 1.0))
+                let topRightNotchIdx = nodes.count
+                nodes.append(WebNode(id: topRightNotchIdx, position: Vec2(x: rightX, y: edgeY), isPinned: true, isHub: false, ringIndex: 0, spokeIndex: a, mass: 1.0))
+                let guyId = strands.count
+                strands.append(WebStrand(
+                    id: guyId, a: rightAnchorIdx, b: topRightNotchIdx,
+                    restLength: nodes[rightAnchorIdx].position.distance(to: nodes[topRightNotchIdx].position),
+                    kind: .anchor, catenarySag: 0.04, isBuilt: false
+                ))
+                archStrands.append(guyId)
+                prevRightAnchorIdx = topRightNotchIdx
+            } else {
+                rightAnchorIdx = nodes.count
+                nodes.append(WebNode(id: rightAnchorIdx, position: Vec2(x: rightX, y: localEdgeY), isPinned: true, isHub: false, ringIndex: 0, spokeIndex: a, mass: 1.0))
+                prevRightAnchorIdx = rightAnchorIdx
+            }
 
             var archGrid: [[Int]] = Array(repeating: [], count: spokesPerArch)
-            var archStrands: [Int] = []
+            let canReusePrevEdge = !prevRightEdgeNodes.isEmpty && !spec.isNotchCradle && !(a > 0 && archSpecs[a - 1].isNotchCradle)
 
             for s in 0..<spokesPerArch {
                 let sFrac = Double(s) / Double(spokesPerArch - 1)
                 let targetX = Math2D.lerp(leftX, rightX, t: sFrac)
-                let spokeDepth = archDepth * (0.62 + 0.40 * sin(sFrac * .pi) * randRange(0.82, 1.18))
+                let spokeDepth = archDepth * (0.58 + 0.44 * sin(sFrac * .pi) * randRange(0.78, 1.22))
                 let outerPos = Vec2(
-                    x: Math2D.clamp(targetX + randRange(-14, 14), min: bounds.minX + 6, max: bounds.maxX - 6),
-                    y: Math2D.clamp(edgeY + sagDir * spokeDepth, min: bounds.minY + 46, max: bounds.maxY - 6)
+                    x: Math2D.clamp(targetX + randRange(-16, 16), min: bounds.minX + 6, max: bounds.maxX - 6),
+                    y: Math2D.clamp(localEdgeY + sagDir * spokeDepth, min: bounds.minY + 46, max: localEdgeY - 4)
                 )
 
                 var prevIdx = (s == 0) ? leftAnchorIdx : ((s == spokesPerArch - 1) ? rightAnchorIdx : apexIdx)
                 let spokeRoot = nodes[prevIdx].position
+                let spokeExp = randRange(1.04, 1.32)
                 for r in 1...ringCount {
                     let nodeIdx: Int
-                    if s == 0 && !prevRightEdgeNodes.isEmpty && r - 1 < prevRightEdgeNodes.count {
+                    if s == 0 && canReusePrevEdge && r - 1 < prevRightEdgeNodes.count {
                         nodeIdx = prevRightEdgeNodes[r - 1]
                     } else {
-                        let t = pow(Double(r) / Double(ringCount), randRange(1.08, 1.28))
-                        let organicShift = Vec2(x: randRange(-4.5, 4.5), y: randRange(-3.0, 3.0))
+                        let t = pow(Double(r) / Double(ringCount), spokeExp)
+                        let organicShift = Vec2(x: randRange(-5.2, 5.2), y: randRange(-3.6, 3.6))
                         let rawPos = Vec2.lerp(spokeRoot, outerPos, t: t) + organicShift
-                        let pos = Vec2(
+                        var pos = Vec2(
                             x: Math2D.clamp(rawPos.x, min: bounds.minX + 2, max: bounds.maxX - 2),
-                            y: Math2D.clamp(rawPos.y, min: bounds.minY + 46, max: bounds.maxY)
+                            y: Math2D.clamp(rawPos.y, min: bounds.minY + 46, max: localEdgeY)
                         )
+                        // Never let organic jitter push a node behind the MacBook camera notch hardware!
+                        if let notch = activeNotch, pos.x > notch.minX && pos.x < notch.maxX && pos.y > notch.minY {
+                            if spec.isNotchCradle {
+                                pos.y = notch.minY
+                            } else {
+                                pos.x = (pos.x - notch.minX) < (notch.maxX - pos.x) ? notch.minX : notch.maxX
+                            }
+                        }
                         let isPinned = (r == ringCount && (a == 0 && s == 0 || a == archCount - 1 && s == spokesPerArch - 1))
                         nodeIdx = nodes.count
                         nodes.append(WebNode(
@@ -431,7 +565,7 @@ public struct WebSystem: Sendable {
                     }
                     archGrid[s].append(nodeIdx)
 
-                    if !(s == 0 && !prevRightEdgeNodes.isEmpty) {
+                    if !(s == 0 && canReusePrevEdge) {
                         let strandId = strands.count
                         strands.append(WebStrand(
                             id: strandId, a: prevIdx, b: nodeIdx,
@@ -449,7 +583,7 @@ public struct WebSystem: Sendable {
                 let isOuterEdge = (r == ringCount - 1)
                 for s in 0..<(spokesPerArch - 1) {
                     // Occasional organic missing inner cross-strand breaks grid uniformity!
-                    if !isOuterEdge && r > 0 && randUnit() < 0.09 { continue }
+                    if !isOuterEdge && r > 0 && randUnit() < 0.10 { continue }
                     let nodeA = archGrid[s][r]
                     let nodeB = archGrid[s + 1][r]
                     let strandId = strands.count
@@ -457,14 +591,50 @@ public struct WebSystem: Sendable {
                         id: strandId, a: nodeA, b: nodeB,
                         restLength: nodes[nodeA].position.distance(to: nodes[nodeB].position),
                         kind: isOuterEdge ? .anchor : .spiral,
-                        catenarySag: isOuterEdge ? randRange(0.16, 0.28) : randRange(0.08, 0.19),
+                        catenarySag: isOuterEdge ? randRange(0.18, 0.32) : randRange(0.08, 0.21),
                         isBuilt: false
                     ))
                     archStrands.append(strandId)
                 }
             }
 
+            // Delicate diagonal sub-filament inside wider arches for layered cobweb complexity
+            if spokesPerArch >= 4 && ringCount >= 4 && randUnit() < 0.65 {
+                let sDiag = Int(randUnit() * Double(spokesPerArch - 2))
+                let rDiag = 1 + Int(randUnit() * Double(ringCount - 3))
+                let nA = archGrid[sDiag][rDiag]
+                let nB = archGrid[sDiag + 1][rDiag + 1]
+                let diagId = strands.count
+                strands.append(WebStrand(
+                    id: diagId, a: nA, b: nB,
+                    restLength: nodes[nA].position.distance(to: nodes[nB].position),
+                    kind: .bridge, catenarySag: randRange(0.12, 0.24), isBuilt: false
+                ))
+                archStrands.append(diagId)
+            }
+
+            // Gossamer inter-arch cross-bridges swooping between adjacent arches (and linking notch cradle to neighbors!)
+            if !prevArchGrid.isEmpty && prevArchGrid.count >= 2 && archGrid.count >= 2 {
+                let prevSpoke = prevArchGrid[prevArchGrid.count - 2]
+                let currSpoke = archGrid[1]
+                let bridgeRing = min(ringCount - 1, max(1, ringCount - 2))
+                if bridgeRing < prevSpoke.count && bridgeRing < currSpoke.count {
+                    let bA = prevSpoke[bridgeRing]
+                    let bB = currSpoke[bridgeRing]
+                    let bridgeId = strands.count
+                    strands.append(WebStrand(
+                        id: bridgeId, a: bA, b: bB,
+                        restLength: nodes[bA].position.distance(to: nodes[bB].position),
+                        kind: .bridge,
+                        catenarySag: randRange(0.20, 0.34),
+                        isBuilt: false
+                    ))
+                    archStrands.append(bridgeId)
+                }
+            }
+
             prevRightEdgeNodes = archGrid[spokesPerArch - 1]
+            prevArchGrid = archGrid
             allArchColumnOrder.append(archStrands)
 
             let midSpoke = spokesPerArch / 2
@@ -740,6 +910,9 @@ public struct WebSystem: Sendable {
         }
         retreatPosition += delta
         cornerAnchor += delta
+        if let n = notchRect {
+            notchRect = Rect2(x: n.x + delta.x, y: n.y + delta.y, width: n.width, height: n.height)
+        }
         needsPhysicsWake = true
     }
 

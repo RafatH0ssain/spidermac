@@ -2,6 +2,8 @@ import Foundation
 
 public struct WorldSimulation: Sendable {
     public var bounds: Rect2
+    /// Optional overlay-local MacBook camera notch rectangle (nil on external / non-notch displays).
+    public var notchRect: Rect2? = nil
     public var settings: SpiderSettings
     public var stats: SpiderStats
     public var web: WebSystem
@@ -34,9 +36,11 @@ public struct WorldSimulation: Sendable {
         bounds: Rect2,
         settings: SpiderSettings = SpiderSettings(),
         stats: SpiderStats = SpiderStats(),
-        prebuildWebFraction: Double = 0.25
+        prebuildWebFraction: Double = 0.25,
+        notchRect: Rect2? = nil
     ) {
         self.bounds = bounds
+        self.notchRect = notchRect
         var syncedSettings = settings
         if let firstSlot = syncedSettings.activeRoster.first {
             syncedSettings.species = firstSlot.resolvedSpecies(in: syncedSettings.customSpiders)
@@ -46,11 +50,12 @@ public struct WorldSimulation: Sendable {
         self.web = WebSystem()
         self.web.generateLayout(
             in: bounds,
-            corner: settings.homeCorner,
-            territorySpan: settings.territorySpan,
-            species: settings.species,
-            sizeScale: settings.sizeScale,
-            prebuildFraction: prebuildWebFraction
+            corner: syncedSettings.homeCorner,
+            territorySpan: syncedSettings.territorySpan,
+            species: syncedSettings.species,
+            sizeScale: syncedSettings.sizeScale,
+            prebuildFraction: prebuildWebFraction,
+            notchRect: notchRect
         )
         let startHeading = settings.homeCorner.inwardDiagonal.angle
         self.spider = SpiderAgent(position: self.web.hubPosition, heading: startHeading, agentIndex: 0)
@@ -212,9 +217,10 @@ public struct WorldSimulation: Sendable {
         }
     }
 
-    public mutating func resize(bounds newBounds: Rect2) {
-        guard newBounds != bounds, newBounds.width > 80, newBounds.height > 80 else { return }
+    public mutating func resize(bounds newBounds: Rect2, notchRect newNotch: Rect2? = nil) {
+        guard (newBounds != bounds || newNotch != notchRect), newBounds.width > 80, newBounds.height > 80 else { return }
         bounds = newBounds
+        notchRect = newNotch
         rebuildWeb(prebuildFraction: 0.25)
     }
 
@@ -288,7 +294,8 @@ public struct WorldSimulation: Sendable {
             territorySpan: settings.territorySpan,
             species: settings.species,
             sizeScale: settings.sizeScale,
-            prebuildFraction: prebuildFraction
+            prebuildFraction: prebuildFraction,
+            notchRect: notchRect
         )
         let heading = settings.homeCorner.inwardDiagonal.angle
         spider = SpiderAgent(position: web.hubPosition, heading: heading, agentIndex: 0)
@@ -321,6 +328,9 @@ public struct WorldSimulation: Sendable {
     /// Translates all world coordinates when the overlay window temporarily expands or shrinks (e.g. full-screen Option-drag!).
     public mutating func shiftOrigin(by delta: Vec2, newBounds: Rect2) {
         bounds = newBounds
+        if let n = notchRect {
+            notchRect = Rect2(x: n.x + delta.x, y: n.y + delta.y, width: n.width, height: n.height)
+        }
         web.shiftAllCoordinates(by: delta)
         bugs.shiftAllCoordinates(by: delta)
         spider.shiftAllCoordinates(by: delta)

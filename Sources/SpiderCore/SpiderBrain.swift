@@ -980,9 +980,15 @@ public struct SpiderAgent: Sendable {
         eyeSquint = Math2D.lerp(eyeSquint, desiredSquint, t: min(1.0, dt * 7.0))
         headTilt = Math2D.lerp(headTilt, desiredHeadTilt, t: min(1.0, dt * 6.0))
 
-        // Keep spider body AND all 8 legs strictly inside the overlay window so it NEVER gets sliced off at an edge!
+        // Keep spider body AND all 8 legs strictly inside the overlay window AND clear of any MacBook camera notch!
         if !allowOutOfBounds {
             position = bounds.clamped(position, inset: legSafeMargin)
+            if let notch = web.notchRect, notch.minY < bounds.maxY - 2.0 {
+                let clearY = max(bounds.minY + legSafeMargin, notch.minY - 16.0)
+                if position.x > notch.minX - 14.0 && position.x < notch.maxX + 14.0 && position.y > clearY {
+                    position.y = clearY
+                }
+            }
         }
 
         // Only apply spider weight to the web while moving so perched spiders allow WebSystem to enter true physics sleep!

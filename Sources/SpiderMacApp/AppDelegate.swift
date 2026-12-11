@@ -39,12 +39,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         self.lastSavedStats = savedStats
         let overlayRect = computeOverlayFrame(for: savedSettings) ?? NSRect(x: 0, y: 0, width: 400, height: 400)
         let localBounds = Rect2(x: 0, y: 0, width: Double(overlayRect.width), height: Double(overlayRect.height))
+        let notchRect = computeNotchRect(in: overlayRect, territorySpan: savedSettings.territorySpan)
 
         simulation = WorldSimulation(
             bounds: localBounds,
             settings: savedSettings,
             stats: savedStats,
-            prebuildWebFraction: 0.25
+            prebuildWebFraction: 0.25,
+            notchRect: notchRect
         )
 
         viewModel = SpiderAppViewModel(settings: savedSettings, stats: savedStats)
@@ -137,6 +139,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         return NSScreen.screens.first { $0.frame.contains(mouse) } ?? overlayWindow?.screen ?? NSScreen.main ?? NSScreen.screens.first
     }
 
+    /// Detects the MacBook display camera notch in overlay-local coordinates using native AppKit safeAreaInsets & auxiliaryTop areas.
+    private func computeNotchRect(in overlayFrame: NSRect, territorySpan: TerritorySpan) -> Rect2? {
+        let screens: [NSScreen]
+        if territorySpan == .allMonitors {
+            screens = NSScreen.screens
+        } else if let target = overlayWindow?.screen ?? NSScreen.screens.first ?? NSScreen.main {
+            screens = [target]
+        } else {
+            screens = []
+        }
+
+        for screen in screens {
+            let topInset = screen.safeAreaInsets.top
+            guard topInset > 4.0,
+                  let auxLeft = screen.auxiliaryTopLeftArea,
+                  let auxRight = screen.auxiliaryTopRightArea else {
+                continue
+            }
+            let notchMinX = auxLeft.maxX
+            let notchMaxX = auxRight.minX
+            guard notchMaxX - notchMinX > 20.0 else { continue }
+            let notchBottomY = screen.frame.maxY - topInset
+            let globalNotch = NSRect(x: notchMinX, y: notchBottomY, width: notchMaxX - notchMinX, height: topInset)
+            let expandedOverlay = overlayFrame.insetBy(dx: 0, dy: -topInset - 6)
+            guard expandedOverlay.intersects(globalNotch) else { continue }
+            return Rect2(
+                x: Double(globalNotch.minX - overlayFrame.minX),
+                y: Double(globalNotch.minY - overlayFrame.minY),
+                width: Double(globalNotch.width),
+                height: Double(globalNotch.height)
+            )
+        }
+        return nil
+    }
+
     private func cancelActiveDrag() {
         canvasView?.cancelActiveDrag()
         isGlobalTwoFingerDragging = false
@@ -180,6 +217,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 self.preDragWindowFrame = nil
                 self.overlayWindow?.setFrame(newFrame, display: false)
                 self.simulation.bounds = Rect2(x: 0, y: 0, width: Double(newFrame.width), height: Double(newFrame.height))
+                self.simulation.notchRect = self.computeNotchRect(in: newFrame, territorySpan: newSettings.territorySpan)
             }
 
             self.simulation.applySettings(newSettings)
@@ -518,7 +556,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         isExpandedForDrag = false
         preDragWindowFrame = nil
         window.setFrame(frame, display: false)
-        simulation.resize(bounds: Rect2(x: 0, y: 0, width: Double(frame.width), height: Double(frame.height)))
+        let notch = computeNotchRect(in: frame, territorySpan: simulation.settings.territorySpan)
+        simulation.resize(bounds: Rect2(x: 0, y: 0, width: Double(frame.width), height: Double(frame.height)), notchRect: notch)
         updateOverlayVisibility()
         canvasView?.needsDisplay = true
     }

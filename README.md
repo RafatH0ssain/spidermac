@@ -25,7 +25,7 @@ Package a drag-to-Applications DMG with `./scripts/build-dmg.sh` (`dist/SpiderMa
 - **5 Distinct Species + 3 Quick Palettes Each** — Orb Weaver, Jumping Spider, Ink Minimal, Radioactive Origin, and Suit Spider, each with its own silhouette, AI personality, idle quirks, and 3 one-click color palettes in the menu bar.
 - **Spider Studio (Custom Spiders)** — Design your own spiders with custom colors, back markings, leg styles, or imported PNG sprites (with optional animated 8-leg IK), plus JSON import/export.
 - **Colony Mode (1–3 Spiders)** — Spawn any mix of built-in or custom spiders (including 3× of the same species) with independent AI, bug-claiming, and collision separation.
-- **Organic Web Physics** — Per-build randomized corner orb webs or continuous top-edge canopies across Corner, Half Top, Full Top, or All Displays, with damped silk plucking, tearing, repairs, and active window-edge silk tethers.
+- **Organic Web Physics** — Per-build randomized corner orb webs or continuous top-edge canopies (MacBook notch-aware, anchoring and draping cleanly around the camera housing) across Corner, Half Top, Full Top, or All Displays, with inter-arch silk bridges, damped plucking, tearing, repairs, and active window-edge silk tethers.
 - **10 Desktop Bugs** — Gnats, mosquitoes, moths, fireflies, ladybugs, dragonflies, butterflies, bumblebees, Golden Beetles (auto-repair torn silk), and Glitch Bugs.
 - **Minimal CPU & RAM** — Territory-sized overlay window, batched CoreGraphics paths, and automatic 0-FPS idle sleep when settled or auto-hidden during fullscreen apps and screen sharing.
 
