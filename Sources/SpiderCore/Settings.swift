@@ -268,6 +268,7 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
     public var ambientBugsEnabled: Bool
     public var bugFrequency: Double
     public var interactiveDragEnabled: Bool
+    public var trackpadGesturesEnabled: Bool
     public var stayWhereDropped: Bool
     public var isHidden: Bool
     public var isPaused: Bool
@@ -290,6 +291,7 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
         ambientBugsEnabled: Bool = true,
         bugFrequency: Double = 1.0,
         interactiveDragEnabled: Bool = true,
+        trackpadGesturesEnabled: Bool = true,
         stayWhereDropped: Bool = false,
         isHidden: Bool = false,
         isPaused: Bool = false
@@ -312,6 +314,7 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
         self.ambientBugsEnabled = ambientBugsEnabled
         self.bugFrequency = bugFrequency
         self.interactiveDragEnabled = interactiveDragEnabled
+        self.trackpadGesturesEnabled = trackpadGesturesEnabled
         self.stayWhereDropped = stayWhereDropped
         self.isHidden = isHidden
         self.isPaused = isPaused
@@ -341,6 +344,7 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
         ambientBugsEnabled = try c.decodeIfPresent(Bool.self, forKey: .ambientBugsEnabled) ?? true
         bugFrequency = try c.decodeIfPresent(Double.self, forKey: .bugFrequency) ?? 1.0
         interactiveDragEnabled = try c.decodeIfPresent(Bool.self, forKey: .interactiveDragEnabled) ?? true
+        trackpadGesturesEnabled = try c.decodeIfPresent(Bool.self, forKey: .trackpadGesturesEnabled) ?? true
         stayWhereDropped = try c.decodeIfPresent(Bool.self, forKey: .stayWhereDropped) ?? false
         isHidden = try c.decodeIfPresent(Bool.self, forKey: .isHidden) ?? false
         isPaused = try c.decodeIfPresent(Bool.self, forKey: .isPaused) ?? false

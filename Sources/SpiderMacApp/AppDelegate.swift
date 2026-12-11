@@ -260,6 +260,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.canvasView?.needsDisplay = true
         }
 
+        canvas.onDragDelta = { [weak self] delta in
+            guard let self else { return }
+            let currentPos: Vec2
+            if let bugId = self.simulation.draggedBugId,
+               let bug = self.simulation.bugs.bugs.first(where: { $0.id == bugId }) {
+                currentPos = bug.position
+            } else {
+                currentPos = self.simulation.spider.position
+            }
+            let next = self.simulation.bounds.clamped(currentPos + delta, inset: 12)
+            self.simulation.updateInteractiveDrag(to: next)
+            self.canvasView?.needsDisplay = true
+        }
+
+        canvas.onPinchMagnify = { [weak self] mag in
+            guard let self else { return }
+            let nextScale = Math2D.clamp(self.simulation.settings.sizeScale + mag * 0.65, min: 0.7, max: 1.5)
+            self.viewModel.update(animated: false) { $0.sizeScale = nextScale }
+        }
+
+        canvas.onTwistRotate = { [weak self] degrees in
+            guard let self else { return }
+            let radians = degrees * .pi / 180.0
+            self.simulation.spider.heading = Math2D.normalizeAngle(self.simulation.spider.heading + radians * 1.4)
+            self.updateTimerCadence()
+            self.canvasView?.needsDisplay = true
+        }
+
+        canvas.onTrackpadDoubleTap = { [weak self] _ in
+            guard let self else { return }
+            if self.simulation.settings.hapticsEnabled {
+                NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
+            }
+            self.simulation.triggerPlayfulReaction()
+            self.updateTimerCadence()
+            self.canvasView?.needsDisplay = true
+        }
+
         canvas.onDragEnded = { [weak self] in
             guard let self, let window = self.overlayWindow else { return }
             self.isDraggingSpider = false
@@ -463,9 +501,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let flags = NSEvent.modifierFlags
             simulation.isLureActive = flags.contains(.control)
 
-            if simulation.settings.interactiveDragEnabled {
-                let optionHeld = flags.contains(.option)
-                let shouldCapture = isDraggingSpider || (optionHeld && simulation.isCursorOverDraggable(localPt))
+            let canOptionDrag = simulation.settings.interactiveDragEnabled && flags.contains(.option)
+            let canTrackpadGesture = simulation.settings.trackpadGesturesEnabled && NSEvent.pressedMouseButtons == 0
+            if canOptionDrag || canTrackpadGesture || isDraggingSpider {
+                let shouldCapture = isDraggingSpider || simulation.isCursorOverDraggable(localPt)
                 if window.ignoresMouseEvents == shouldCapture {
                     window.ignoresMouseEvents = !shouldCapture
                 }

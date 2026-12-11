@@ -202,6 +202,27 @@ public struct SpiderAgent: Sendable {
         activity = .leaping(start: position, target: target, progress: 0, duration: duration, arcHeight: arcHeight)
     }
 
+    /// Triggers a playful signature reaction when the user double-taps or twists the spider on the trackpad.
+    public mutating func triggerPlayfulReaction(species: SpiderSpecies, web: inout WebSystem, bounds: Rect2) {
+        switch species {
+        case .orbWeaver:
+            web.shakeWebDefense(intensity: 4.0)
+            hopVelocity = 95.0
+        case .jumpingSpider:
+            activity = .waving(timer: 1.8)
+            hopVelocity = 120.0
+        case .inkMinimal:
+            spawnInkRipple()
+            heading = Math2D.normalizeAngle(heading + 0.6)
+        case .radioactiveOrigin:
+            bioPulse = 1.0
+            hopVelocity = 115.0
+        case .suitSpider:
+            let dest = bounds.clamped(position + Vec2.fromAngle(heading, length: 95), inset: 48)
+            launchLeap(to: dest)
+        }
+    }
+
     public mutating func fireVenom(at target: Vec2, stats: inout SpiderStats) {
         let dir = (target - position).normalized
         guard dir.lengthSquared > 0.01 else { return }

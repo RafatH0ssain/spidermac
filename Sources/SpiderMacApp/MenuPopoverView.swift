@@ -373,6 +373,10 @@ struct MenuPopoverView: View {
                     get: { viewModel.settings.interactiveDragEnabled },
                     set: { v in viewModel.update { $0.interactiveDragEnabled = v } }
                 ))
+                alignedToggle("Trackpad Gestures", isOn: Binding(
+                    get: { viewModel.settings.trackpadGesturesEnabled },
+                    set: { v in viewModel.update { $0.trackpadGesturesEnabled = v } }
+                ))
                 alignedToggle("Stay Where Dropped", isOn: Binding(
                     get: { viewModel.settings.stayWhereDropped },
                     set: { v in viewModel.update { $0.stayWhereDropped = v } }
@@ -395,7 +399,7 @@ struct MenuPopoverView: View {
                 ))
             }
 
-            Text("⌥⌘S hide · ⌥⌘B bug · Hold ⌃ firefly lure")
+            Text("⌥⌘S hide · ⌥⌘B bug · ⌃ lure · 2-finger drag/pinch/twist")
                 .font(.system(size: 10))
                 .foregroundStyle(.tertiary)
                 .padding(.top, 2)

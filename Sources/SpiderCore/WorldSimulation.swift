@@ -306,6 +306,10 @@ public struct WorldSimulation: Sendable {
         spider.releaseDangle()
     }
 
+    public mutating func triggerPlayfulReaction() {
+        spider.triggerPlayfulReaction(species: settings.species, web: &web, bounds: bounds)
+    }
+
     public var needsActiveRendering: Bool {
         if settings.isHidden || settings.isPaused { return false }
         if isLureActive && bounds.contains(cursorPosition) { return true }

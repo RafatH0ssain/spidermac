@@ -36,9 +36,16 @@ final class SpiderCanvasView: NSView {
 
     var onDragBegan: ((Vec2) -> Void)?
     var onDragMoved: ((Vec2) -> Void)?
+    var onDragDelta: ((Vec2) -> Void)?
     var onDragEnded: (() -> Void)?
 
+    // Native MacBook Trackpad Gesture Callbacks
+    var onPinchMagnify: ((Double) -> Void)?
+    var onTwistRotate: ((Double) -> Void)?
+    var onTrackpadDoubleTap: ((Vec2) -> Void)?
+
     private var isDraggingSpider = false
+    private var isTwoFingerDragging = false
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -65,6 +72,7 @@ final class SpiderCanvasView: NSView {
 
     func cancelActiveDrag() {
         isDraggingSpider = false
+        isTwoFingerDragging = false
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -73,7 +81,10 @@ final class SpiderCanvasView: NSView {
         renderSimulation?(ctx, bounds, isDarkAppearance)
     }
 
+    // MARK: - Option-Drag (Mouse)
+
     override func mouseDown(with event: NSEvent) {
+        guard event.modifierFlags.contains(.option) else { return }
         let local = convert(event.locationInWindow, from: nil)
         let pt = Vec2(x: Double(local.x), y: Double(local.y))
         if hitTestSpider?(pt) == true {
@@ -92,5 +103,60 @@ final class SpiderCanvasView: NSView {
         guard isDraggingSpider else { return }
         isDraggingSpider = false
         onDragEnded?()
+    }
+
+    // MARK: - Native MacBook Trackpad Gestures
+
+    /// 2-Finger Trackpad Drag: behaves identically to Option-drag (grabs spider or bug, drags smoothly, releases on lift!).
+    override func scrollWheel(with event: NSEvent) {
+        // Only respond to real trackpad precise gestures; ignore momentum coasting after finger lift
+        guard event.hasPreciseScrollingDeltas, event.momentumPhase.isEmpty else {
+            return
+        }
+
+        let local = convert(event.locationInWindow, from: nil)
+        let pt = Vec2(x: Double(local.x), y: Double(local.y))
+
+        switch event.phase {
+        case .began:
+            if !isDraggingSpider && hitTestSpider?(pt) == true {
+                isTwoFingerDragging = true
+                onDragBegan?(pt)
+            }
+        case .changed:
+            if !isTwoFingerDragging && !isDraggingSpider && hitTestSpider?(pt) == true {
+                isTwoFingerDragging = true
+                onDragBegan?(pt)
+            }
+            if isTwoFingerDragging {
+                let invert: Double = event.isDirectionInvertedFromDevice ? 1.0 : -1.0
+                let dx = Double(event.scrollingDeltaX) * 1.4 * invert
+                let dy = -Double(event.scrollingDeltaY) * 1.4 * invert
+                onDragDelta?(Vec2(x: dx, y: dy))
+            }
+        case .ended, .cancelled:
+            if isTwoFingerDragging {
+                isTwoFingerDragging = false
+                onDragEnded?()
+            }
+        default:
+            break
+        }
+    }
+
+    /// 2-Finger Pinch: smoothly resizes the spider live!
+    override func magnify(with event: NSEvent) {
+        onPinchMagnify?(Double(event.magnification))
+    }
+
+    /// 2-Finger Twist: spins the spider playfully!
+    override func rotate(with event: NSEvent) {
+        onTwistRotate?(Double(event.rotation))
+    }
+
+    /// 2-Finger Double-Tap: triggers a playful leap or species quirk!
+    override func smartMagnify(with event: NSEvent) {
+        let local = convert(event.locationInWindow, from: nil)
+        onTrackpadDoubleTap?(Vec2(x: Double(local.x), y: Double(local.y)))
     }
 }
