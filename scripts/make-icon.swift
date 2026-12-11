@@ -1,5 +1,7 @@
 #!/usr/bin/env swift
 import AppKit
+import ImageIO
+import UniformTypeIdentifiers
 
 /// Generates a clean native macOS app icon (.iconset) for SpiderMac.app with zero binary repo bloat.
 let args = CommandLine.arguments
@@ -23,17 +25,18 @@ let sizes: [(Int, String)] = [
     (1024, "icon_512x512@2x.png")
 ]
 
+let cs = CGColorSpace(name: CGColorSpace.sRGB)!
 for (px, filename) in sizes {
     let s = CGFloat(px)
-    guard let rep = NSBitmapImageRep(
-        bitmapDataPlanes: nil, pixelsWide: px, pixelsHigh: px,
-        bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-        colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+    guard let ctx = CGContext(
+        data: nil,
+        width: px,
+        height: px,
+        bitsPerComponent: 8,
+        bytesPerRow: 0,
+        space: cs,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
     ) else { continue }
-
-    NSGraphicsContext.saveGraphicsState()
-    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-    guard let ctx = NSGraphicsContext.current?.cgContext else { continue }
 
     // macOS squircle backdrop (deep obsidian-cobalt gradient)
     let inset = s * 0.08
@@ -43,7 +46,6 @@ for (px, filename) in sizes {
     ctx.addPath(bgPath)
     ctx.clip()
 
-    let cs = CGColorSpaceCreateDeviceRGB()
     let grad = CGGradient(
         colorsSpace: cs,
         colors: [
@@ -108,9 +110,9 @@ for (px, filename) in sizes {
     ctx.closePath()
     ctx.fillPath()
 
-    NSGraphicsContext.restoreGraphicsState()
-
-    if let data = rep.representation(using: .png, properties: [:]) {
-        try data.write(to: outDir.appendingPathComponent(filename))
+    if let cgImage = ctx.makeImage(),
+       let dest = CGImageDestinationCreateWithURL(outDir.appendingPathComponent(filename) as CFURL, UTType.png.identifier as CFString, 1, nil) {
+        CGImageDestinationAddImage(dest, cgImage, nil)
+        CGImageDestinationFinalize(dest)
     }
 }

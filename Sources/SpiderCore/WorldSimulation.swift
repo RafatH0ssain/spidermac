@@ -45,7 +45,7 @@ public struct WorldSimulation: Sendable {
             prebuildFraction: prebuildWebFraction
         )
         let startHeading = settings.homeCorner.inwardDiagonal.angle
-        self.spider = SpiderAgent(position: self.web.hubPosition, heading: startHeading)
+        self.spider = SpiderAgent(position: self.web.hubPosition, heading: startHeading, agentIndex: 0)
         self.spider.ik.reset(
             bodyPosition: self.web.hubPosition,
             heading: startHeading,
@@ -68,25 +68,136 @@ public struct WorldSimulation: Sendable {
 
         companions.removeAll()
         for (i, sp) in desiredCompanions.enumerated() {
-            let wp = perchForSpider(index: i + 1, total: roster.count)
-            let h = settings.homeCorner.inwardDiagonal.angle
-            var agent = SpiderAgent(position: wp, heading: h)
-            agent.ik.reset(bodyPosition: wp, heading: h, species: sp, sizeScale: settings.sizeScale * 0.94, web: web)
+            let idx = i + 1
+            let wp = perchForSpider(index: idx, total: roster.count)
+            let h = Math2D.normalizeAngle(settings.homeCorner.inwardDiagonal.angle + Double(idx) * 0.85)
+            var agent = SpiderAgent(position: wp, heading: h, agentIndex: idx)
+            agent.ik.reset(
+                bodyPosition: wp,
+                heading: h,
+                species: sp,
+                sizeScale: settings.sizeScale * agent.scaleMultiplier,
+                web: web
+            )
             companions.append((agent: agent, species: sp))
         }
+        resolveSpiderCollisions()
     }
 
     private func perchForSpider(index: Int, total: Int) -> Vec2 {
+        let inset = min(min(bounds.width, bounds.height) * 0.22, 48.0 * max(0.7, settings.sizeScale))
         if web.patrolWaypoints.count >= total && total > 1 {
             // Spread spiders evenly across distinct canopy arches so they never overlap!
             let step = Double(web.patrolWaypoints.count - 1) / Double(total - 1)
             let wpIdx = min(web.patrolWaypoints.count - 1, Int(round(Double(index) * step)))
-            return web.patrolWaypoints[wpIdx]
+            let candidate = bounds.clamped(web.patrolWaypoints[wpIdx], inset: inset)
+            if index == 0 || candidate.distance(to: web.hubPosition) >= 68.0 * max(0.7, settings.sizeScale) {
+                return candidate
+            }
         }
-        if index == 0 { return web.hubPosition }
-        let angle = Double(index) * 1.35 + (settings.homeCorner.isLeft ? -0.6 : 2.5)
-        let offset = Vec2.fromAngle(angle, length: 78.0 * settings.sizeScale)
-        return bounds.clamped(web.hubPosition + offset, inset: 48)
+        if index == 0 { return bounds.clamped(web.hubPosition, inset: inset) }
+        // In compact Corner mode, fan companions out cleanly along the inward quadrant so all 3 are distinct!
+        let inward = settings.homeCorner.inwardDiagonal.angle
+        let spreadAngle = inward + (index % 2 == 1 ? -0.78 : 0.78) + Double(index / 2) * 0.25
+        let radius = (88.0 + Double(index - 1) * 26.0) * max(0.75, settings.sizeScale)
+        let offset = Vec2.fromAngle(spreadAngle, length: radius)
+        return bounds.clamped(web.hubPosition + offset, inset: inset)
+    }
+
+    /// Hard post-step pairwise collision solver: guarantees colony spiders can NEVER stack into 1 spider!
+    private mutating func resolveSpiderCollisions() {
+        guard !companions.isEmpty else { return }
+        let minDist = 48.0 * max(0.7, settings.sizeScale)
+        let legSafeMargin = min(min(bounds.width, bounds.height) * 0.22, 42.0 * max(0.5, settings.sizeScale))
+
+        func isExempt(_ activity: SpiderActivity) -> Bool {
+            switch activity {
+            case .dangling, .peeking, .menuBarPeeking: return true
+            default: return false
+            }
+        }
+
+        func separatePair(_ a: inout Vec2, _ b: inout Vec2, fallbackAngle: Double) -> Bool {
+            let diff = b - a
+            let d = diff.length
+            guard d < minDist else { return false }
+            let dir = d > 0.05 ? (diff / d) : Vec2.fromAngle(fallbackAngle)
+            let deficit = minDist - d
+            let half = deficit * 0.52
+            a = bounds.clamped(a - dir * half, inset: legSafeMargin)
+            b = bounds.clamped(b + dir * half, inset: legSafeMargin)
+
+            // If one spider hit a screen edge/corner, push the other spider the remaining distance so they never compress!
+            let newDiff = b - a
+            let newD = newDiff.length
+            if newD < minDist {
+                let rem = minDist - newD + 1.0
+                let inward = (bounds.center - a).normalized
+                let pushDir = newD > 0.05 ? (newDiff / newD) : inward
+                let tryB = bounds.clamped(b + pushDir * rem, inset: legSafeMargin)
+                if tryB.distance(to: a) >= minDist - 0.5 {
+                    b = tryB
+                } else {
+                    a = bounds.clamped(a - pushDir * rem, inset: legSafeMargin)
+                }
+            }
+            return true
+        }
+
+        var movedPrimary = false
+        var movedCompanions = Array(repeating: false, count: companions.count)
+
+        for _ in 0..<4 {
+            // Primary vs each companion
+            if !isExempt(spider.activity) {
+                for i in companions.indices where !isExempt(companions[i].agent.activity) {
+                    if separatePair(&spider.position, &companions[i].agent.position, fallbackAngle: Double(i + 1) * 2.094) {
+                        movedPrimary = true
+                        movedCompanions[i] = true
+                    }
+                }
+            }
+            // Companion vs companion
+            if companions.count >= 2 {
+                for i in 0..<(companions.count - 1) where !isExempt(companions[i].agent.activity) {
+                    for j in (i + 1)..<companions.count where !isExempt(companions[j].agent.activity) {
+                        var posA = companions[i].agent.position
+                        var posB = companions[j].agent.position
+                        if separatePair(&posA, &posB, fallbackAngle: Double(i + j + 1) * 1.73) {
+                            companions[i].agent.position = posA
+                            companions[j].agent.position = posB
+                            movedCompanions[i] = true
+                            movedCompanions[j] = true
+                        }
+                    }
+                }
+            }
+        }
+
+        if movedPrimary {
+            spider.ik.update(
+                bodyPosition: spider.position,
+                heading: spider.heading,
+                velocity: spider.velocity,
+                species: settings.species,
+                sizeScale: settings.sizeScale,
+                posture: .normal,
+                web: web,
+                dt: 0.001
+            )
+        }
+        for i in companions.indices where movedCompanions[i] {
+            companions[i].agent.ik.update(
+                bodyPosition: companions[i].agent.position,
+                heading: companions[i].agent.heading,
+                velocity: companions[i].agent.velocity,
+                species: companions[i].species,
+                sizeScale: settings.sizeScale * companions[i].agent.scaleMultiplier,
+                posture: .normal,
+                web: web,
+                dt: 0.001
+            )
+        }
     }
 
     public mutating func resize(bounds newBounds: Rect2) {
@@ -140,7 +251,7 @@ public struct WorldSimulation: Sendable {
             prebuildFraction: prebuildFraction
         )
         let heading = settings.homeCorner.inwardDiagonal.angle
-        spider = SpiderAgent(position: web.hubPosition, heading: heading)
+        spider = SpiderAgent(position: web.hubPosition, heading: heading, agentIndex: 0)
         spider.ik.reset(
             bodyPosition: web.hubPosition,
             heading: heading,
@@ -179,7 +290,7 @@ public struct WorldSimulation: Sendable {
                 bodyPosition: companions[i].agent.position,
                 heading: companions[i].agent.heading,
                 species: companions[i].species,
-                sizeScale: settings.sizeScale * 0.92,
+                sizeScale: settings.sizeScale * companions[i].agent.scaleMultiplier,
                 web: web
             )
         }
@@ -195,8 +306,6 @@ public struct WorldSimulation: Sendable {
             sizeScale: settings.sizeScale,
             web: web
         )
-        companions.removeAll()
-        syncCompanions()
     }
 
     /// Anchors a fresh local web right where the user dropped the spider (when Stay Where Dropped is enabled).
@@ -351,9 +460,12 @@ public struct WorldSimulation: Sendable {
 
         let totalSpiders = 1 + companions.count
         var claimedStrands: Set<Int> = []
+        var claimedBugIds: Set<Int> = []
         if case .weaving(let id, _, _) = spider.activity { claimedStrands.insert(id) }
+        if case .hunting(let bugId, _) = spider.activity { claimedBugIds.insert(bugId) }
         for comp in companions {
             if case .weaving(let id, _, _) = comp.agent.activity { claimedStrands.insert(id) }
+            if case .hunting(let bugId, _) = comp.agent.activity { claimedBugIds.insert(bugId) }
         }
 
         let companionPositions = companions.map { $0.agent.position }
@@ -368,6 +480,7 @@ public struct WorldSimulation: Sendable {
             homePerch: primaryPerch,
             otherSpiders: companionPositions,
             claimedStrands: claimedStrands,
+            claimedBugIds: claimedBugIds,
             vibrations: vibrations,
             settings: settings,
             web: &web,
@@ -375,12 +488,13 @@ public struct WorldSimulation: Sendable {
             stats: &stats
         )
         if case .weaving(let id, _, _) = spider.activity { claimedStrands.insert(id) }
+        if case .hunting(let bugId, _) = spider.activity { claimedBugIds.insert(bugId) }
 
-        // Step companion spiders with distinct perches, claimed strands, and personal-space separation!
+        // Step companion spiders with distinct perches, claimed strands/bugs, and personal-space separation!
         for i in companions.indices {
             var compSettings = settings
             compSettings.species = companions[i].species
-            compSettings.sizeScale = settings.sizeScale * 0.94
+            compSettings.sizeScale = settings.sizeScale * companions[i].agent.scaleMultiplier
 
             var others = [spider.position]
             for j in companions.indices where j != i {
@@ -397,6 +511,7 @@ public struct WorldSimulation: Sendable {
                 homePerch: compPerch,
                 otherSpiders: others,
                 claimedStrands: claimedStrands,
+                claimedBugIds: claimedBugIds,
                 vibrations: vibrations,
                 settings: compSettings,
                 web: &web,
@@ -404,7 +519,11 @@ public struct WorldSimulation: Sendable {
                 stats: &stats
             )
             if case .weaving(let id, _, _) = companions[i].agent.activity { claimedStrands.insert(id) }
+            if case .hunting(let bugId, _) = companions[i].agent.activity { claimedBugIds.insert(bugId) }
         }
+
+        // Hard pairwise separation guarantee so 2 or 3 spiders NEVER merge into 1!
+        resolveSpiderCollisions()
 
         // Growth & Molting: every 8 bugs caught (by primary or companions) leaves a translucent shed molt!
         if stats.bugsCaught / 8 > prevBugsCaught / 8 {

@@ -55,7 +55,7 @@ enum SpiderRenderer {
 
         // 5. Render companion spiders (Colony Mode) + primary spider
         for companion in sim.companions {
-            drawSpider(agent: companion.agent, species: companion.species, scale: sim.settings.sizeScale * 0.92, elapsedTime: sim.elapsedTime, in: ctx, isDarkMode: isDarkMode)
+            drawSpider(agent: companion.agent, species: companion.species, scale: sim.settings.sizeScale * companion.agent.scaleMultiplier, elapsedTime: sim.elapsedTime, in: ctx, isDarkMode: isDarkMode)
         }
         drawSpider(agent: sim.spider, species: sim.settings.species, scale: sim.settings.sizeScale, elapsedTime: sim.elapsedTime, in: ctx, isDarkMode: isDarkMode)
 

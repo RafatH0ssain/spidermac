@@ -232,10 +232,11 @@ public struct BugSystem: Sendable {
         }
     }
 
-    public func nearestTrappedBug(to position: Vec2) -> DesktopBug? {
+    public func nearestTrappedBug(to position: Vec2, excluding claimedIds: Set<Int> = []) -> DesktopBug? {
         var best: DesktopBug? = nil
         var bestDistSq = Double.infinity
         for bug in bugs {
+            guard !claimedIds.contains(bug.id) else { continue }
             switch bug.state {
             case .trapped, .wrapped:
                 let dSq = bug.position.distanceSquared(to: position)

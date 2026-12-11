@@ -200,4 +200,194 @@ final class SpiderBrainTests: XCTestCase {
             }
         }
     }
+
+    func testThreeIdenticalSpidersNeverMergeAndActIndependently() {
+        let configs: [(TerritorySpan, Rect2)] = [
+            (.corner, Rect2(x: 0, y: 0, width: 400, height: 400)),
+            (.fullTop, Rect2(x: 0, y: 0, width: 1000, height: 320))
+        ]
+
+        for species in SpiderSpecies.allCases {
+            for (span, bounds) in configs {
+                var sim = WorldSimulation(
+                    bounds: bounds,
+                    settings: SpiderSettings(
+                        species: species,
+                        activeSpecies: [species, species, species],
+                        homeCorner: .topRight,
+                        territorySpan: span,
+                        ambientBugsEnabled: false
+                    ),
+                    prebuildWebFraction: 1.0
+                )
+                XCTAssertEqual(sim.companions.count, 2)
+                XCTAssertNotEqual(sim.spider.personalitySeed, sim.companions[0].agent.personalitySeed)
+                XCTAssertNotEqual(sim.companions[0].agent.personalitySeed, sim.companions[1].agent.personalitySeed)
+
+                var sawDifferentActivities = false
+                var minObservedDist = Double.infinity
+
+                for _ in 0..<300 {
+                    sim.step(dt: 1.0 / 36.0)
+                    let agents = [sim.spider, sim.companions[0].agent, sim.companions[1].agent]
+
+                    // Check non-exempt pairwise separation on every single frame
+                    for a in 0..<3 {
+                        for b in (a + 1)..<3 {
+                            let exemptA: Bool = {
+                                if case .peeking = agents[a].activity { return true }
+                                if case .menuBarPeeking = agents[a].activity { return true }
+                                return false
+                            }()
+                            let exemptB: Bool = {
+                                if case .peeking = agents[b].activity { return true }
+                                if case .menuBarPeeking = agents[b].activity { return true }
+                                return false
+                            }()
+                            if !exemptA && !exemptB {
+                                let d = agents[a].position.distance(to: agents[b].position)
+                                minObservedDist = min(minObservedDist, d)
+                            }
+                        }
+                    }
+
+                    if agents[0].activity != agents[1].activity || agents[1].activity != agents[2].activity {
+                        sawDifferentActivities = true
+                    }
+                }
+
+                XCTAssertGreaterThanOrEqual(
+                    minObservedDist, 36.0,
+                    "3x \(species.rawValue) in \(span.rawValue) merged too close (minDist=\(minObservedDist))"
+                )
+                XCTAssertTrue(
+                    sawDifferentActivities,
+                    "3x \(species.rawValue) in \(span.rawValue) moved in lockstep instead of acting independently"
+                )
+            }
+        }
+    }
+
+    func testThreeIdenticalSpidersFlankFireflyLureWithoutStacking() {
+        var sim = WorldSimulation(
+            bounds: Rect2(x: 0, y: 0, width: 600, height: 400),
+            settings: SpiderSettings(
+                species: .jumpingSpider,
+                activeSpecies: [.jumpingSpider, .jumpingSpider, .jumpingSpider],
+                homeCorner: .topRight,
+                territorySpan: .halfTop,
+                ambientBugsEnabled: false
+            ),
+            prebuildWebFraction: 1.0
+        )
+        sim.isLureActive = true
+        sim.updateCursor(to: Vec2(x: 300, y: 200), dt: 1.0 / 36.0)
+
+        var minDist = Double.infinity
+        for _ in 0..<180 {
+            sim.step(dt: 1.0 / 36.0)
+            let positions = [sim.spider.position, sim.companions[0].agent.position, sim.companions[1].agent.position]
+            for a in 0..<3 {
+                for b in (a + 1)..<3 {
+                    minDist = min(minDist, positions[a].distance(to: positions[b]))
+                }
+            }
+        }
+        XCTAssertGreaterThanOrEqual(minDist, 36.0, "3x identical spiders stacked on top of each other during Firefly Lure")
+    }
+
+    func testTwoSpidersClaimDifferentTrappedBugs() {
+        var sim = WorldSimulation(
+            bounds: Rect2(x: 0, y: 0, width: 900, height: 320),
+            settings: SpiderSettings(
+                species: .orbWeaver,
+                activeSpecies: [.orbWeaver, .orbWeaver],
+                homeCorner: .topRight,
+                territorySpan: .fullTop,
+                ambientBugsEnabled: false
+            ),
+            prebuildWebFraction: 1.0
+        )
+        let activeSpirals = sim.web.strands.filter { $0.kind == .spiral && $0.isActive }
+        guard activeSpirals.count >= 2 else {
+            XCTFail("Expected at least 2 active spiral strands")
+            return
+        }
+        let pos1 = sim.web.nodes[activeSpirals.first!.a].position
+        let pos2 = sim.web.nodes[activeSpirals.last!.a].position
+
+        let bug1 = sim.spawnBug(kind: .gnat)
+        sim.bugs.beginDrag(id: bug1.id, at: pos1)
+        _ = sim.bugs.endDrag(id: bug1.id, web: &sim.web)
+
+        let bug2 = sim.spawnBug(kind: .moth)
+        sim.bugs.beginDrag(id: bug2.id, at: pos2)
+        _ = sim.bugs.endDrag(id: bug2.id, web: &sim.web)
+
+        sim.step(dt: 1.0 / 36.0)
+        sim.step(dt: 1.0 / 36.0)
+
+        if case .hunting(let idA, _) = sim.spider.activity,
+           case .hunting(let idB, _) = sim.companions[0].agent.activity {
+            XCTAssertNotEqual(idA, idB, "Two spiders should claim different trapped bugs instead of piling on one")
+        } else {
+            XCTFail("Expected both spiders to hunt separate trapped bugs, got \(sim.spider.activity) and \(sim.companions[0].agent.activity)")
+        }
+    }
+
+    func testAllTenBugSpeciesSpawnAndGoldenBeetleRepairsTornStrands() {
+        XCTAssertEqual(BugKind.allCases.count, 10)
+        var sim = WorldSimulation(
+            bounds: Rect2(x: 0, y: 0, width: 500, height: 400),
+            settings: SpiderSettings(species: .orbWeaver, homeCorner: .topRight, ambientBugsEnabled: false),
+            prebuildWebFraction: 1.0
+        )
+        for kind in BugKind.allCases {
+            let bug = sim.spawnBug(kind: kind)
+            XCTAssertEqual(bug.kind, kind)
+        }
+        XCTAssertEqual(sim.bugs.bugs.count, 10)
+        for _ in 0..<20 {
+            sim.step(dt: 1.0 / 36.0)
+        }
+
+        // Tear a spiral strand with a fast swipe, trap a Golden Beetle right next to the spider, and verify catching it repairs torn strands
+        if let spiralToTear = sim.web.strands.first(where: { $0.kind == .spiral && $0.isActive }) {
+            let a = sim.web.nodes[spiralToTear.a].position
+            let b = sim.web.nodes[spiralToTear.b].position
+            let mid = Vec2.lerp(a, b, t: 0.5)
+            let perp = (b - a).perpendicular().normalized * 25.0
+            _ = sim.web.interactWithCursor(from: mid - perp, to: mid + perp, speed: 2600.0)
+        }
+        XCTAssertNotNil(sim.web.nextStrandToRepair(), "Fast swipe should tear a spiral strand before Golden Beetle test")
+
+        let repairedBefore = sim.stats.strandsRepaired
+        let beetle = sim.spawnBug(kind: .goldenBeetle)
+        if let spiral = sim.web.strands.first(where: { $0.kind == .spiral && $0.isActive }) {
+            let p = sim.web.nodes[spiral.a].position
+            sim.spider.position = p
+            sim.bugs.beginDrag(id: beetle.id, at: p)
+            _ = sim.bugs.endDrag(id: beetle.id, web: &sim.web)
+            sim.spider.activity = .hunting(bugId: beetle.id, wrapProgress: 0.9)
+            for _ in 0..<20 {
+                sim.step(dt: 1.0 / 36.0)
+            }
+            XCTAssertGreaterThan(sim.stats.strandsRepaired, repairedBefore, "Catching a Golden Beetle should repair torn web strands")
+        }
+    }
+
+    func testSettingsCodablePreservesThreeIdenticalSpeciesRoster() throws {
+        let original = SpiderSettings(
+            species: .suitSpider,
+            activeSpecies: [.suitSpider, .suitSpider, .suitSpider],
+            homeCorner: .topLeft,
+            territorySpan: .fullTop,
+            trackpadGesturesEnabled: true
+        )
+        let data = try JSONEncoder().encode(original)
+        let decoded = try JSONDecoder().decode(SpiderSettings.self, from: data)
+        XCTAssertEqual(decoded.activeSpecies, [.suitSpider, .suitSpider, .suitSpider])
+        XCTAssertEqual(decoded.species, .suitSpider)
+        XCTAssertTrue(decoded.trackpadGesturesEnabled)
+    }
 }
