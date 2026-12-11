@@ -10,6 +10,14 @@ enum SpiderRenderer {
     private static let venomCoreColor = CGColor(srgbRed: 0.65, green: 1.0, blue: 0.78, alpha: 0.96)
     private static let inkRippleDarkBase = CGColor(srgbRed: 0.94, green: 0.95, blue: 0.97, alpha: 1.0)
     private static let inkRippleLightBase = CGColor(srgbRed: 0.08, green: 0.09, blue: 0.12, alpha: 1.0)
+    private static let silkHaloColor = CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1.0)
+    @MainActor private static let fireflyGradient: CGGradient = {
+        let colors = [
+            CGColor(srgbRed: 1.0, green: 0.88, blue: 0.30, alpha: 0.90),
+            CGColor(srgbRed: 1.0, green: 0.88, blue: 0.30, alpha: 0.0)
+        ] as CFArray
+        return CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB)!, colors: colors, locations: [0.0, 1.0])!
+    }()
 
     private static let orbWeaverFemur = CGColor(srgbRed: 0.10, green: 0.07, blue: 0.05, alpha: 0.98)
     private static let orbWeaverTibia = CGColor(srgbRed: 0.07, green: 0.05, blue: 0.04, alpha: 0.98)
@@ -152,11 +160,13 @@ enum SpiderRenderer {
         let anchorAlpha = CGFloat(Math2D.clamp(opacity * 0.68, min: 0.08, max: 0.92))
         let spokeAlpha = CGFloat(Math2D.clamp(opacity * 0.58, min: 0.08, max: 0.90))
         let spiralAlpha = CGFloat(Math2D.clamp(opacity * 0.44, min: 0.08, max: 0.85))
-        let spiralWidth: CGFloat = sim.settings.species == .suitSpider ? 0.95 : 0.62
+        let spokeWidth: CGFloat = 0.85
+        let spiralWidth = spokeWidth * 0.70
 
         let anchorPath = CGMutablePath()
         let spokePath = CGMutablePath()
         let spiralPath = CGMutablePath()
+        let spiralBeadPath = CGMutablePath()
         let bridgePath = CGMutablePath()
         var glowingIndices: [Int] = []
 
@@ -170,6 +180,19 @@ enum SpiderRenderer {
             let a = web.nodes[strand.a].position
             let b = web.nodes[strand.b].position
             let ctrl = web.controlPoint(for: strand)
+            if strand.kind == .spiral {
+                let chord = a.distance(to: b)
+                let curveLength = chord + a.distance(to: ctrl) + ctrl.distance(to: b)
+                let beadCount = max(1, Int(ceil(curveLength / 13.0)))
+                // lazy: beads are rebuilt every active frame; cache per web build if profiling shows cost.
+                for beadIndex in 0...beadCount {
+                    let t = Double(beadIndex) / Double(beadCount)
+                    let oneMinusT = 1.0 - t
+                    let point = a * (oneMinusT * oneMinusT) + ctrl * (2.0 * oneMinusT * t) + b * (t * t)
+                    let r = 0.55
+                    spiralBeadPath.addEllipse(in: CGRect(x: point.x - r, y: point.y - r, width: r * 2, height: r * 2))
+                }
+            }
             let p: CGMutablePath
             switch strand.kind {
             case .anchor: p = anchorPath
@@ -185,21 +208,63 @@ enum SpiderRenderer {
             ctx.setStrokeColor(CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: anchorAlpha))
             ctx.setLineWidth(1.1)
             ctx.addPath(anchorPath)
+            ctx.saveGState()
+            ctx.setStrokeColor(silkHaloColor)
+            ctx.setAlpha(anchorAlpha * 0.26)
+            ctx.setLineWidth(2.2)
+            ctx.addPath(anchorPath)
+            ctx.strokePath()
+            ctx.restoreGState()
+            ctx.setStrokeColor(CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: anchorAlpha))
+            ctx.setLineWidth(1.1)
+            ctx.addPath(anchorPath)
             ctx.strokePath()
         }
         if !spokePath.isEmpty {
             ctx.setStrokeColor(CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: spokeAlpha))
-            ctx.setLineWidth(0.85)
+            ctx.setLineWidth(spokeWidth)
+            ctx.saveGState()
+            ctx.setStrokeColor(silkHaloColor)
+            ctx.setAlpha(spokeAlpha * 0.26)
+            ctx.setLineWidth(spokeWidth + 0.55)
+            ctx.addPath(spokePath)
+            ctx.strokePath()
+            ctx.restoreGState()
+            ctx.setStrokeColor(CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: spokeAlpha))
+            ctx.setLineWidth(spokeWidth)
             ctx.addPath(spokePath)
             ctx.strokePath()
         }
         if !spiralPath.isEmpty {
             ctx.setStrokeColor(CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: spiralAlpha))
             ctx.setLineWidth(spiralWidth)
+            ctx.saveGState()
+            ctx.setStrokeColor(silkHaloColor)
+            ctx.setAlpha(spiralAlpha * 0.26)
+            ctx.setLineWidth(spiralWidth + 0.55)
             ctx.addPath(spiralPath)
             ctx.strokePath()
+            ctx.restoreGState()
+            ctx.setStrokeColor(CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: spiralAlpha))
+            ctx.setLineWidth(spiralWidth)
+            ctx.addPath(spiralPath)
+            ctx.strokePath()
+            if !spiralBeadPath.isEmpty {
+                ctx.setFillColor(CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: CGFloat(0.5 * opacity)))
+                ctx.addPath(spiralBeadPath)
+                ctx.fillPath()
+            }
         }
         if !bridgePath.isEmpty {
+            ctx.setStrokeColor(CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: spokeAlpha * 0.9))
+            ctx.setLineWidth(0.95)
+            ctx.saveGState()
+            ctx.setStrokeColor(silkHaloColor)
+            ctx.setAlpha(spokeAlpha * 0.9 * 0.26)
+            ctx.setLineWidth(2.05)
+            ctx.addPath(bridgePath)
+            ctx.strokePath()
+            ctx.restoreGState()
             ctx.setStrokeColor(CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: spokeAlpha * 0.9))
             ctx.setLineWidth(0.95)
             ctx.addPath(bridgePath)
@@ -219,11 +284,22 @@ enum SpiderRenderer {
                 min: 0.08,
                 max: 0.96
             ))
+            let width = strand.kind == .anchor ? 1.1 : (strand.kind == .spoke ? spokeWidth : spiralWidth)
             ctx.setStrokeColor(CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: alpha))
-            ctx.setLineWidth(strand.kind == .anchor ? 1.1 : (strand.kind == .spoke ? 0.85 : spiralWidth))
-            ctx.beginPath()
-            ctx.move(to: CGPoint(x: a.x, y: a.y))
-            ctx.addQuadCurve(to: CGPoint(x: b.x, y: b.y), control: CGPoint(x: ctrl.x, y: ctrl.y))
+            ctx.setLineWidth(width)
+            let strandPath = CGMutablePath()
+            strandPath.move(to: CGPoint(x: a.x, y: a.y))
+            strandPath.addQuadCurve(to: CGPoint(x: b.x, y: b.y), control: CGPoint(x: ctrl.x, y: ctrl.y))
+            ctx.saveGState()
+            ctx.setStrokeColor(silkHaloColor)
+            ctx.setAlpha(alpha * 0.26)
+            ctx.setLineWidth(width + 0.55)
+            ctx.addPath(strandPath)
+            ctx.strokePath()
+            ctx.restoreGState()
+            ctx.setStrokeColor(CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: alpha))
+            ctx.setLineWidth(width)
+            ctx.addPath(strandPath)
             ctx.strokePath()
         }
 
@@ -283,9 +359,45 @@ enum SpiderRenderer {
         // Orb Weaver cached silk cocoons tucked near corner
         for cocoon in web.cachedCocoons {
             let fade = Math2D.clamp(cocoon.life / 30.0, min: 0.2, max: 1.0)
-            ctx.setFillColor(CGColor(srgbRed: 0.92, green: 0.94, blue: 0.96, alpha: CGFloat(0.65 * fade * opacity)))
+            ctx.setFillColor(CGColor(srgbRed: 0.92, green: 0.94, blue: 0.96, alpha: CGFloat(0.85 * fade * opacity)))
             let r = CGFloat(cocoon.radius)
-            ctx.fillEllipse(in: CGRect(x: cocoon.position.x - r, y: cocoon.position.y - r * 0.72, width: r * 2, height: r * 1.44))
+            let cocoonRect = CGRect(x: cocoon.position.x - r, y: cocoon.position.y - r * 0.72, width: r * 2, height: r * 1.44)
+            ctx.fillEllipse(in: cocoonRect)
+            ctx.setStrokeColor(CGColor(srgbRed: 0.30, green: 0.33, blue: 0.38, alpha: CGFloat(0.45 * fade * opacity)))
+            ctx.setLineWidth(0.6)
+            ctx.strokeEllipse(in: cocoonRect)
+            ctx.saveGState()
+            ctx.addEllipse(in: cocoonRect)
+            ctx.clip()
+            ctx.setStrokeColor(CGColor(srgbRed: 0.36, green: 0.40, blue: 0.46, alpha: CGFloat(0.6 * fade * opacity)))
+            ctx.setLineWidth(0.55)
+            for offset in [-0.38, 0.0, 0.38] as [CGFloat] {
+                ctx.beginPath()
+                ctx.move(to: CGPoint(x: cocoon.position.x - r, y: cocoon.position.y + offset * r - r * 0.72))
+                ctx.addLine(to: CGPoint(x: cocoon.position.x + r, y: cocoon.position.y + offset * r + r * 0.72))
+                ctx.strokePath()
+            }
+            ctx.restoreGState()
+
+            if let nearest = web.nodes.min(by: { $0.position.distanceSquared(to: cocoon.position) < $1.position.distanceSquared(to: cocoon.position) }) {
+                let threadAlpha = CGFloat(opacity * 0.55 * fade)
+                let top = Vec2(x: cocoon.position.x, y: cocoon.position.y + r * 0.72)
+                ctx.beginPath()
+                ctx.move(to: CGPoint(x: top.x, y: top.y))
+                ctx.addLine(to: CGPoint(x: nearest.position.x, y: nearest.position.y))
+                ctx.saveGState()
+                ctx.setStrokeColor(silkHaloColor)
+                ctx.setAlpha(threadAlpha * 0.26)
+                ctx.setLineWidth(1.8)
+                ctx.strokePath()
+                ctx.restoreGState()
+                ctx.setStrokeColor(CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: threadAlpha))
+                ctx.setLineWidth(0.7)
+                ctx.beginPath()
+                ctx.move(to: CGPoint(x: top.x, y: top.y))
+                ctx.addLine(to: CGPoint(x: nearest.position.x, y: nearest.position.y))
+                ctx.strokePath()
+            }
         }
 
         // Window-edge silk tethers (stretch & snap dynamically when user moves active app windows!)
@@ -300,6 +412,15 @@ enum SpiderRenderer {
             if !tetherPath.isEmpty {
                 ctx.setStrokeColor(CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: CGFloat(opacity * 0.56)))
                 ctx.setLineWidth(0.8)
+                ctx.saveGState()
+                ctx.setStrokeColor(silkHaloColor)
+                ctx.setAlpha(CGFloat(opacity * 0.56 * 0.45))
+                ctx.setLineWidth(1.9)
+                ctx.addPath(tetherPath)
+                ctx.strokePath()
+                ctx.restoreGState()
+                ctx.setStrokeColor(CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: CGFloat(opacity * 0.56)))
+                ctx.setLineWidth(0.8)
                 ctx.addPath(tetherPath)
                 ctx.strokePath()
             }
@@ -310,11 +431,19 @@ enum SpiderRenderer {
             guard thread.anchorNode < web.nodes.count else { continue }
             let anchor = web.nodes[thread.anchorNode].position
             let fade = Math2D.clamp(thread.life / 7.0, min: 0, max: 1)
+            let threadPath = CGMutablePath()
+            threadPath.move(to: CGPoint(x: anchor.x, y: anchor.y))
+            threadPath.addLine(to: CGPoint(x: thread.tip.x, y: thread.tip.y))
+            ctx.saveGState()
+            ctx.setStrokeColor(silkHaloColor)
+            ctx.setAlpha(CGFloat(opacity * 0.55 * fade * 0.45))
+            ctx.setLineWidth(1.8)
+            ctx.addPath(threadPath)
+            ctx.strokePath()
+            ctx.restoreGState()
             ctx.setStrokeColor(CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: CGFloat(opacity * 0.55 * fade)))
             ctx.setLineWidth(0.7)
-            ctx.beginPath()
-            ctx.move(to: CGPoint(x: anchor.x, y: anchor.y))
-            ctx.addLine(to: CGPoint(x: thread.tip.x, y: thread.tip.y))
+            ctx.addPath(threadPath)
             ctx.strokePath()
         }
     }
@@ -322,6 +451,17 @@ enum SpiderRenderer {
     private static func drawSilkLine(from a: Vec2, to b: Vec2, sim: WorldSimulation, isDarkMode: Bool, in ctx: CGContext) {
         let baseColor = silkBaseColor(for: sim, isDarkMode: isDarkMode)
         let alpha = CGFloat(Math2D.clamp(sim.settings.webOpacity * 0.62, min: 0.16, max: 0.88))
+        ctx.setStrokeColor(CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: alpha))
+        ctx.setLineWidth(0.85)
+        ctx.beginPath()
+        ctx.move(to: CGPoint(x: a.x, y: a.y))
+        ctx.addLine(to: CGPoint(x: b.x, y: b.y))
+        ctx.saveGState()
+        ctx.setStrokeColor(silkHaloColor)
+        ctx.setAlpha(alpha * 0.26)
+        ctx.setLineWidth(1.95)
+        ctx.strokePath()
+        ctx.restoreGState()
         ctx.setStrokeColor(CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: alpha))
         ctx.setLineWidth(0.85)
         ctx.beginPath()
@@ -474,11 +614,17 @@ enum SpiderRenderer {
         }
     }
 
-    private static func drawFireflyLure(at pt: Vec2, time: Double, in ctx: CGContext) {
-        let pulse = 0.65 + 0.35 * sin(time * 9.0)
-        let outerR = CGFloat(10.0 + pulse * 4.0)
-        ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.85, blue: 0.25, alpha: CGFloat(0.24 * pulse)))
-        ctx.fillEllipse(in: CGRect(x: pt.x - outerR, y: pt.y - outerR, width: outerR * 2, height: outerR * 2))
+    @MainActor private static func drawFireflyLure(at pt: Vec2, time: Double, in ctx: CGContext) {
+        let flicker = (sin(time * 9.0) + 0.5 * sin(time * 23.0)) / 1.5
+        let outerR = CGFloat(26.0 * (1.0 + 0.08 * flicker))
+        ctx.drawRadialGradient(
+            fireflyGradient,
+            startCenter: CGPoint(x: pt.x, y: pt.y),
+            startRadius: 0,
+            endCenter: CGPoint(x: pt.x, y: pt.y),
+            endRadius: outerR,
+            options: [.drawsAfterEndLocation]
+        )
         ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.96, blue: 0.62, alpha: 0.95))
         ctx.fillEllipse(in: CGRect(x: pt.x - 3.0, y: pt.y - 3.0, width: 6.0, height: 6.0))
     }
@@ -712,7 +858,7 @@ enum SpiderRenderer {
             let tibiaPath = CGMutablePath()
             let tarsusPath = CGMutablePath()
             let jointPath = CGMutablePath()
-            let jr = ls.femurW * 0.52
+            let jr = ls.tibiaW * 0.575
 
             for leg in spider.ik.legs {
                 let hip = Vec2(x: leg.worldHip.x, y: leg.worldHip.y + spider.hopOffset)
@@ -764,7 +910,17 @@ enum SpiderRenderer {
             ctx.strokePath()
 
             if let jc = ls.jointColor, !jointPath.isEmpty {
-                ctx.setFillColor(jc)
+                let components = jc.components ?? [0, 0, 0, 1]
+                let red = components.count > 2 ? components[0] : components[0]
+                let green = components.count > 2 ? components[1] : components[0]
+                let blue = components.count > 2 ? components[2] : components[0]
+                let alpha = components.count > 3 ? components[3] : 1.0
+                ctx.setFillColor(CGColor(
+                    srgbRed: red * 0.82 + 0.18,
+                    green: green * 0.82 + 0.18,
+                    blue: blue * 0.82 + 0.18,
+                    alpha: alpha
+                ))
                 ctx.addPath(jointPath)
                 ctx.fillPath()
             }
