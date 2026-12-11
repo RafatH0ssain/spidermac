@@ -18,6 +18,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statsSyncCounter: Int = 0
     private var isAutoHiddenForFullscreen: Bool = false
     private var isDraggingSpider: Bool = false
+    private var isExpandedForDrag: Bool = false
+    private var preDragWindowFrame: NSRect? = nil
 
     private let settingsKey = "spidermac.settings.v2"
     private let statsKey = "spidermac.stats.v2"
@@ -141,19 +143,76 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         canvas.simulation = simulation
 
         canvas.onDragBegan = { [weak self] pt in
-            guard let self else { return }
+            guard let self, let window = self.overlayWindow else { return }
             self.isDraggingSpider = true
-            self.simulation.beginSpiderDrag(at: pt)
+
+            // Temporarily expand overlay to full screen so user can drag/dangle spider ANYWHERE on screen!
+            let screen = NSScreen.main ?? NSScreen.screens.first!
+            let fullFrame = screen.visibleFrame
+            let oldFrame = window.frame
+            self.preDragWindowFrame = oldFrame
+
+            if oldFrame != fullFrame {
+                let delta = Vec2(
+                    x: Double(oldFrame.origin.x - fullFrame.origin.x),
+                    y: Double(oldFrame.origin.y - fullFrame.origin.y)
+                )
+                self.isExpandedForDrag = true
+                window.setFrame(fullFrame, display: false)
+                self.simulation.shiftOrigin(
+                    by: delta,
+                    newBounds: Rect2(x: 0, y: 0, width: Double(fullFrame.width), height: Double(fullFrame.height))
+                )
+                self.simulation.beginSpiderDrag(at: pt + delta)
+            } else {
+                self.simulation.beginSpiderDrag(at: pt)
+            }
+            self.canvasView?.simulation = self.simulation
+            self.canvasView?.needsDisplay = true
         }
-        canvas.onDragMoved = { [weak self] pt in
-            guard let self else { return }
-            self.simulation.updateSpiderDrag(to: pt)
+        canvas.onDragMoved = { [weak self] _ in
+            guard let self, let window = self.overlayWindow else { return }
+            let globalPt = NSEvent.mouseLocation
+            let localPt = Vec2(
+                x: Double(globalPt.x - window.frame.origin.x),
+                y: Double(globalPt.y - window.frame.origin.y)
+            )
+            self.simulation.updateSpiderDrag(to: localPt)
+            self.canvasView?.simulation = self.simulation
+            self.canvasView?.needsDisplay = true
         }
         canvas.onDragEnded = { [weak self] in
-            guard let self else { return }
+            guard let self, let window = self.overlayWindow else { return }
             self.isDraggingSpider = false
-            self.simulation.endSpiderDrag()
-            self.overlayWindow?.ignoresMouseEvents = true
+            window.ignoresMouseEvents = true
+
+            if self.simulation.settings.stayWhereDropped {
+                // Keep spider right where dropped & shrink window cleanly around the new spot!
+                let screen = NSScreen.main ?? NSScreen.screens.first!
+                let vf = screen.visibleFrame
+                let dropGlobal = NSPoint(
+                    x: window.frame.origin.x + CGFloat(self.simulation.spider.position.x),
+                    y: window.frame.origin.y + CGFloat(self.simulation.spider.position.y)
+                )
+                let boxSize = min(340.0, min(vf.width, vf.height) * 0.6)
+                let newX = max(vf.minX, min(vf.maxX - boxSize, dropGlobal.x - boxSize * 0.5))
+                let newY = max(vf.minY, min(vf.maxY - boxSize, dropGlobal.y - boxSize * 0.5))
+                let newFrame = NSRect(x: newX, y: newY, width: boxSize, height: boxSize)
+                let localDrop = Vec2(x: Double(dropGlobal.x - newX), y: Double(dropGlobal.y - newY))
+
+                self.isExpandedForDrag = false
+                self.preDragWindowFrame = nil
+                window.setFrame(newFrame, display: true)
+                self.simulation.settleWebAtDropPoint(
+                    localDrop,
+                    newBounds: Rect2(x: 0, y: 0, width: Double(boxSize), height: Double(boxSize))
+                )
+            } else {
+                // Release into silk pendulum swing & return to original territory!
+                self.simulation.endSpiderDrag()
+            }
+            self.canvasView?.simulation = self.simulation
+            self.canvasView?.needsDisplay = true
         }
 
         window.contentView = canvas
@@ -288,7 +347,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Only step physics & redraw if active or woken by cursor/bugs
         if active || simulation.needsActiveRendering {
-            simulation.step(dt: active ? dt : 1.0 / 60.0)
+            simulation.step(dt: active ? dt : 1.0 / 36.0)
+            // If we expanded full-screen for a drag and spider finished returning home, shrink right back to lean territory!
+            if isExpandedForDrag && !isDraggingSpider,
+               let targetFrame = preDragWindowFrame,
+               let window = overlayWindow,
+               case .perched = simulation.spider.activity {
+                let delta = Vec2(
+                    x: Double(window.frame.origin.x - targetFrame.origin.x),
+                    y: Double(window.frame.origin.y - targetFrame.origin.y)
+                )
+                isExpandedForDrag = false
+                preDragWindowFrame = nil
+                window.setFrame(targetFrame, display: true)
+                simulation.shiftOrigin(
+                    by: delta,
+                    newBounds: Rect2(x: 0, y: 0, width: Double(targetFrame.width), height: Double(targetFrame.height))
+                )
+            }
             canvasView?.simulation = simulation
             canvasView?.needsDisplay = true
         } else if simulation.settings.ambientBugsEnabled {

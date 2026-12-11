@@ -164,6 +164,7 @@ public struct SpiderIK: Sendable {
         species: SpiderSpecies,
         sizeScale: Double,
         posture: LimbPosture,
+        web: WebSystem? = nil,
         dt: Double
     ) {
         if legs.count != 8 {
@@ -256,8 +257,19 @@ public struct SpiderIK: Sendable {
             }
 
             let worldHip = bodyPosition + hipLocal.rotated(by: heading)
-            let lead = velocity * 0.05
-            let idealWorld = bodyPosition + idealLocal.rotated(by: heading) + lead
+            let lead = velocity * 0.055
+            var idealWorld = bodyPosition + idealLocal.rotated(by: heading) + lead
+
+            // Grip actual silk strands when on the web so feet physically land on web strings!
+            if let web, forcedLift == nil {
+                if let silkGrip = web.nearestPointOnActiveStrand(to: idealWorld, maxRadius: 22.0 * sizeScale) {
+                    // Only grip if it stays safely on the leg's proper bilateral side and within reach
+                    let gripLocal = (silkGrip - bodyPosition).rotated(by: -heading)
+                    if gripLocal.y * leg.side > 3.5 * sizeScale && silkGrip.distance(to: worldHip) <= spec.maxReach * 0.96 {
+                        idealWorld = silkGrip
+                    }
+                }
+            }
 
             if let lift = forcedLift {
                 legs[i].worldFoot = Vec2.lerp(legs[i].worldFoot, idealWorld, t: min(1.0, dt * 12.0))
@@ -269,6 +281,11 @@ public struct SpiderIK: Sendable {
                 legs[i].worldFoot = Vec2.lerp(legs[i].stepStart, legs[i].stepTarget, t: p)
                 legs[i].liftAmount = sin(legs[i].stepProgress * .pi)
             } else {
+                // Keep planted foot gently anchored to the nearest silk strand if the web vibrates beneath it
+                if let web, speed < 8.0, let grip = web.nearestPointOnActiveStrand(to: legs[i].worldFoot, maxRadius: 10.0 * sizeScale) {
+                    legs[i].worldFoot = Vec2.lerp(legs[i].worldFoot, grip, t: min(1.0, dt * 14.0))
+                }
+
                 let drift = legs[i].worldFoot.distance(to: idealWorld)
                 let otherGroup = 1 - leg.gaitGroup
                 let canStep = (groupStepping[otherGroup] == 0) || (drift > stepThreshold * 1.45)

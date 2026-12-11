@@ -129,11 +129,9 @@ struct MenuPopoverView: View {
 
             Divider()
 
-            // 4. Collapsible Options
+            // 4. Collapsible Options (crisp non-jumping toggle)
             Button {
-                withAnimation(.spring(response: 0.28, dampingFraction: 1.0)) {
-                    showOptions.toggle()
-                }
+                showOptions.toggle()
             } label: {
                 HStack {
                     Text("Options")
@@ -176,9 +174,12 @@ struct MenuPopoverView: View {
                         get: { viewModel.settings.interactiveDragEnabled },
                         set: { v in viewModel.update { $0.interactiveDragEnabled = v } }
                     ))
+                    toggleRow("Stay Where Dropped", isOn: Binding(
+                        get: { viewModel.settings.stayWhereDropped },
+                        set: { v in viewModel.update { $0.stayWhereDropped = v } }
+                    ))
                 }
                 .padding(.top, 2)
-                .transition(.opacity)
             }
 
             Divider()

@@ -51,6 +51,7 @@ public struct BugSystem: Sendable {
         in bounds: Rect2,
         corner: HomeCorner,
         webHub: Vec2,
+        waypoints: [Vec2] = [],
         kind: BugKind? = nil
     ) -> DesktopBug {
         let chosenKind: BugKind
@@ -67,20 +68,40 @@ public struct BugSystem: Sendable {
             }
         }
 
-        // Spawn along an edge reasonably close to the spider's corner so bugs naturally drift toward the web
-        let inward = corner.inwardDiagonal
-        let perp = inward.perpendicular()
-        let dist = 260.0 + nextRandomUnit() * 140.0
-        let lateral = (nextRandomUnit() - 0.5) * 260.0
-        let startPos = bounds.clamped(webHub + inward * dist + perp * lateral, inset: 12)
-        let dirToWeb = (webHub - startPos).normalized
+        // Spawn across the ENTIRE given territory (any edge: bottom, left, right, or across full width!)
+        let targetPoint: Vec2
+        if !waypoints.isEmpty {
+            let idx = Int(nextRandomUnit() * Double(waypoints.count)) % waypoints.count
+            targetPoint = waypoints[idx]
+        } else {
+            targetPoint = webHub
+        }
+
+        let edgeRoll = nextRandomUnit()
+        let startPos: Vec2
+        if edgeRoll < 0.55 {
+            // Enter from bottom edge (or top edge if bottom-anchored) anywhere along the full width
+            let rx = bounds.minX + 16 + nextRandomUnit() * max(10, bounds.width - 32)
+            let ry = corner.isTop ? (bounds.minY + 10) : (bounds.maxY - 10)
+            startPos = Vec2(x: rx, y: ry)
+        } else if edgeRoll < 0.78 {
+            // Enter from left edge
+            let ry = bounds.minY + 16 + nextRandomUnit() * max(10, bounds.height - 32)
+            startPos = Vec2(x: bounds.minX + 10, y: ry)
+        } else {
+            // Enter from right edge
+            let ry = bounds.minY + 16 + nextRandomUnit() * max(10, bounds.height - 32)
+            startPos = Vec2(x: bounds.maxX - 10, y: ry)
+        }
+
+        let dirToTarget = (targetPoint - startPos).normalized
         let speed = chosenKind == .moth ? 58.0 : (chosenKind == .firefly ? 46.0 : 72.0)
 
         let bug = DesktopBug(
             id: nextId,
             kind: chosenKind,
             position: startPos,
-            velocity: dirToWeb * speed,
+            velocity: dirToTarget * speed,
             state: .flying,
             wingPhase: nextRandomUnit() * 6.28,
             struggleTimer: 0,
@@ -95,6 +116,12 @@ public struct BugSystem: Sendable {
     public mutating func setBugWrapped(id: Int, progress: Double) {
         guard let idx = bugs.firstIndex(where: { $0.id == id }) else { return }
         bugs[idx].state = progress >= 1.0 ? .consumed : .wrapped(progress: progress)
+    }
+
+    public mutating func shiftAllCoordinates(by delta: Vec2) {
+        for i in bugs.indices {
+            bugs[i].position += delta
+        }
     }
 
     public func nearestTrappedBug(to position: Vec2) -> DesktopBug? {
@@ -117,8 +144,8 @@ public struct BugSystem: Sendable {
         if settings.ambientBugsEnabled && bugs.count < 3 {
             spawnCooldown -= dt * max(0.1, settings.bugFrequency)
             if spawnCooldown <= 0 {
-                _ = spawnBug(in: bounds, corner: settings.homeCorner, webHub: web.hubPosition)
-                spawnCooldown = 18.0 + nextRandomUnit() * 24.0
+                _ = spawnBug(in: bounds, corner: settings.homeCorner, webHub: web.hubPosition, waypoints: web.patrolWaypoints)
+                spawnCooldown = 16.0 + nextRandomUnit() * 20.0
             }
         }
 
@@ -129,8 +156,11 @@ public struct BugSystem: Sendable {
 
             switch bugs[i].state {
             case .flying:
-                // Steer gently toward the web area with organic curved flutter
-                let toWeb = web.hubPosition - bugs[i].position
+                // Steer gently toward the nearest canopy waypoint or web hub across the whole area
+                let nearestTarget = web.patrolWaypoints.min(by: {
+                    $0.distanceSquared(to: bugs[i].position) < $1.distanceSquared(to: bugs[i].position)
+                }) ?? web.hubPosition
+                let toWeb = nearestTarget - bugs[i].position
                 let dist = toWeb.length
                 let desiredDir: Vec2
                 if dist > 40 {

@@ -96,7 +96,39 @@ public struct WorldSimulation: Sendable {
 
     @discardableResult
     public mutating func spawnBug(kind: BugKind? = nil) -> DesktopBug {
-        bugs.spawnBug(in: bounds, corner: settings.homeCorner, webHub: web.hubPosition, kind: kind)
+        bugs.spawnBug(in: bounds, corner: settings.homeCorner, webHub: web.hubPosition, waypoints: web.patrolWaypoints, kind: kind)
+    }
+
+    /// Translates all world coordinates when the overlay window temporarily expands or shrinks (e.g. full-screen Option-drag!).
+    public mutating func shiftOrigin(by delta: Vec2, newBounds: Rect2) {
+        bounds = newBounds
+        spider.position += delta
+        spider.lookTarget += delta
+        if let anchor = spider.draglineAnchor { spider.draglineAnchor = anchor + delta }
+        if let zip = spider.webZipLineEnd { spider.webZipLineEnd = zip + delta }
+        spider.ik.reset(bodyPosition: spider.position, heading: spider.heading, species: settings.species, sizeScale: settings.sizeScale)
+
+        // Rebuild web in new coordinate space only when needed; during drag we shift existing web nodes seamlessly!
+        web.shiftAllCoordinates(by: delta)
+        bugs.shiftAllCoordinates(by: delta)
+    }
+
+    /// Anchors a fresh local web right where the user dropped the spider (when Stay Where Dropped is enabled).
+    public mutating func settleWebAtDropPoint(_ point: Vec2, newBounds: Rect2) {
+        bounds = newBounds
+        web.generateFloatingWeb(
+            in: newBounds,
+            center: point,
+            species: settings.species,
+            sizeScale: settings.sizeScale,
+            prebuildFraction: 0.25
+        )
+        spider.position = web.hubPosition
+        spider.velocity = .zero
+        spider.draglineAnchor = nil
+        spider.webZipLineEnd = nil
+        spider.activity = .perched
+        spider.ik.reset(bodyPosition: spider.position, heading: spider.heading, species: settings.species, sizeScale: settings.sizeScale)
     }
 
     public mutating func updateCursor(to newPosition: Vec2, dt: Double) {

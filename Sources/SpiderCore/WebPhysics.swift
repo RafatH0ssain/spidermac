@@ -289,7 +289,8 @@ public struct WebSystem: Sendable {
 
     // MARK: - 2. Uniform Continuous Canopy Web (Half Top / Full Top / All Displays)
 
-    /// Builds ONE seamless, uniform, scalloped silk canopy spanning the entire given width — zero big awkward gaps!
+    /// Builds ONE organic, continuous ceiling-draped cobweb canopy across the entire width using
+    /// angled radial fans & flowing scalloped arches — ZERO vertical skyscraper/building columns!
     private mutating func buildUniformCanopyWeb(
         in bounds: Rect2,
         corner: HomeCorner,
@@ -300,120 +301,242 @@ public struct WebSystem: Sendable {
         let sagDir: Double = corner.isTop ? -1.0 : 1.0
         let width = bounds.width
         let baseDepth = Math2D.clamp(
-            (profile.prefersHammock ? 92.0 : 152.0) * (0.82 + 0.18 * sizeScale),
-            min: 78,
-            max: bounds.height * 0.62
+            (profile.prefersHammock ? 96.0 : 158.0) * (0.82 + 0.18 * sizeScale),
+            min: 80,
+            max: bounds.height * 0.64
         )
         self.webRadius = baseDepth
 
-        // Uniform column spacing (~75–95pt) across the whole width so there are never empty gaps
-        let colCount = max(6, min(26, Int(round(width / 82.0)) + 1))
-        let rowCount = profile.prefersHammock ? 4 : 6
+        // Organic overlapping fanned arches across the whole width (angled diagonal ribs, never vertical columns!)
+        let archCount = max(3, min(11, Int(round(width / 155.0))))
+        let spokesPerArch = 4 // Fan ribs per arch that angle diagonally outward & connect smoothly to neighbors
+        let ringCount = profile.prefersHammock ? 4 : 5
 
-        var grid: [[Int]] = Array(repeating: [], count: colCount)
+        // Track edge-most spoke nodes of previous arch so adjacent arches stitch seamlessly together!
+        var prevRightEdgeNodes: [Int] = []
+        var allArchColumnOrder: [[Int]] = []
 
-        for c in 0..<colCount {
-            let frac = Double(c) / Double(colCount - 1)
-            let x = Math2D.lerp(bounds.minX + 4, bounds.maxX - 4, t: frac)
+        for a in 0..<archCount {
+            let leftX = Math2D.lerp(bounds.minX + 4, bounds.maxX - 4, t: Double(a) / Double(archCount))
+            let rightX = Math2D.lerp(bounds.minX + 4, bounds.maxX - 4, t: Double(a + 1) / Double(archCount))
+            let midX = (leftX + rightX) * 0.5
+            let archWidth = rightX - leftX
 
-            // Gentle, uniform natural undulation — slightly deeper near the edges/corners, seamless across the middle
-            let cornerBoost = (1.0 - sin(frac * .pi)) * 0.28
-            let gentleWave = 0.08 * sin(Double(c) * 1.45 + 0.3)
-            let colDepth = baseDepth * (0.84 + cornerBoost + gentleWave)
+            // Slight organic variation in arch depth (deeper near screen corners, flowing naturally across middle)
+            let normPos = (Double(a) + 0.5) / Double(archCount)
+            let edgeBoost = (1.0 - sin(normPos * .pi)) * 0.26
+            let archDepth = baseDepth * (0.78 + edgeBoost + 0.12 * sin(Double(a) * 2.1 + 0.5))
 
-            for r in 0...rowCount {
-                let t = pow(Double(r) / Double(rowCount), 1.18)
-                let jitterX = (r == 0 || c == 0 || c == colCount - 1) ? 0.0 : sin(Double(c * 7 + r * 13)) * 3.5
-                let pos = Vec2(
-                    x: Math2D.clamp(x + jitterX, min: bounds.minX + 2, max: bounds.maxX - 2),
-                    y: edgeY + sagDir * (colDepth * t)
+            // Apex hub sits tucked near the top edge (not straight down), radiating diagonal silk ribs outward!
+            let apexPos = Vec2(x: midX + sin(Double(a) * 1.7) * (archWidth * 0.08), y: edgeY + sagDir * 10.0)
+            let apexIdx = nodes.count
+            nodes.append(WebNode(id: apexIdx, position: apexPos, isPinned: true, isHub: false, ringIndex: 0, spokeIndex: a, mass: 1.0))
+
+            var archGrid: [[Int]] = Array(repeating: [], count: spokesPerArch)
+            var archStrands: [Int] = []
+
+            for s in 0..<spokesPerArch {
+                let sFrac = Double(s) / Double(spokesPerArch - 1)
+                // Diagonal fan angles from left-downward to right-downward (never straight vertical!)
+                let targetX = Math2D.lerp(leftX, rightX, t: sFrac)
+                let spokeDepth = archDepth * (0.72 + 0.34 * sin(sFrac * .pi))
+                let outerPos = Vec2(
+                    x: Math2D.clamp(targetX + (sFrac - 0.5) * 14.0, min: bounds.minX + 3, max: bounds.maxX - 3),
+                    y: edgeY + sagDir * spokeDepth
                 )
-                let isPinned = (r == 0) || (r == rowCount && (c == 0 || c == colCount - 1))
-                let nodeIdx = nodes.count
-                nodes.append(WebNode(
-                    id: nodeIdx,
-                    position: pos,
-                    isPinned: isPinned,
-                    isHub: false,
-                    ringIndex: r,
-                    spokeIndex: c,
-                    mass: isPinned ? 1.0 : 0.85
-                ))
-                grid[c].append(nodeIdx)
 
-                // Vertical/radial support rib from top edge downward
-                if r > 0 {
-                    let prevIdx = grid[c][r - 1]
-                    let strandId = strands.count
-                    strands.append(WebStrand(
-                        id: strandId,
-                        a: prevIdx,
-                        b: nodeIdx,
-                        restLength: nodes[prevIdx].position.distance(to: pos),
-                        kind: (c == 0 || c == colCount - 1) ? .anchor : .spoke,
-                        catenarySag: 0,
-                        isBuilt: false
-                    ))
-                    buildQueue.append(strandId)
+                var prevIdx = apexIdx
+                for r in 1...ringCount {
+                    // Reuse neighbor's right-edge node on the leftmost spoke so arches merge into ONE continuous web!
+                    let nodeIdx: Int
+                    if s == 0 && !prevRightEdgeNodes.isEmpty && r - 1 < prevRightEdgeNodes.count {
+                        nodeIdx = prevRightEdgeNodes[r - 1]
+                    } else {
+                        let t = pow(Double(r) / Double(ringCount), 1.18)
+                        let organicShift = sin(Double(a * 5 + s * 7 + r * 11)) * 2.6
+                        let pos = Vec2.lerp(apexPos, outerPos, t: t) + Vec2(x: organicShift, y: 0)
+                        let isPinned = (r == ringCount && (a == 0 && s == 0 || a == archCount - 1 && s == spokesPerArch - 1))
+                        nodeIdx = nodes.count
+                        nodes.append(WebNode(
+                            id: nodeIdx, position: pos, isPinned: isPinned,
+                            isHub: false, ringIndex: r, spokeIndex: s, mass: isPinned ? 1.0 : 0.85
+                        ))
+                    }
+                    archGrid[s].append(nodeIdx)
+
+                    // Only add spoke if not already created by neighbor
+                    if !(s == 0 && !prevRightEdgeNodes.isEmpty && r > 1) {
+                        let strandId = strands.count
+                        strands.append(WebStrand(
+                            id: strandId, a: prevIdx, b: nodeIdx,
+                            restLength: nodes[prevIdx].position.distance(to: nodes[nodeIdx].position),
+                            kind: (s == 0 || s == spokesPerArch - 1) ? .anchor : .spoke,
+                            catenarySag: 0, isBuilt: false
+                        ))
+                        archStrands.append(strandId)
+                    }
+                    prevIdx = nodeIdx
                 }
             }
 
-            // Waypoints distributed smoothly across the entire canopy so the spider roams/jumps everywhere!
-            if c % 2 == 1 {
-                let midRow = max(1, rowCount / 2)
-                patrolWaypoints.append(nodes[grid[c][midRow]].position)
+            // Connect curved scalloped capture arcs across the diagonal fan ribs
+            for r in 0..<ringCount {
+                let isOuterEdge = (r == ringCount - 1)
+                for s in 0..<(spokesPerArch - 1) {
+                    let nodeA = archGrid[s][r]
+                    let nodeB = archGrid[s + 1][r]
+                    let strandId = strands.count
+                    strands.append(WebStrand(
+                        id: strandId, a: nodeA, b: nodeB,
+                        restLength: nodes[nodeA].position.distance(to: nodes[nodeB].position),
+                        kind: isOuterEdge ? .anchor : .spiral,
+                        catenarySag: isOuterEdge ? 0.22 : 0.14,
+                        isBuilt: false
+                    ))
+                    archStrands.append(strandId)
+                }
+            }
+
+            prevRightEdgeNodes = archGrid[spokesPerArch - 1]
+            allArchColumnOrder.append(archStrands)
+
+            // Add organic patrol/jump waypoint near center of each arch
+            let midSpoke = spokesPerArch / 2
+            let midRing = max(1, ringCount / 2)
+            patrolWaypoints.append(nodes[archGrid[midSpoke][midRing]].position)
+        }
+
+        // Order buildQueue starting from the home corner arch outward across the screen
+        let archIndices: [Int] = corner.isLeft ? Array(0..<archCount) : Array((0..<archCount).reversed())
+        buildQueue.removeAll()
+        for idx in archIndices {
+            buildQueue.append(contentsOf: allArchColumnOrder[idx])
+        }
+
+        // Hub & retreat live in the home corner arch
+        let homeWaypoint = corner.isLeft ? patrolWaypoints.first : patrolWaypoints.last
+        if let wp = homeWaypoint, let closestNode = nodes.indices.min(by: { nodes[$0].position.distanceSquared(to: wp) < nodes[$1].position.distanceSquared(to: wp) }) {
+            hubNodeIndex = closestNode
+        }
+        retreatPosition = bounds.clamped(corner.cornerPoint(in: bounds) + corner.inwardDiagonal * 18, inset: 8)
+    }
+
+    /// Finds the closest point on any active web strand within `maxRadius` so spider feet physically grip silk!
+    public func nearestPointOnActiveStrand(to point: Vec2, maxRadius: Double = 24.0) -> Vec2? {
+        var bestPoint: Vec2? = nil
+        var bestDistSq = maxRadius * maxRadius
+        for strand in strands where strand.isActive {
+            let a = nodes[strand.a].position
+            let b = nodes[strand.b].position
+            let info = Math2D.pointToSegmentDistance(point: point, a: a, b: b)
+            let dSq = info.distance * info.distance
+            if dSq < bestDistSq {
+                bestDistSq = dSq
+                bestPoint = info.closest
+            }
+        }
+        return bestPoint
+    }
+
+    /// Generates a standalone local orb web centered around an arbitrary drop point (for Stay Where Dropped!).
+    public mutating func generateFloatingWeb(
+        in bounds: Rect2,
+        center: Vec2,
+        species: SpiderSpecies,
+        sizeScale: Double,
+        prebuildFraction: Double = 0.25
+    ) {
+        nodes.removeAll()
+        strands.removeAll()
+        buildQueue.removeAll()
+        danglingThreads.removeAll()
+        cachedCocoons.removeAll()
+        patrolWaypoints.removeAll()
+        kineticEnergy = 0
+        isUniformCanopy = false
+
+        let profile = species.profile
+        hasStabilimentum = profile.hasStabilimentum
+        let radius = Math2D.clamp(profile.webRadius * 0.56 * (0.8 + 0.2 * sizeScale), min: 65, max: min(bounds.width, bounds.height) * 0.44)
+        self.webRadius = radius
+
+        let hubPos = bounds.clamped(center, inset: 24)
+        self.cornerAnchor = hubPos
+        self.retreatPosition = hubPos
+
+        hubNodeIndex = nodes.count
+        nodes.append(WebNode(id: hubNodeIndex, position: hubPos, isPinned: false, isHub: true, ringIndex: 0, spokeIndex: -1, mass: 1.5))
+        patrolWaypoints.append(hubPos)
+
+        let spokeCount = max(7, profile.spokeCount)
+        let ringCount = max(4, min(7, profile.ringCount))
+        var ringNodes: [[Int]] = Array(repeating: [], count: spokeCount)
+
+        for s in 0..<spokeCount {
+            let angle = (Double(s) / Double(spokeCount)) * 2.0 * .pi + sin(Double(s) * 2.1) * 0.06
+            let dir = Vec2.fromAngle(angle)
+            let outerPos = bounds.clamped(hubPos + dir * (radius * (0.88 + 0.14 * sin(Double(s) * 1.9))), inset: 4)
+
+            var prevIdx = hubNodeIndex
+            for r in 1...ringCount {
+                let t = pow(Double(r) / Double(ringCount), 1.2)
+                let pos = Vec2.lerp(hubPos, outerPos, t: t)
+                let isOuter = (r == ringCount)
+                let nodeIdx = nodes.count
+                nodes.append(WebNode(id: nodeIdx, position: pos, isPinned: isOuter, isHub: false, ringIndex: r, spokeIndex: s, mass: isOuter ? 1.0 : 0.85))
+                ringNodes[s].append(nodeIdx)
+
+                let strandId = strands.count
+                strands.append(WebStrand(
+                    id: strandId, a: prevIdx, b: nodeIdx,
+                    restLength: nodes[prevIdx].position.distance(to: pos),
+                    kind: .spoke, catenarySag: 0, isBuilt: false
+                ))
+                buildQueue.append(strandId)
+                prevIdx = nodeIdx
             }
         }
 
-        // Order horizontal scalloped capture rows starting from the home corner side outward so
-        // the spider expands its canopy organically across the screen!
-        let colOrder: [Int] = corner.isLeft
-            ? Array(0..<(colCount - 1))
-            : Array((0..<(colCount - 1)).reversed())
-
-        // Reorder buildQueue so the spider weaves column-by-column outward from its home corner
-        buildQueue.removeAll()
-
-        for (stepIdx, c) in colOrder.enumerated() {
-            // Add the vertical rib strands of this column
-            for r in 0..<rowCount {
-                let a = grid[c][r]
-                let b = grid[c][r + 1]
-                if let idx = strands.firstIndex(where: { $0.a == a && $0.b == b }) {
-                    buildQueue.append(idx)
-                }
-            }
-            // Add horizontal scalloped silk strands connecting this column to the next
-            let rows = (stepIdx % 2 == 0) ? Array(1...rowCount) : Array((1...rowCount).reversed())
-            for r in rows {
-                let a = grid[c][r]
-                let b = grid[c + 1][r]
-                let isBottomEdge = (r == rowCount)
+        for r in 0..<ringCount {
+            let isOuter = (r == ringCount - 1)
+            for s in 0..<spokeCount {
+                let a = ringNodes[s][r]
+                let b = ringNodes[(s + 1) % spokeCount][r]
                 let strandId = strands.count
                 strands.append(WebStrand(
-                    id: strandId,
-                    a: a,
-                    b: b,
+                    id: strandId, a: a, b: b,
                     restLength: nodes[a].position.distance(to: nodes[b].position),
-                    kind: isBottomEdge ? .anchor : .spiral,
-                    catenarySag: isBottomEdge ? 0.18 : 0.11,
+                    kind: isOuter ? .anchor : .spiral,
+                    catenarySag: isOuter ? profile.catenarySag * 0.5 : profile.catenarySag,
                     isBuilt: false
                 ))
                 buildQueue.append(strandId)
             }
         }
 
-        // Set hub & retreat inside the home corner side of the canopy
-        let homeCol = corner.isLeft ? min(1, colCount - 1) : max(0, colCount - 2)
-        let homeRow = max(1, rowCount / 2)
-        hubNodeIndex = grid[homeCol][homeRow]
-        let retreatCol = corner.isLeft ? 0 : (colCount - 1)
-        retreatPosition = nodes[grid[retreatCol][1]].position
+        setBuiltFraction(prebuildFraction)
     }
 
     public mutating func clearAllStrands() {
         setBuiltFraction(0.0)
         cachedCocoons.removeAll()
+    }
+
+    public mutating func shiftAllCoordinates(by delta: Vec2) {
+        for i in nodes.indices {
+            nodes[i].position += delta
+            nodes[i].prevPosition += delta
+            nodes[i].restPosition += delta
+        }
+        for i in patrolWaypoints.indices {
+            patrolWaypoints[i] += delta
+        }
+        for i in danglingThreads.indices {
+            danglingThreads[i].tip += delta
+            danglingThreads[i].prevTip += delta
+        }
+        retreatPosition += delta
+        cornerAnchor += delta
     }
 
     public mutating func addCachedCocoon(near pos: Vec2) {

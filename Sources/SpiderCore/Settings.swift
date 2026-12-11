@@ -260,6 +260,7 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
     public var ambientBugsEnabled: Bool
     public var bugFrequency: Double
     public var interactiveDragEnabled: Bool
+    public var stayWhereDropped: Bool
     public var isHidden: Bool
     public var isPaused: Bool
 
@@ -274,6 +275,7 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
         ambientBugsEnabled: Bool = true,
         bugFrequency: Double = 1.0,
         interactiveDragEnabled: Bool = true,
+        stayWhereDropped: Bool = false,
         isHidden: Bool = false,
         isPaused: Bool = false
     ) {
@@ -287,6 +289,7 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
         self.ambientBugsEnabled = ambientBugsEnabled
         self.bugFrequency = bugFrequency
         self.interactiveDragEnabled = interactiveDragEnabled
+        self.stayWhereDropped = stayWhereDropped
         self.isHidden = isHidden
         self.isPaused = isPaused
     }

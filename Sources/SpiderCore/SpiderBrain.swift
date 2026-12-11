@@ -581,6 +581,12 @@ public struct SpiderAgent: Sendable {
                 draglineAnchor = nil
                 webZipLineEnd = nil
                 lookTarget = posA
+                let distToStart = position.distance(to: posA)
+                // Jump cleanly across open gaps to reach the next strand instead of crawling slowly over empty air!
+                if distToStart > 65 && distToStart < 210 && (profile.canHop || distToStart > 105) {
+                    launchLeap(to: posA)
+                    break
+                }
                 if moveSmooth(to: posA, speed: weaveSpeed * 1.15, dt: dt, species: settings.species) < 6.5 {
                     activity = .weaving(strandId: strandId, isRepair: isRepair, phase: .spinningToEnd)
                     draglineAnchor = posA
@@ -709,7 +715,13 @@ public struct SpiderAgent: Sendable {
                 break
             }
             lookTarget = bug.position
-            if profile.canWebZip && position.distance(to: bug.position) > 26 {
+            let bugDist = position.distance(to: bug.position)
+            // Jumping Spider / Radioactive Origin / Suit Spider can leap directly onto a bug!
+            if profile.canHop && bugDist > 42 && bugDist < 140 {
+                launchLeap(to: bug.position)
+                break
+            }
+            if profile.canWebZip && bugDist > 140 {
                 webZipLineEnd = bug.position
             } else {
                 webZipLineEnd = nil
@@ -760,6 +772,7 @@ public struct SpiderAgent: Sendable {
             species: settings.species,
             sizeScale: settings.sizeScale,
             posture: limbPosture,
+            web: web,
             dt: dt
         )
     }
