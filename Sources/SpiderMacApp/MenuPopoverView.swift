@@ -9,57 +9,176 @@ final class SpiderAppViewModel: ObservableObject {
     var onSettingsChanged: ((SpiderSettings) -> Void)?
     var onSpawnBug: ((BugKind?) -> Void)?
     var onSetWebFill: ((Double) -> Void)?
+    var onOpenStudio: (() -> Void)?
     var onQuit: (() -> Void)?
+
+    /// Tracks the user's preferred palette slot per species row for instant `+` spawning.
+    @Published var preferredSlotBySpecies: [SpiderSpecies: SpiderSlot] = [:]
 
     init(settings: SpiderSettings, stats: SpiderStats) {
         self.settings = settings
         self.stats = stats
+        for slot in settings.activeRoster {
+            let sp = slot.resolvedSpecies(in: settings.customSpiders)
+            preferredSlotBySpecies[sp] = slot
+        }
     }
 
-    func update(animated: Bool = true, _ transform: (inout SpiderSettings) -> Void) {
+    func update(animated: Bool = false, _ transform: (inout SpiderSettings) -> Void) {
         var next = settings
         transform(&next)
-        if animated {
-            withAnimation(.spring(response: 0.24, dampingFraction: 1.0)) {
-                settings = next
-            }
-        } else {
-            settings = next
-        }
+        settings = next
         onSettingsChanged?(next)
     }
 
-    func count(of species: SpiderSpecies) -> Int {
-        settings.activeSpecies.filter { $0 == species }.count
+    private func syncRosterFields(_ s: inout SpiderSettings) {
+        let trimmed = s.activeRoster.isEmpty ? [.builtIn(s.species)] : Array(s.activeRoster.prefix(3))
+        s.activeRoster = trimmed
+        let resolved = trimmed.map { $0.resolvedSpecies(in: s.customSpiders) }
+        s.activeSpecies = resolved
+        s.species = resolved.first ?? s.species
+        s.spiderCount = trimmed.count
     }
 
-    func selectOnly(_ species: SpiderSpecies) {
+    func countInFamily(_ species: SpiderSpecies) -> Int {
+        settings.activeRoster.filter { $0.resolvedSpecies(in: settings.customSpiders) == species }.count
+    }
+
+    func activeSlotInFamily(_ species: SpiderSpecies) -> SpiderSlot? {
+        settings.activeRoster.last(where: { $0.resolvedSpecies(in: settings.customSpiders) == species })
+    }
+
+    func selectSlot(_ slot: SpiderSlot) {
+        let sp = slot.resolvedSpecies(in: settings.customSpiders)
+        preferredSlotBySpecies[sp] = slot
         update { s in
-            s.species = species
-            s.activeSpecies = [species]
-            s.spiderCount = 1
+            s.activeRoster = [slot]
+            self.syncRosterFields(&s)
         }
     }
 
-    func addSpider(_ species: SpiderSpecies) {
-        guard settings.activeSpecies.count < 3 else { return }
+    func selectPaletteDot(_ slot: SpiderSlot, for species: SpiderSpecies) {
+        preferredSlotBySpecies[species] = slot
         update { s in
-            s.activeSpecies.append(species)
-            s.species = s.activeSpecies.first ?? species
-            s.spiderCount = s.activeSpecies.count
+            if let existingIdx = s.activeRoster.lastIndex(where: { $0.resolvedSpecies(in: s.customSpiders) == species }) {
+                s.activeRoster[existingIdx] = slot
+            } else {
+                s.activeRoster = [slot]
+            }
+            self.syncRosterFields(&s)
+        }
+    }
+
+    func selectOnly(_ species: SpiderSpecies) {
+        let slot = preferredSlotBySpecies[species] ?? .builtIn(species)
+        selectSlot(slot)
+    }
+
+    func addSpider(_ species: SpiderSpecies) {
+        guard settings.activeRoster.count < 3 else { return }
+        let slot = preferredSlotBySpecies[species] ?? .builtIn(species)
+        update { s in
+            s.activeRoster.append(slot)
+            self.syncRosterFields(&s)
         }
     }
 
     func removeSpider(_ species: SpiderSpecies) {
-        guard settings.activeSpecies.count > 1,
-              let idx = settings.activeSpecies.lastIndex(of: species) else { return }
+        guard settings.activeRoster.count > 1,
+              let idx = settings.activeRoster.lastIndex(where: { $0.resolvedSpecies(in: settings.customSpiders) == species }) else { return }
         update { s in
-            s.activeSpecies.remove(at: idx)
-            if let first = s.activeSpecies.first {
-                s.species = first
-            }
-            s.spiderCount = s.activeSpecies.count
+            s.activeRoster.remove(at: idx)
+            self.syncRosterFields(&s)
         }
+    }
+
+    func saveCustomSpider(_ preset: CustomSpiderPreset) {
+        update { s in
+            if let idx = s.customSpiders.firstIndex(where: { $0.id == preset.id }) {
+                s.customSpiders[idx] = preset
+            } else {
+                s.customSpiders.append(preset)
+            }
+            self.syncRosterFields(&s)
+        }
+    }
+
+    func deleteCustomSpider(id: UUID) {
+        update { s in
+            s.customSpiders.removeAll { $0.id == id }
+            s.activeRoster.removeAll { $0 == .custom(id) }
+            if s.activeRoster.isEmpty {
+                s.activeRoster = [.builtIn(.orbWeaver)]
+            }
+            self.syncRosterFields(&s)
+        }
+    }
+
+    struct PaletteDotOption: Identifiable {
+        let id: String
+        let slot: SpiderSlot
+        let name: String
+        let primaryColor: Color
+        let secondaryColor: Color
+        let isUserCustom: Bool
+    }
+
+    /// Returns 3 palette/preset quick-pick dots for each species row:
+    /// Classic + up to 2 user-saved presets for that species (filled with curated alternates).
+    func paletteOptions(for species: SpiderSpecies) -> [PaletteDotOption] {
+        let classicColors: (Color, Color) = {
+            switch species {
+            case .orbWeaver:
+                return (Color(red: 0.78, green: 0.60, blue: 0.34), Color(red: 0.14, green: 0.10, blue: 0.07))
+            case .jumpingSpider:
+                return (Color(red: 0.12, green: 0.82, blue: 0.68), Color(red: 0.10, green: 0.14, blue: 0.18))
+            case .inkMinimal:
+                return (Color(white: 0.90), Color(white: 0.14))
+            case .radioactiveOrigin:
+                return (Color(red: 0.94, green: 0.14, blue: 0.20), Color(red: 0.10, green: 0.28, blue: 0.72))
+            case .suitSpider:
+                return (Color(red: 0.88, green: 0.12, blue: 0.18), Color(red: 0.10, green: 0.30, blue: 0.78))
+            }
+        }()
+
+        var options: [PaletteDotOption] = [
+            PaletteDotOption(
+                id: "classic-\(species.rawValue)",
+                slot: .builtIn(species),
+                name: "\(species.displayName) (Classic)",
+                primaryColor: classicColors.0,
+                secondaryColor: classicColors.1,
+                isUserCustom: false
+            )
+        ]
+
+        let userSaved = settings.customSpiders.filter { $0.behaviorSpecies == species }
+        for preset in userSaved.prefix(2) {
+            options.append(PaletteDotOption(
+                id: preset.id.uuidString,
+                slot: .custom(preset.id),
+                name: "\(preset.name) (Custom)",
+                primaryColor: Color(red: preset.accentColor.r, green: preset.accentColor.g, blue: preset.accentColor.b),
+                secondaryColor: Color(red: preset.bodyColor.r, green: preset.bodyColor.g, blue: preset.bodyColor.b),
+                isUserCustom: true
+            ))
+        }
+
+        if options.count < 3 {
+            let curated = CustomSpiderPreset.curatedAlternates(for: species)
+            for preset in curated.prefix(3 - options.count) {
+                options.append(PaletteDotOption(
+                    id: preset.id.uuidString,
+                    slot: .custom(preset.id),
+                    name: preset.name,
+                    primaryColor: Color(red: preset.accentColor.r, green: preset.accentColor.g, blue: preset.accentColor.b),
+                    secondaryColor: Color(red: preset.bodyColor.r, green: preset.bodyColor.g, blue: preset.bodyColor.b),
+                    isUserCustom: false
+                ))
+            }
+        }
+
+        return options
     }
 }
 
@@ -124,13 +243,13 @@ struct MenuPopoverView: View {
             }
         }
         .padding(12)
-        .frame(width: 276)
+        .frame(width: 296)
         .onAppear {
             launchAtLogin = MacOSSystemBridge.isLaunchAtLoginEnabled
         }
     }
 
-    // MARK: - Tab 1: Spiders (Explicit Roster Picker + Spawn Bug)
+    // MARK: - Tab 1: Spiders (Explicit Roster Picker + 3 Quick Palette/Preset Dots + Studio + Spawn Bug)
 
     private var spidersTab: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -139,7 +258,7 @@ struct MenuPopoverView: View {
                     .font(.system(size: 10.5))
                     .foregroundStyle(.secondary)
                 Spacer()
-                Text("\(viewModel.settings.activeSpecies.count)/3")
+                Text("\(viewModel.settings.activeRoster.count)/3")
                     .font(.system(size: 10.5, weight: .medium).monospacedDigit())
                     .foregroundStyle(.secondary)
             }
@@ -149,6 +268,38 @@ struct MenuPopoverView: View {
                     speciesRosterRow(species)
                 }
             }
+
+            Button {
+                viewModel.onOpenStudio?()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "paintbrush.pointed")
+                        .font(.system(size: 11))
+                    Text("Spider Studio")
+                        .font(.system(size: 12, weight: .medium))
+                    Spacer()
+                    if !viewModel.settings.customSpiders.isEmpty {
+                        Text("\(viewModel.settings.customSpiders.count) saved")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text("Create custom")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.secondary)
+                    }
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(.tertiary)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(Color.primary.opacity(0.06))
+                )
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
 
             Divider()
 
@@ -204,32 +355,66 @@ struct MenuPopoverView: View {
     }
 
     private func speciesRosterRow(_ species: SpiderSpecies) -> some View {
-        let count = viewModel.count(of: species)
+        let count = viewModel.countInFamily(species)
         let isActive = count > 0
-        let canAdd = viewModel.settings.activeSpecies.count < 3
-        let canRemove = count > 0 && viewModel.settings.activeSpecies.count > 1
+        let canAdd = viewModel.settings.activeRoster.count < 3
+        let canRemove = count > 0 && viewModel.settings.activeRoster.count > 1
+        let activeSlot = viewModel.activeSlotInFamily(species) ?? viewModel.preferredSlotBySpecies[species] ?? .builtIn(species)
+        let activeCustom = activeSlot.resolvedCustom(in: viewModel.settings.customSpiders)
+        let paletteOptions = viewModel.paletteOptions(for: species)
 
-        return HStack(spacing: 8) {
+        return HStack(spacing: 6) {
             Button {
                 viewModel.selectOnly(species)
             } label: {
-                HStack(spacing: 8) {
-                    SpiderMiniIcon(species: species)
+                HStack(spacing: 7) {
+                    SpiderMiniIcon(species: species, custom: activeCustom)
+                        .equatable()
                         .frame(width: 20, height: 20)
                     Text(species.displayName)
-                        .font(.system(size: 12.5, weight: isActive ? .medium : .regular))
+                        .font(.system(size: 12, weight: isActive ? .medium : .regular))
                         .foregroundStyle(.primary)
-                    Spacer(minLength: 4)
+                        .lineLimit(1)
+                    Spacer(minLength: 2)
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
+            // 3 quick palette / user preset dots right between species name and + button!
+            HStack(spacing: 4) {
+                ForEach(paletteOptions) { opt in
+                    let isSelectedDot = (isActive && viewModel.settings.activeRoster.contains(opt.slot)) || (!isActive && activeSlot == opt.slot)
+                    Button {
+                        viewModel.selectPaletteDot(opt.slot, for: species)
+                    } label: {
+                        Circle()
+                            .fill(
+                                LinearGradient(
+                                    colors: [opt.primaryColor, opt.secondaryColor],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            )
+                            .frame(width: 10, height: 10)
+                            .overlay(
+                                Circle()
+                                    .stroke(isSelectedDot ? Color.accentColor : Color.primary.opacity(0.22), lineWidth: isSelectedDot ? 1.5 : 0.7)
+                                    .padding(-1.5)
+                            )
+                            .frame(width: 14, height: 14)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(opt.name)
+                }
+            }
+
             if count > 0 {
                 Text("\(count)")
                     .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
                     .foregroundStyle(Color.accentColor)
-                    .frame(minWidth: 14)
+                    .frame(minWidth: 11)
             }
 
             HStack(spacing: 2) {
@@ -467,10 +652,15 @@ struct MenuPopoverView: View {
     }
 }
 
-/// Custom crisp 20×20 vector spider icon tailored to each of the 5 species.
-private struct SpiderMiniIcon: View {
+/// Custom crisp 20×20 vector spider icon tailored to each of the 5 species (and custom palettes!).
+private struct SpiderMiniIcon: View, Equatable {
     let species: SpiderSpecies
+    var custom: CustomSpiderPreset? = nil
     @Environment(\.colorScheme) private var colorScheme
+
+    nonisolated static func == (lhs: SpiderMiniIcon, rhs: SpiderMiniIcon) -> Bool {
+        lhs.species == rhs.species && lhs.custom == rhs.custom
+    }
 
     var body: some View {
         Canvas { ctx, size in
@@ -478,6 +668,14 @@ private struct SpiderMiniIcon: View {
             let cy = size.height * 0.52
 
             let (legColor, abdColor, headColor, accentColor): (Color, Color, Color, Color) = {
+                if let custom {
+                    return (
+                        Color(red: custom.legColor.r, green: custom.legColor.g, blue: custom.legColor.b),
+                        Color(red: custom.abdomenColor.r, green: custom.abdomenColor.g, blue: custom.abdomenColor.b),
+                        Color(red: custom.bodyColor.r, green: custom.bodyColor.g, blue: custom.bodyColor.b),
+                        Color(red: custom.accentColor.r, green: custom.accentColor.g, blue: custom.accentColor.b)
+                    )
+                }
                 switch species {
                 case .orbWeaver:
                     return (

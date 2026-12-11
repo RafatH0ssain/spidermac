@@ -3,7 +3,7 @@ import CoreGraphics
 import SpiderCore
 
 enum SpiderRenderer {
-    static func render(
+    @MainActor static func render(
         simulation sim: WorldSimulation,
         in ctx: CGContext,
         viewBounds: CGRect,
@@ -53,11 +53,29 @@ enum SpiderRenderer {
             drawFireflyLure(at: sim.cursorPosition, time: sim.elapsedTime, in: ctx)
         }
 
-        // 5. Render companion spiders (Colony Mode) + primary spider
+        // 5. Render companion spiders (Colony Mode) + primary spider (supporting built-in & custom presets!)
         for companion in sim.companions {
-            drawSpider(agent: companion.agent, species: companion.species, scale: sim.settings.sizeScale * companion.agent.scaleMultiplier, elapsedTime: sim.elapsedTime, in: ctx, isDarkMode: isDarkMode)
+            let customPreset = companion.customId.flatMap { CustomSpiderPreset.resolve(id: $0, in: sim.settings.customSpiders) }
+            drawSpider(
+                agent: companion.agent,
+                species: companion.species,
+                custom: customPreset,
+                scale: sim.settings.sizeScale * companion.agent.scaleMultiplier,
+                elapsedTime: sim.elapsedTime,
+                in: ctx,
+                isDarkMode: isDarkMode
+            )
         }
-        drawSpider(agent: sim.spider, species: sim.settings.species, scale: sim.settings.sizeScale, elapsedTime: sim.elapsedTime, in: ctx, isDarkMode: isDarkMode)
+        let primaryCustom = sim.primaryCustomId.flatMap { CustomSpiderPreset.resolve(id: $0, in: sim.settings.customSpiders) }
+        drawSpider(
+            agent: sim.spider,
+            species: sim.settings.species,
+            custom: primaryCustom,
+            scale: sim.settings.sizeScale,
+            elapsedTime: sim.elapsedTime,
+            in: ctx,
+            isDarkMode: isDarkMode
+        )
 
         ctx.restoreGState()
     }
@@ -512,16 +530,124 @@ enum SpiderRenderer {
         }
     }
 
-    private static func drawSpider(
+    @MainActor private static var spriteCache: [UUID: (hash: Int, image: CGImage)] = [:]
+
+    @MainActor private static func cachedSpriteImage(for preset: CustomSpiderPreset) -> CGImage? {
+        guard let data = preset.spritePNGData, !data.isEmpty else { return nil }
+        let h = data.hashValue
+        if let entry = spriteCache[preset.id], entry.hash == h {
+            return entry.image
+        }
+        guard let nsImage = NSImage(data: data),
+              let cg = nsImage.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+            return nil
+        }
+        if spriteCache.count >= 16 {
+            spriteCache.removeAll(keepingCapacity: true)
+        }
+        spriteCache[preset.id] = (hash: h, image: cg)
+        return cg
+    }
+
+    private static func cgColor(_ c: SpiderCore.RGBColor, alpha: CGFloat = 1.0, darken: CGFloat = 1.0) -> CGColor {
+        CGColor(
+            srgbRed: CGFloat(c.r) * darken,
+            green: CGFloat(c.g) * darken,
+            blue: CGFloat(c.b) * darken,
+            alpha: alpha
+        )
+    }
+
+    private static func customLegStyle(for preset: CustomSpiderPreset, scale: Double) -> LegStyle {
+        let s = CGFloat(scale)
+        let (fw, tw, taw, shadow): (CGFloat, CGFloat, CGFloat, Bool) = {
+            switch preset.legSilhouette {
+            case .slender: return (2.35 * s, 1.60 * s, 0.85 * s, true)
+            case .stocky: return (3.35 * s, 2.35 * s, 1.35 * s, true)
+            case .calligraphic: return (2.50 * s, 1.45 * s, 0.60 * s, false)
+            }
+        }()
+        return LegStyle(
+            femurColor: cgColor(preset.legColor, alpha: 0.99),
+            tibiaColor: cgColor(preset.legColor, alpha: 0.98, darken: 0.85),
+            tarsusColor: cgColor(preset.legColor, alpha: 0.96, darken: 0.72),
+            jointColor: preset.legSilhouette == .calligraphic ? nil : cgColor(preset.accentColor, alpha: 0.88),
+            femurW: fw,
+            tibiaW: tw,
+            tarsusW: taw,
+            shadow: shadow
+        )
+    }
+
+    /// Renders a live animated preview of a CustomSpiderPreset for the Spider Studio designer window.
+    @MainActor static func renderCustomPreview(
+        preset: CustomSpiderPreset,
+        in ctx: CGContext,
+        size: CGSize,
+        phase: Double,
+        isDarkMode: Bool
+    ) {
+        ctx.saveGState()
+        ctx.setAllowsAntialiasing(true)
+        ctx.setShouldAntialias(true)
+        ctx.setLineCap(.round)
+        ctx.setLineJoin(.round)
+
+        // Subtle decorative corner cobweb backdrop
+        let silkColor = isDarkMode
+            ? CGColor(srgbRed: 0.92, green: 0.95, blue: 1.0, alpha: 0.16)
+            : CGColor(srgbRed: 0.18, green: 0.22, blue: 0.28, alpha: 0.16)
+        ctx.setStrokeColor(silkColor)
+        ctx.setLineWidth(0.9)
+        let center = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
+        for i in 0..<8 {
+            let ang = CGFloat(i) * (.pi * 0.25)
+            ctx.beginPath()
+            ctx.move(to: center)
+            ctx.addLine(to: CGPoint(x: center.x + cos(ang) * size.width * 0.6, y: center.y + sin(ang) * size.height * 0.6))
+            ctx.strokePath()
+        }
+        for r in [24.0, 48.0, 74.0] as [CGFloat] {
+            ctx.strokeEllipse(in: CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2))
+        }
+
+        let heading = .pi * 0.5 + sin(phase * 0.7) * 0.16
+        let pos = Vec2(x: Double(center.x), y: Double(center.y))
+        var previewAgent = SpiderAgent(position: pos, heading: heading, agentIndex: 0)
+        previewAgent.breathPhase = phase * 2.2
+        previewAgent.abdomenAngle = heading - sin(phase * 0.7) * 0.08
+        previewAgent.lookTarget = pos + Vec2.fromAngle(heading + sin(phase * 1.1) * 0.35, length: 60)
+        previewAgent.ik.reset(
+            bodyPosition: pos,
+            heading: heading,
+            species: preset.behaviorSpecies,
+            sizeScale: 1.85
+        )
+        drawSpider(
+            agent: previewAgent,
+            species: preset.behaviorSpecies,
+            custom: preset,
+            scale: 1.85,
+            elapsedTime: phase,
+            in: ctx,
+            isDarkMode: isDarkMode
+        )
+        ctx.restoreGState()
+    }
+
+    @MainActor private static func drawSpider(
         agent spider: SpiderAgent,
         species: SpiderSpecies,
+        custom: CustomSpiderPreset? = nil,
         scale: Double,
         elapsedTime: Double,
         in ctx: CGContext,
         isDarkMode: Bool
     ) {
         let profile = species.profile
-        let ls = legStyle(for: species, scale: scale, isDarkMode: isDarkMode)
+        let ls = custom.map { customLegStyle(for: $0, scale: scale) } ?? legStyle(for: species, scale: scale, isDarkMode: isDarkMode)
+        let spriteImage = custom.flatMap { cachedSpriteImage(for: $0) }
+        let drawLegs = spriteImage == nil || (custom?.spriteDrawsProceduralLegs ?? true)
 
         let bodyPos = Vec2(x: spider.position.x, y: spider.position.y + spider.hopOffset)
         let breath = 1.0 + sin(spider.breathPhase) * 0.03
@@ -539,78 +665,82 @@ enum SpiderRenderer {
             ))
         }
 
-        // Radioactive Origin pulsing cyan/emerald bio-halo (flares brighter when shooting venom!)
+        // Radioactive Origin pulsing bio-halo (tinted to custom accent color if custom!)
         if species == .radioactiveOrigin {
             let basePulse = 0.16 + 0.08 * sin(elapsedTime * 4.0) + spider.bioPulse * 0.26
             let haloR = CGFloat((17.0 + spider.bioPulse * 9.0) * scale)
-            ctx.setFillColor(CGColor(srgbRed: 0.16, green: 0.84, blue: 0.98, alpha: CGFloat(basePulse)))
+            let haloColor = custom.map { cgColor($0.accentColor, alpha: CGFloat(basePulse)) }
+                ?? CGColor(srgbRed: 0.16, green: 0.84, blue: 0.98, alpha: CGFloat(basePulse))
+            ctx.setFillColor(haloColor)
             ctx.fillEllipse(in: CGRect(x: bodyPos.x - haloR, y: bodyPos.y - haloR, width: haloR * 2, height: haloR * 2))
         }
 
         // 1. Batch all 8 anatomically accurate 3-segment legs into 5 draw calls (down from ~40!)
-        let shadowPath = CGMutablePath()
-        let femurPath = CGMutablePath()
-        let tibiaPath = CGMutablePath()
-        let tarsusPath = CGMutablePath()
-        let jointPath = CGMutablePath()
-        let jr = ls.femurW * 0.52
+        if drawLegs {
+            let shadowPath = CGMutablePath()
+            let femurPath = CGMutablePath()
+            let tibiaPath = CGMutablePath()
+            let tarsusPath = CGMutablePath()
+            let jointPath = CGMutablePath()
+            let jr = ls.femurW * 0.52
 
-        for leg in spider.ik.legs {
-            let hip = Vec2(x: leg.worldHip.x, y: leg.worldHip.y + spider.hopOffset)
-            let lift = leg.liftAmount * 4.2 * scale
-            let knee = Vec2(x: leg.worldKnee.x, y: leg.worldKnee.y + spider.hopOffset + lift)
-            let ankle = Vec2(x: leg.worldAnkle.x, y: leg.worldAnkle.y + spider.hopOffset + lift * 0.6)
-            let foot = Vec2(x: leg.worldFoot.x, y: leg.worldFoot.y + spider.hopOffset * 0.55 + lift * 0.25)
+            for leg in spider.ik.legs {
+                let hip = Vec2(x: leg.worldHip.x, y: leg.worldHip.y + spider.hopOffset)
+                let lift = leg.liftAmount * 4.2 * scale
+                let knee = Vec2(x: leg.worldKnee.x, y: leg.worldKnee.y + spider.hopOffset + lift)
+                let ankle = Vec2(x: leg.worldAnkle.x, y: leg.worldAnkle.y + spider.hopOffset + lift * 0.6)
+                let foot = Vec2(x: leg.worldFoot.x, y: leg.worldFoot.y + spider.hopOffset * 0.55 + lift * 0.25)
 
-            if ls.shadow {
-                shadowPath.move(to: CGPoint(x: hip.x + 1.5, y: hip.y - 3.0))
-                shadowPath.addLine(to: CGPoint(x: knee.x + 2.0, y: knee.y - 4.0))
-                shadowPath.addLine(to: CGPoint(x: ankle.x + 1.5, y: ankle.y - 3.0))
-                shadowPath.addLine(to: CGPoint(x: foot.x + 1.0, y: foot.y - 2.0))
+                if ls.shadow {
+                    shadowPath.move(to: CGPoint(x: hip.x + 1.5, y: hip.y - 3.0))
+                    shadowPath.addLine(to: CGPoint(x: knee.x + 2.0, y: knee.y - 4.0))
+                    shadowPath.addLine(to: CGPoint(x: ankle.x + 1.5, y: ankle.y - 3.0))
+                    shadowPath.addLine(to: CGPoint(x: foot.x + 1.0, y: foot.y - 2.0))
+                }
+
+                femurPath.move(to: CGPoint(x: hip.x, y: hip.y))
+                femurPath.addLine(to: CGPoint(x: knee.x, y: knee.y))
+
+                tibiaPath.move(to: CGPoint(x: knee.x, y: knee.y))
+                tibiaPath.addLine(to: CGPoint(x: ankle.x, y: ankle.y))
+
+                tarsusPath.move(to: CGPoint(x: ankle.x, y: ankle.y))
+                tarsusPath.addLine(to: CGPoint(x: foot.x, y: foot.y))
+
+                if ls.jointColor != nil {
+                    jointPath.addEllipse(in: CGRect(x: knee.x - jr, y: knee.y - jr, width: jr * 2, height: jr * 2))
+                }
             }
 
-            femurPath.move(to: CGPoint(x: hip.x, y: hip.y))
-            femurPath.addLine(to: CGPoint(x: knee.x, y: knee.y))
-
-            tibiaPath.move(to: CGPoint(x: knee.x, y: knee.y))
-            tibiaPath.addLine(to: CGPoint(x: ankle.x, y: ankle.y))
-
-            tarsusPath.move(to: CGPoint(x: ankle.x, y: ankle.y))
-            tarsusPath.addLine(to: CGPoint(x: foot.x, y: foot.y))
-
-            if ls.jointColor != nil {
-                jointPath.addEllipse(in: CGRect(x: knee.x - jr, y: knee.y - jr, width: jr * 2, height: jr * 2))
+            if ls.shadow && !shadowPath.isEmpty {
+                ctx.setStrokeColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.18))
+                ctx.setLineWidth(ls.femurW * 0.8)
+                ctx.addPath(shadowPath)
+                ctx.strokePath()
             }
-        }
-
-        if ls.shadow && !shadowPath.isEmpty {
-            ctx.setStrokeColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.18))
-            ctx.setLineWidth(ls.femurW * 0.8)
-            ctx.addPath(shadowPath)
+            ctx.setStrokeColor(ls.femurColor)
+            ctx.setLineWidth(ls.femurW)
+            ctx.addPath(femurPath)
             ctx.strokePath()
-        }
-        ctx.setStrokeColor(ls.femurColor)
-        ctx.setLineWidth(ls.femurW)
-        ctx.addPath(femurPath)
-        ctx.strokePath()
 
-        ctx.setStrokeColor(ls.tibiaColor)
-        ctx.setLineWidth(ls.tibiaW)
-        ctx.addPath(tibiaPath)
-        ctx.strokePath()
+            ctx.setStrokeColor(ls.tibiaColor)
+            ctx.setLineWidth(ls.tibiaW)
+            ctx.addPath(tibiaPath)
+            ctx.strokePath()
 
-        ctx.setStrokeColor(ls.tarsusColor)
-        ctx.setLineWidth(ls.tarsusW)
-        ctx.addPath(tarsusPath)
-        ctx.strokePath()
+            ctx.setStrokeColor(ls.tarsusColor)
+            ctx.setLineWidth(ls.tarsusW)
+            ctx.addPath(tarsusPath)
+            ctx.strokePath()
 
-        if let jc = ls.jointColor, !jointPath.isEmpty {
-            ctx.setFillColor(jc)
-            ctx.addPath(jointPath)
-            ctx.fillPath()
+            if let jc = ls.jointColor, !jointPath.isEmpty {
+                ctx.setFillColor(jc)
+                ctx.addPath(jointPath)
+                ctx.fillPath()
+            }
         }
 
-        // 2. Draw articulated two-part body (abdomen trails cephalothorax with subtle spring lag!)
+        // 2. Draw articulated two-part body OR custom PNG sprite
         ctx.saveGState()
         ctx.translateBy(x: bodyPos.x, y: bodyPos.y)
         ctx.rotate(by: CGFloat(spider.heading))
@@ -619,20 +749,133 @@ enum SpiderRenderer {
         let abdomenLag = CGFloat(Math2D.clamp(Math2D.normalizeAngle(spider.abdomenAngle - spider.heading), min: -0.45, max: 0.45))
         let s = CGFloat(scale)
 
-        switch species {
-        case .orbWeaver:
-            drawOrbWeaverBody(in: ctx, s: s, breath: CGFloat(breath), look: localLook, abdomenLag: abdomenLag)
-        case .jumpingSpider:
-            drawJumpingSpiderBody(in: ctx, s: s, breath: CGFloat(breath), look: localLook, headTilt: CGFloat(spider.headTilt), abdomenLag: abdomenLag)
-        case .inkMinimal:
-            drawInkMinimalBody(in: ctx, s: s, breath: CGFloat(breath), isDarkMode: isDarkMode, abdomenLag: abdomenLag)
-        case .radioactiveOrigin:
-            drawRadioactiveOriginBody(in: ctx, s: s, breath: CGFloat(breath), look: localLook, bioPulse: CGFloat(spider.bioPulse), abdomenLag: abdomenLag)
-        case .suitSpider:
-            drawSuitSpiderBody(in: ctx, s: s, breath: CGFloat(breath), squint: CGFloat(spider.eyeSquint), abdomenLag: abdomenLag)
+        if let sprite = spriteImage {
+            let drawSize = (custom?.spriteDrawsProceduralLegs == true ? 30.0 : 48.0) * s * CGFloat(breath)
+            ctx.rotate(by: -.pi * 0.5)
+            ctx.interpolationQuality = .high
+            ctx.draw(sprite, in: CGRect(x: -drawSize * 0.5, y: -drawSize * 0.5, width: drawSize, height: drawSize))
+        } else if let custom {
+            drawCustomSpiderBody(in: ctx, preset: custom, s: s, breath: CGFloat(breath), look: localLook, abdomenLag: abdomenLag)
+        } else {
+            switch species {
+            case .orbWeaver:
+                drawOrbWeaverBody(in: ctx, s: s, breath: CGFloat(breath), look: localLook, abdomenLag: abdomenLag)
+            case .jumpingSpider:
+                drawJumpingSpiderBody(in: ctx, s: s, breath: CGFloat(breath), look: localLook, headTilt: CGFloat(spider.headTilt), abdomenLag: abdomenLag)
+            case .inkMinimal:
+                drawInkMinimalBody(in: ctx, s: s, breath: CGFloat(breath), isDarkMode: isDarkMode, abdomenLag: abdomenLag)
+            case .radioactiveOrigin:
+                drawRadioactiveOriginBody(in: ctx, s: s, breath: CGFloat(breath), look: localLook, bioPulse: CGFloat(spider.bioPulse), abdomenLag: abdomenLag)
+            case .suitSpider:
+                drawSuitSpiderBody(in: ctx, s: s, breath: CGFloat(breath), squint: CGFloat(spider.eyeSquint), abdomenLag: abdomenLag)
+            }
         }
 
         ctx.restoreGState()
+    }
+
+    private static func drawCustomSpiderBody(
+        in ctx: CGContext,
+        preset: CustomSpiderPreset,
+        s: CGFloat,
+        breath: CGFloat,
+        look: Vec2,
+        abdomenLag: CGFloat
+    ) {
+        let isStocky = preset.legSilhouette == .stocky
+        let abdLen = (isStocky ? 12.2 : 14.4) * s * breath
+        let abdWid = (isStocky ? 10.6 : 11.2) * s * breath
+        let abdX = (isStocky ? -9.5 : -11.2) * s
+
+        // Abdomen with spring lag
+        ctx.saveGState()
+        ctx.translateBy(x: -4.2 * s, y: 0)
+        ctx.rotate(by: abdomenLag)
+        ctx.translateBy(x: 4.2 * s, y: 0)
+
+        let abdRect = CGRect(x: abdX - abdLen * 0.5, y: -abdWid * 0.5, width: abdLen, height: abdWid)
+        ctx.setFillColor(cgColor(preset.abdomenColor, alpha: 0.99))
+        ctx.fillEllipse(in: abdRect)
+        ctx.setStrokeColor(cgColor(preset.abdomenColor, alpha: 0.95, darken: 0.5))
+        ctx.setLineWidth(0.85 * s)
+        ctx.strokeEllipse(in: abdRect)
+
+        // Back marking clipped cleanly to abdomen
+        ctx.saveGState()
+        ctx.addEllipse(in: abdRect)
+        ctx.clip()
+        let accent = cgColor(preset.accentColor, alpha: 0.95)
+        ctx.setFillColor(accent)
+        ctx.setStrokeColor(accent)
+
+        switch preset.marking {
+        case .none:
+            break
+        case .hourglass:
+            ctx.beginPath()
+            ctx.move(to: CGPoint(x: abdX + abdLen * 0.24, y: -abdWid * 0.24))
+            ctx.addLine(to: CGPoint(x: abdX + abdLen * 0.24, y: abdWid * 0.24))
+            ctx.addLine(to: CGPoint(x: abdX - abdLen * 0.24, y: -abdWid * 0.24))
+            ctx.addLine(to: CGPoint(x: abdX - abdLen * 0.24, y: abdWid * 0.24))
+            ctx.closePath()
+            ctx.fillPath()
+        case .cross:
+            ctx.setLineWidth(1.35 * s)
+            ctx.beginPath()
+            ctx.move(to: CGPoint(x: abdX - abdLen * 0.32, y: 0))
+            ctx.addLine(to: CGPoint(x: abdX + abdLen * 0.30, y: 0))
+            ctx.move(to: CGPoint(x: abdX + abdLen * 0.08, y: -abdWid * 0.28))
+            ctx.addLine(to: CGPoint(x: abdX + abdLen * 0.08, y: abdWid * 0.28))
+            ctx.strokePath()
+        case .chevrons:
+            ctx.setLineWidth(1.2 * s)
+            for off in [-0.20, 0.02, 0.22] as [CGFloat] {
+                let cx = abdX + abdLen * off
+                ctx.beginPath()
+                ctx.move(to: CGPoint(x: cx - 2.0 * s, y: -abdWid * 0.32))
+                ctx.addLine(to: CGPoint(x: cx + 1.8 * s, y: 0))
+                ctx.addLine(to: CGPoint(x: cx - 2.0 * s, y: abdWid * 0.32))
+                ctx.strokePath()
+            }
+        case .suitEmblem:
+            ctx.fillEllipse(in: CGRect(x: abdX - 2.6 * s, y: -2.0 * s, width: 5.2 * s, height: 4.0 * s))
+            ctx.setLineWidth(0.95 * s)
+            for side in [-1.0, 1.0] as [CGFloat] {
+                for dy in [-1.4, 0.0, 1.4] as [CGFloat] {
+                    ctx.beginPath()
+                    ctx.move(to: CGPoint(x: abdX + dy * s, y: side * 1.4 * s))
+                    ctx.addLine(to: CGPoint(x: abdX + dy * 1.9 * s, y: side * abdWid * 0.38))
+                    ctx.strokePath()
+                }
+            }
+        case .bioSpots:
+            for (ox, oy, r) in [(-0.18, -0.18, 1.5), (-0.18, 0.18, 1.5), (0.06, -0.22, 1.3), (0.06, 0.22, 1.3), (0.20, 0.0, 1.6)] as [(CGFloat, CGFloat, CGFloat)] {
+                let sx = abdX + abdLen * ox
+                let sy = abdWid * oy
+                let sr = r * s
+                ctx.fillEllipse(in: CGRect(x: sx - sr, y: sy - sr, width: sr * 2, height: sr * 2))
+            }
+        }
+        ctx.restoreGState()
+        ctx.restoreGState()
+
+        // Cephalothorax
+        let headR = (isStocky ? 7.2 : 6.0) * s
+        let headRect = CGRect(x: -headR * 0.72, y: -headR * 0.85, width: headR * 1.65, height: headR * 1.7)
+        ctx.setFillColor(cgColor(preset.bodyColor, alpha: 0.99))
+        ctx.fillEllipse(in: headRect)
+
+        // Expressive eyes
+        let eyeX = headR * 0.68
+        let eyeSpacing = (isStocky ? 2.4 : 1.9) * s
+        let eyeR = (isStocky ? 1.8 : 1.35) * s
+        let pupilOffset = CGPoint(x: CGFloat(look.x) * 0.45 * s, y: CGFloat(look.y) * 0.45 * s)
+        ctx.setFillColor(cgColor(preset.eyeColor, alpha: 0.98))
+        for side in [-1.0, 1.0] as [CGFloat] {
+            let ex = eyeX + pupilOffset.x
+            let ey = side * eyeSpacing + pupilOffset.y
+            ctx.fillEllipse(in: CGRect(x: ex - eyeR, y: ey - eyeR, width: eyeR * 2, height: eyeR * 2))
+        }
     }
 
     // MARK: - 1A: Orb Weaver (Midnight Cross — Upgraded Gold Cross + Tapered Ribs)

@@ -6,8 +6,10 @@ public struct WorldSimulation: Sendable {
     public var stats: SpiderStats
     public var web: WebSystem
     public var spider: SpiderAgent
+    /// Optional custom preset ID if the primary spider is a user-created custom spider.
+    public var primaryCustomId: UUID? = nil
     /// Optional companion spiders (for Colony Mode: 2 or 3 spiders sharing the same canopy!)
-    public var companions: [(agent: SpiderAgent, species: SpiderSpecies)] = []
+    public var companions: [(agent: SpiderAgent, species: SpiderSpecies, customId: UUID?)] = []
     public var bugs: BugSystem
 
     public private(set) var cursorPosition: Vec2
@@ -61,25 +63,45 @@ public struct WorldSimulation: Sendable {
     }
 
     private mutating func syncCompanions() {
-        let roster = settings.activeSpecies.isEmpty ? [settings.species] : settings.activeSpecies
-        let desiredCompanions = Array(roster.dropFirst())
-        let currentSpecies = companions.map { $0.species }
-        guard currentSpecies != desiredCompanions else { return }
+        let slots: [SpiderSlot] = settings.activeRoster.isEmpty
+            ? settings.activeSpecies.map { .builtIn($0) }
+            : settings.activeRoster
+        let resolvedSlots = slots.isEmpty ? [.builtIn(settings.species)] : Array(slots.prefix(3))
+
+        if case .custom(let cid) = resolvedSlots[0] {
+            primaryCustomId = cid
+        } else {
+            primaryCustomId = nil
+        }
+
+        let desiredCompanions: [(species: SpiderSpecies, customId: UUID?)] = resolvedSlots.dropFirst().map { slot in
+            let sp = slot.resolvedSpecies(in: settings.customSpiders)
+            if case .custom(let cid) = slot {
+                return (species: sp, customId: cid)
+            }
+            return (species: sp, customId: nil)
+        }
+
+        let currentKeys = companions.map { ($0.species, $0.customId) }
+        let desiredKeys = desiredCompanions.map { ($0.species, $0.customId) }
+        let isSame = currentKeys.count == desiredKeys.count &&
+            zip(currentKeys, desiredKeys).allSatisfy { $0.0 == $1.0 && $0.1 == $1.1 }
+        guard !isSame else { return }
 
         companions.removeAll()
-        for (i, sp) in desiredCompanions.enumerated() {
+        for (i, entry) in desiredCompanions.enumerated() {
             let idx = i + 1
-            let wp = perchForSpider(index: idx, total: roster.count)
+            let wp = perchForSpider(index: idx, total: resolvedSlots.count)
             let h = Math2D.normalizeAngle(settings.homeCorner.inwardDiagonal.angle + Double(idx) * 0.85)
             var agent = SpiderAgent(position: wp, heading: h, agentIndex: idx)
             agent.ik.reset(
                 bodyPosition: wp,
                 heading: h,
-                species: sp,
+                species: entry.species,
                 sizeScale: settings.sizeScale * agent.scaleMultiplier,
                 web: web
             )
-            companions.append((agent: agent, species: sp))
+            companions.append((agent: agent, species: entry.species, customId: entry.customId))
         }
         resolveSpiderCollisions()
     }
@@ -213,7 +235,10 @@ public struct WorldSimulation: Sendable {
             newSettings.territorySpan != settings.territorySpan ||
             abs(newSettings.sizeScale - settings.sizeScale) > 0.01
 
-        let rosterChanged = newSettings.activeSpecies != settings.activeSpecies
+        let rosterChanged =
+            newSettings.activeSpecies != settings.activeSpecies ||
+            newSettings.activeRoster != settings.activeRoster ||
+            newSettings.customSpiders != settings.customSpiders
         settings = newSettings
         if needsLayoutRebuild {
             rebuildWeb(prebuildFraction: 0.25)

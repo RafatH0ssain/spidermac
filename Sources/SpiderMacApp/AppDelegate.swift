@@ -3,11 +3,13 @@ import SwiftUI
 import SpiderCore
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var statusItem: NSStatusItem?
     private var popover: NSPopover?
+    private var studioController: SpiderStudioWindowController?
     private var overlayWindow: OverlayWindow?
     private var canvasView: SpiderCanvasView?
+    private var pendingSaveWorkItem: DispatchWorkItem?
 
     private var simulation: WorldSimulation!
     private var viewModel: SpiderAppViewModel!
@@ -42,6 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
 
         viewModel = SpiderAppViewModel(settings: savedSettings, stats: savedStats)
+        studioController = SpiderStudioWindowController(viewModel: viewModel)
         setupViewModelCallbacks()
         setupOverlayWindow(frame: overlayRect)
         setupMenuBarItem()
@@ -59,7 +62,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSWorkspace.shared.notificationCenter.removeObserver(token)
         }
         observerTokens.removeAll()
+        pendingSaveWorkItem?.cancel()
+        pendingSaveWorkItem = nil
         if let sim = simulation {
+            saveSettings(sim.settings)
             saveStats(sim.stats)
         }
     }
@@ -166,13 +172,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
 
             self.simulation.applySettings(newSettings)
-            self.saveSettings(newSettings)
+            self.scheduleSaveSettings(newSettings)
             if oldSettings.windowEdgeWebbing != newSettings.windowEdgeWebbing {
                 self.syncWindowEdgeTethers()
             }
             self.updateOverlayVisibility()
             self.updateTimerCadence()
             self.canvasView?.needsDisplay = true
+        }
+
+        viewModel.onOpenStudio = { [weak self] in
+            guard let self else { return }
+            self.popover?.performClose(nil)
+            self.studioController?.show()
         }
 
         viewModel.onSpawnBug = { [weak self] kind in
@@ -437,6 +449,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let pop = NSPopover()
             pop.behavior = .transient
             pop.animates = true
+            pop.delegate = self
             pop.contentViewController = hosting
             self.popover = pop
         }
@@ -444,10 +457,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if popover.isShown {
             popover.performClose(sender)
         } else {
-            viewModel.stats = simulation.stats
+            if viewModel.stats != simulation.stats {
+                viewModel.stats = simulation.stats
+            }
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             NSApp.activate()
         }
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        // Release active app focus when the popover closes so macOS auto-hiding menu bar slides back up immediately!
+        if studioController?.isVisible != true {
+            NSApp.deactivate()
+        }
+    }
+
+    private func scheduleSaveSettings(_ settings: SpiderSettings) {
+        pendingSaveWorkItem?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            self?.saveSettings(settings)
+        }
+        pendingSaveWorkItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: item)
     }
 
     // MARK: - Dynamic Low-Power Timer (36Hz Active / 5Hz Idle / 0Hz Hidden — Zero Task Allocations)
@@ -563,7 +594,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if statsSyncCounter >= 100 {
             statsSyncCounter = 0
             if viewModel.stats != simulation.stats {
-                viewModel.stats = simulation.stats
+                if popover?.isShown == true {
+                    viewModel.stats = simulation.stats
+                }
                 saveStats(simulation.stats)
             }
         }

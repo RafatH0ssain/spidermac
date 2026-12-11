@@ -390,4 +390,61 @@ final class SpiderBrainTests: XCTestCase {
         XCTAssertEqual(decoded.species, .suitSpider)
         XCTAssertTrue(decoded.trackpadGesturesEnabled)
     }
+
+    func testCustomSpiderPresetExportImportAndRosterSpawning() throws {
+        let pngStub = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
+        let custom = CustomSpiderPreset(
+            name: "Neon Widow",
+            behaviorSpecies: .radioactiveOrigin,
+            bodyColor: RGBColor(r: 0.08, g: 0.09, b: 0.14),
+            abdomenColor: RGBColor(r: 0.05, g: 0.06, b: 0.10),
+            legColor: RGBColor(r: 0.12, g: 0.14, b: 0.22),
+            accentColor: RGBColor(r: 0.20, g: 0.98, b: 0.52),
+            eyeColor: RGBColor(r: 0.35, g: 1.0, b: 0.65),
+            marking: .hourglass,
+            legSilhouette: .slender,
+            spritePNGData: pngStub,
+            spriteDrawsProceduralLegs: true
+        )
+
+        let json = try custom.exportJSON()
+        let imported = try CustomSpiderPreset.importJSON(json)
+        XCTAssertNotEqual(imported.id, custom.id, "Imported preset should receive a fresh UUID")
+        XCTAssertEqual(imported.name, "Neon Widow")
+        XCTAssertEqual(imported.behaviorSpecies, .radioactiveOrigin)
+        XCTAssertEqual(imported.marking, .hourglass)
+        XCTAssertEqual(imported.spritePNGData, pngStub)
+
+        // Curated palettes: 2 alternates per built-in species (3 total options per row including Classic)
+        for sp in SpiderSpecies.allCases {
+            XCTAssertEqual(CustomSpiderPreset.curatedAlternates(for: sp).count, 2)
+        }
+
+        // Spawn a mixed roster: custom spider + curated alternate + built-in species
+        let curatedAlt = CustomSpiderPreset.curatedAlternates(for: .suitSpider).first!
+        let settings = SpiderSettings(
+            customSpiders: [custom],
+            activeRoster: [.custom(custom.id), .custom(curatedAlt.id), .builtIn(.jumpingSpider)],
+            homeCorner: .topRight,
+            territorySpan: .fullTop,
+            ambientBugsEnabled: false
+        )
+        let data = try JSONEncoder().encode(settings)
+        let decoded = try JSONDecoder().decode(SpiderSettings.self, from: data)
+        XCTAssertEqual(decoded.activeRoster.count, 3)
+        XCTAssertEqual(decoded.customSpiders.count, 1)
+
+        var sim = WorldSimulation(bounds: Rect2(x: 0, y: 0, width: 900, height: 320), settings: decoded, prebuildWebFraction: 1.0)
+        XCTAssertEqual(sim.primaryCustomId, custom.id)
+        XCTAssertEqual(sim.companions.count, 2)
+        XCTAssertEqual(sim.companions[0].customId, curatedAlt.id)
+        XCTAssertEqual(sim.companions[0].species, .suitSpider)
+        XCTAssertNil(sim.companions[1].customId)
+        XCTAssertEqual(sim.companions[1].species, .jumpingSpider)
+
+        for _ in 0..<60 {
+            sim.step(dt: 1.0 / 36.0)
+        }
+        XCTAssertGreaterThanOrEqual(sim.spider.position.distance(to: sim.companions[0].agent.position), 36.0)
+    }
 }

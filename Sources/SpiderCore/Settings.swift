@@ -251,8 +251,12 @@ public enum TerritorySpan: String, CaseIterable, Identifiable, Codable, Sendable
 
 public struct SpiderSettings: Equatable, Codable, Sendable {
     public var species: SpiderSpecies
-    /// Explicit roster of spawned spiders (1–3 spiders, user can pick any combination of species!)
+    /// Explicit roster of spawned spiders (1–3 spiders, user can pick any combination of built-in species!)
     public var activeSpecies: [SpiderSpecies]
+    /// User-created custom spiders saved locally (procedural colors/markings/legs or custom PNG sprite).
+    public var customSpiders: [CustomSpiderPreset]
+    /// Unified 1–3 spider roster supporting both built-in species and custom spiders.
+    public var activeRoster: [SpiderSlot]
     public var homeCorner: HomeCorner
     public var territorySpan: TerritorySpan
     public var sizeScale: Double
@@ -276,6 +280,8 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
     public init(
         species: SpiderSpecies = .orbWeaver,
         activeSpecies: [SpiderSpecies]? = nil,
+        customSpiders: [CustomSpiderPreset] = [],
+        activeRoster: [SpiderSlot]? = nil,
         homeCorner: HomeCorner = .topRight,
         territorySpan: TerritorySpan = .corner,
         sizeScale: Double = 1.0,
@@ -296,9 +302,20 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
         isHidden: Bool = false,
         isPaused: Bool = false
     ) {
-        self.species = species
-        let resolvedRoster = activeSpecies ?? [species]
-        self.activeSpecies = resolvedRoster.isEmpty ? [species] : Array(resolvedRoster.prefix(3))
+        self.customSpiders = customSpiders
+        if let activeRoster, !activeRoster.isEmpty {
+            let trimmed = Array(activeRoster.prefix(3))
+            self.activeRoster = trimmed
+            let resolved = trimmed.map { $0.resolvedSpecies(in: customSpiders) }
+            self.activeSpecies = resolved
+            self.species = resolved.first ?? species
+        } else {
+            let resolvedRoster = activeSpecies ?? [species]
+            let trimmedSpecies = resolvedRoster.isEmpty ? [species] : Array(resolvedRoster.prefix(3))
+            self.activeSpecies = trimmedSpecies
+            self.species = trimmedSpecies.first ?? species
+            self.activeRoster = trimmedSpecies.map { .builtIn($0) }
+        }
         self.homeCorner = homeCorner
         self.territorySpan = territorySpan
         self.sizeScale = sizeScale
@@ -322,12 +339,23 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        species = try c.decodeIfPresent(SpiderSpecies.self, forKey: .species) ?? .orbWeaver
-        let decodedRoster = try c.decodeIfPresent([SpiderSpecies].self, forKey: .activeSpecies)
-        if let decodedRoster, !decodedRoster.isEmpty {
-            activeSpecies = Array(decodedRoster.prefix(3))
+        let decodedSpecies = try c.decodeIfPresent(SpiderSpecies.self, forKey: .species) ?? .orbWeaver
+        let decodedCustom = try c.decodeIfPresent([CustomSpiderPreset].self, forKey: .customSpiders) ?? []
+        customSpiders = decodedCustom
+        if let decodedSlots = try c.decodeIfPresent([SpiderSlot].self, forKey: .activeRoster), !decodedSlots.isEmpty {
+            let validSlots = Array(decodedSlots.prefix(3))
+            activeRoster = validSlots
+            activeSpecies = validSlots.map { $0.resolvedSpecies(in: decodedCustom) }
+            species = activeSpecies.first ?? decodedSpecies
+        } else if let decodedRoster = try c.decodeIfPresent([SpiderSpecies].self, forKey: .activeSpecies), !decodedRoster.isEmpty {
+            let trimmed = Array(decodedRoster.prefix(3))
+            activeSpecies = trimmed
+            species = trimmed.first ?? decodedSpecies
+            activeRoster = trimmed.map { .builtIn($0) }
         } else {
-            activeSpecies = [species]
+            species = decodedSpecies
+            activeSpecies = [decodedSpecies]
+            activeRoster = [.builtIn(decodedSpecies)]
         }
         homeCorner = try c.decodeIfPresent(HomeCorner.self, forKey: .homeCorner) ?? .topRight
         territorySpan = try c.decodeIfPresent(TerritorySpan.self, forKey: .territorySpan) ?? .corner

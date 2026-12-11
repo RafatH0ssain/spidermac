@@ -17,6 +17,7 @@ final class OverlayWindow: NSWindow {
         self.ignoresMouseEvents = true
         self.isMovable = false
         self.isReleasedWhenClosed = false
+        self.hidesOnDeactivate = false
         self.collectionBehavior = [
             .canJoinAllSpaces,
             .stationary,
