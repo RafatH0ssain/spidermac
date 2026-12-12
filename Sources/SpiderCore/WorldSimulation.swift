@@ -561,7 +561,7 @@ public struct WorldSimulation: Sendable {
         if isLureActive && bounds.contains(cursorPosition) { return true }
         if spider.isMoving { return true }
         if companions.contains(where: { $0.agent.isMoving }) { return true }
-        if !bugs.bugs.isEmpty { return true }
+        if !bugs.bugs.isEmpty || !bugs.debris.isEmpty { return true }
         if web.kineticEnergy > 0.03 { return true }
         if !web.danglingThreads.isEmpty { return true }
         if web.nextStrandToBuild() != nil || web.nextStrandToRepair() != nil { return true }

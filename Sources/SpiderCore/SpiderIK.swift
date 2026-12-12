@@ -39,6 +39,8 @@ public enum LimbPosture: Equatable, Sendable {
     case throwingSilk
     /// Holding prey down with the front legs.
     case pinning
+    /// Front legs out to the prey, bending as they pull it in.
+    case gathering
     case feeding
     /// Guiding the thread out with a hind leg.
     case spinning
@@ -58,6 +60,8 @@ public struct SpiderIK: Sendable {
     var leapProgress: Double = 0
     /// How much the legs are turning the prey, 0 to 1.
     var handling: Double = 0
+    /// Distance from the body centre to prey being pulled in.
+    var preyDistance: Double = 0
     /// Freezes looping leg motion for Reduce Motion.
     var holdsPoseStill = false
     var combPhase: Double { postureTime * 2.0 * .pi * Self.combRate }
@@ -230,12 +234,12 @@ public struct SpiderIK: Sendable {
             case 1, 2:
                 // The middle legs roll the prey.
                 let turn = comb * 0.5 + (leg.pair == 2 ? .pi * 0.5 : 0)
-                let reach = leg.pair == 1 ? 13.5 : 8.5
+                let reach = leg.pair == 1 ? 18.0 : 13.0
                 return (at(reach + cos(turn) * 1.5, 5.2 + sin(turn) * 1.2), 0.15)
             case 3:
                 // Out from the spinnerets, round the body, onto the prey.
                 let sweep = 0.5 - 0.5 * cos(comb)
-                return (at(Math2D.lerp(-18.0, 9.0, t: sweep), 3.0 + 12.0 * sin(sweep * .pi) + 2.5 * sweep), 0.25 + 0.35 * sin(sweep * .pi))
+                return (at(Math2D.lerp(-18.0, 13.0, t: sweep), 3.0 + 12.0 * sin(sweep * .pi) + 2.5 * sweep), 0.25 + 0.35 * sin(sweep * .pi))
             default:
                 return nil
             }
@@ -249,6 +253,12 @@ public struct SpiderIK: Sendable {
             guard leg.pair == 0 else { return nil }
             let shift = sin(t * 7.0 + alternate) * 0.9 * handling
             return (at(13.5 + shift, 6.0), 0.1)
+
+        case .gathering:
+            guard leg.pair <= 1 else { return nil }
+            // Hooked over the far side of the prey.
+            let x = preyDistance + (leg.pair == 0 ? 2.5 : -1.0) * scale
+            return (Vec2(x: x, y: (leg.pair == 0 ? 3.2 : 5.4) * scale * side), 0.15)
 
         case .feeding:
             guard leg.pair == 1 else { return nil }

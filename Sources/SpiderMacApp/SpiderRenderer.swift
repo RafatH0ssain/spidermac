@@ -4,7 +4,6 @@ import SpiderCore
 
 enum SpiderRenderer {
     static let gnatBodyColor = CGColor(srgbRed: 0.14, green: 0.14, blue: 0.16, alpha: 0.92)
-    static let gnatWingColor = CGColor(srgbRed: 0.88, green: 0.92, blue: 0.98, alpha: 0.52)
     static let venomTrailColor = CGColor(srgbRed: 0.22, green: 0.96, blue: 0.56, alpha: 0.55)
     static let venomGlowColor = CGColor(srgbRed: 0.30, green: 1.0, blue: 0.62, alpha: 0.30)
     static let venomCoreColor = CGColor(srgbRed: 0.65, green: 1.0, blue: 0.78, alpha: 0.96)

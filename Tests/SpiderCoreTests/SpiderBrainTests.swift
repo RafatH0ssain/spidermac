@@ -380,7 +380,7 @@ final class SpiderBrainTests: XCTestCase {
             XCTAssertEqual(bug.kind, kind)
         }
         XCTAssertEqual(sim.bugs.bugs.count, 10)
-        for _ in 0..<20 {
+        for _ in 0..<40 {
             sim.step(dt: 1.0 / 36.0)
         }
 
@@ -412,7 +412,7 @@ final class SpiderBrainTests: XCTestCase {
                 return XCTFail("Expected Golden Beetle to be trapped on an active spiral")
             }
             sim.spider.activity = .hunting(bugId: beetle.id, wrapProgress: 0.9)
-            for _ in 0..<20 {
+            for _ in 0..<40 {
                 sim.step(dt: 1.0 / 36.0)
             }
             XCTAssertGreaterThan(sim.stats.strandsRepaired, repairedBefore, "Catching a Golden Beetle should repair torn web strands")

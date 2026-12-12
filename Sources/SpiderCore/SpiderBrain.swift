@@ -479,7 +479,7 @@ public struct SpiderAgent: Sendable {
             reactionIsHunt = true
         } else if (settings.species == .jumpingSpider || settings.species == .suitSpider),
                   let nearbyFlyingBug = bugs.bugs.first(where: {
-                      $0.state == .flying && !claimedBugIds.contains($0.id) && $0.position.distance(to: position) < 145
+                      $0.state == .flying && !$0.isRejected && !claimedBugIds.contains($0.id) && $0.position.distance(to: position) < 145
                   }) {
             activity = .hunting(bugId: nearbyFlyingBug.id, wrapProgress: 0)
             wrappingFacingAngle = nil
@@ -1019,17 +1019,17 @@ public struct SpiderAgent: Sendable {
                 webZipLineEnd = nil
             }
             let huntSpeed = profile.canWebZip ? profile.sprintSpeed * 1.2 : profile.sprintSpeed
-            let wrapsInSilk = settings.species != .jumpingSpider
-            // Widow-style: the Radioactive Origin backs up to its prey and throws silk with its hind legs.
-            let throwsBackward = settings.species == .radioactiveOrigin && wrapProgress < 0.82
+            let ritual = PreyRitual.ritual(for: bug.kind, species: settings.species)
             let mouthDistance = Self.mouthReach(species: settings.species, scale: settings.sizeScale)
             if wrapProgress > 0 && realBugDist > 48.0 * max(1.0, settings.sizeScale) { wrapProgress = 0 }
 
             if wrapProgress <= 0 && realBugDist >= max(15.0, mouthDistance + 1.0) {
                 activity = .hunting(bugId: bugId, wrapProgress: 0)
                 wrappingFacingAngle = nil
-                desiredFangs = wrapsInSilk ? 0.2 : 0.9
-                moveSmooth(to: reachableBugPos, speed: huntSpeed, dt: dt, species: settings.species, reduceMotion: reduceMotion)
+                desiredFangs = ritual.silk > 0 ? 0.2 : 0.9
+                // Creeps up on anything that can hurt it.
+                let wary = ritual.isWary && realBugDist < 70 * max(1.0, settings.sizeScale)
+                moveSmooth(to: reachableBugPos, speed: huntSpeed * (wary ? 0.35 : 1.0), dt: dt, species: settings.species, reduceMotion: reduceMotion)
             } else if case .eaten(let eaten) = bug.state {
                 // Back to a meal it was scared away from.
                 activity = .feeding(bugId: bugId, carry: 0, progress: eaten)
@@ -1042,30 +1042,93 @@ public struct SpiderAgent: Sendable {
                     let toBug = bug.position - position
                     wrappingFacingAngle = toBug.length > 3.0 ? toBug.angle : heading
                 }
-                let facing = wrappingFacingAngle!
-                let standoff = throwsBackward ? 25.0 * settings.sizeScale : mouthDistance
-                let station = bug.position - Vec2.fromAngle(facing, length: standoff)
-                position = Vec2.lerp(position, station, t: min(1.0, dt * 7.0))
-                turnToward(throwsBackward ? facing + .pi : facing, maxRate: 9.0, dt: dt)
-
                 if case .wrapped(let already) = bug.state { wrapProgress = max(wrapProgress, already) }
-                if wrapsInSilk {
-                    limbPosture = throwsBackward ? .throwingSilk : .wrapping
+                let moment = ritual.moment(at: wrapProgress)
+                let scale = settings.sizeScale
+                // Prey is worked on at leg's length, then pulled to the mouth.
+                let holdDistance = mouthDistance + 6.0 * scale
+                let facing = wrappingFacingAngle!
+                var standoff = holdDistance
+                var facesAway = false
+                var heldAt: Double? = nil
+
+                switch moment {
+                case .opening(let t):
+                    switch ritual.opening {
+                    case .grab, .none:
+                        let pulled = Math2D.smoothstep(Math2D.clamp((t - 0.3) / 0.7, min: 0, max: 1))
+                        let distance = Math2D.lerp(holdDistance, mouthDistance, t: pulled)
+                        limbPosture = .gathering
+                        ik.preyDistance = distance
+                        if t > 0.3 { heldAt = distance }
+                        desiredFangs = 0.8
+                        desiredPalps = 0.8
+                    case .bite:
+                        // Fangs in and holding on while it beats its wings.
+                        standoff = mouthDistance
+                        limbPosture = .pinning
+                        desiredFangs = t < 0.2 ? 1.0 : 0.15
+                        desiredPalps = 0.6
+                    case .tap:
+                        let startled = t > 0.5 && t < 0.78
+                        standoff = holdDistance + (startled ? 13.0 : 4.0) * scale
+                        limbPosture = startled ? .crouching : .probing
+                        desiredPalps = 1.0
+                        if startled { bugs.defendBug(id: bugId) }
+                    }
+                case .wrapping(let t):
+                    facesAway = ritual.throwsSilk
+                    if facesAway { standoff = 25.0 * scale }
+                    limbPosture = facesAway ? .throwingSilk : .wrapping
                     isCombingSilk = true
                     abdomenSwing = reduceMotion ? 0 : sin(ik.combPhase) * 0.10
-                    desiredFangs = wrapProgress > 0.82 ? 0.9 : 0.1
+                    desiredFangs = 0.1
                     desiredPalps = 0.5
-                    wrapProgress += dt * 0.38
-                    bugs.setBugSilk(id: bugId, silk: wrapProgress, roll: wrapProgress * 3.0)
-                } else {
-                    // Jumping spiders bite and hold on until the prey stops moving.
+                    bugs.setBugSilk(id: bugId, silk: t * ritual.silk, roll: t * 3.0)
+                    if bug.kind == .glitchBug && t > 0.5 && !reduceMotion && bugs.blinkBug(id: bugId, within: bounds) {
+                        wrappingFacingAngle = nil
+                    }
+                case .gathering(let t):
+                    // Step up to the parcel, hook the front legs over it, pull it in.
+                    let pulled = Math2D.smoothstep(Math2D.clamp((t - 0.5) / 0.5, min: 0, max: 1))
+                    let distance = Math2D.lerp(holdDistance, mouthDistance, t: pulled)
+                    limbPosture = .gathering
+                    ik.preyDistance = distance
+                    if t > 0.5 { heldAt = distance }
+                    desiredFangs = 0.9
+                    desiredPalps = 0.9
+                case .biting(let t):
+                    heldAt = mouthDistance
                     limbPosture = .pinning
-                    desiredFangs = 0.25
-                    desiredPalps = 0.6
-                    wrapProgress += dt * 0.75
+                    desiredFangs = abs(cos(t * .pi * 2.0))
+                    desiredPalps = 0.8
                 }
+
+                turnToward(facesAway ? facing + .pi : facing, maxRate: 9.0, dt: dt)
+                if let heldAt {
+                    // The prey comes to the spider, not the other way round.
+                    let spot = position + Vec2.fromAngle(heading, length: heldAt)
+                    bugs.holdBug(id: bugId, at: Vec2.lerp(bug.position, spot, t: min(1.0, dt * 18.0)))
+                } else {
+                    let station = bug.position - Vec2.fromAngle(facing, length: standoff)
+                    position = Vec2.lerp(position, station, t: min(1.0, dt * 7.0))
+                }
+
+                wrapProgress += dt / ritual.total
                 bugs.setBugWrapped(id: bugId, progress: min(0.999, wrapProgress))
-                if wrapProgress >= 1.0 {
+
+                var storesIt = false
+                if settings.species == .orbWeaver && ritual.carriesHome, case .gathering = moment {
+                    // Leave this one hanging and see to the next while it is still struggling.
+                    storesIt = bugs.nearestTrappedBug(to: position, excluding: claimedBugIds.union([bugId])) != nil
+                }
+                if wrapProgress >= 1.0 && ritual.isRejected {
+                    bugs.rejectBug(id: bugId, away: heading)
+                    wrappingFacingAngle = nil
+                    idleTimer = 0
+                    // Wipes the taste off.
+                    activity = .grooming(timer: 3.2)
+                } else if wrapProgress >= 1.0 || storesIt {
                     stats.bugsCaught += 1
                     if bug.kind == .goldenBeetle {
                         // The golden beetle repairs up to three strands.
@@ -1080,14 +1143,13 @@ public struct SpiderAgent: Sendable {
                     }
                     wrappingFacingAngle = nil
                     idleTimer = 0
-                    let moreWaiting = bugs.nearestTrappedBug(to: position, excluding: claimedBugIds.union([bugId])) != nil
-                    if settings.species == .orbWeaver && moreWaiting {
-                        // Store this one and see to the next while it is still struggling.
+                    strideClock = 0
+                    if storesIt {
                         bugs.setBugWrapped(id: bugId, progress: 1.0)
-                        web.addCachedCocoon(near: bug.position)
+                        web.addCachedCocoon(at: bug.position)
                         activity = .perched
                     } else {
-                        activity = .feeding(bugId: bugId, carry: wrapsInSilk ? 3.5 : 0, progress: 0)
+                        activity = .feeding(bugId: bugId, carry: ritual.carriesHome ? 3.5 : 0, progress: 0)
                     }
                 } else {
                     activity = .hunting(bugId: bugId, wrapProgress: wrapProgress)
@@ -1103,11 +1165,15 @@ public struct SpiderAgent: Sendable {
                 break
             }
             desiredSquint = 0.30
+            let ritual = PreyRitual.ritual(for: bug.kind, species: settings.species)
             var roll = bug.roll
             if carry > 0 {
                 // Web spiders haul the parcel home and eat there.
                 carry -= dt
                 desiredFangs = 0.15
+                // Held against the mouth on the way.
+                limbPosture = .feeding
+                ik.handling = 0
                 let dest = bounds.clamped(myPerch, inset: legSafeMargin)
                 lookTarget = dest
                 if moveSmooth(to: dest, speed: profile.walkSpeed * 0.8, dt: dt, species: settings.species, reduceMotion: reduceMotion) < 16.0 {
@@ -1120,8 +1186,14 @@ public struct SpiderAgent: Sendable {
                 limbPosture = settings.species == .jumpingSpider ? .pinning : .feeding
                 strideClock += dt
                 // Each round re-bites and turns the prey, then drinks in quick pulses.
-                let round = strideClock.truncatingRemainder(dividingBy: Self.feedRound)
-                if round < 0.8 {
+                let round = strideClock.truncatingRemainder(dividingBy: ritual.round)
+                if ritual.isMashed {
+                    // Chewed and turned without a break until it is a pellet.
+                    ik.handling = 0.6
+                    desiredFangs = abs(sin(strideClock * 9.0))
+                    desiredPalps = 1.0
+                    roll += dt * 0.5
+                } else if round < 0.8 {
                     let t = round / 0.8
                     ik.handling = sin(t * .pi)
                     desiredFangs = abs(sin(t * .pi * 2.0))
@@ -1131,10 +1203,10 @@ public struct SpiderAgent: Sendable {
                     ik.handling = 0
                     desiredFangs = 0.12
                     desiredPalps = 0.3
-                    let envelope = sin((round - 0.8) / (Self.feedRound - 0.8) * .pi)
+                    let envelope = sin((round - 0.8) / (ritual.round - 0.8) * .pi)
                     desiredPump = sin(strideClock * 2.0 * .pi * Self.pumpRate) * envelope
                 }
-                progress += dt / Self.mealLength(of: bug.kind)
+                progress += dt / ritual.meal
                 fullness = min(1.0, fullness + dt * 0.10)
             }
             let mouth = position + Vec2.fromAngle(heading, length: Self.mouthReach(species: settings.species, scale: settings.sizeScale))
@@ -1350,21 +1422,12 @@ public struct SpiderAgent: Sendable {
     }
 
     static let attachTime = 0.24
-    static let feedRound = 3.4
     /// Sucking pulses per second. Measured at 4.9 to 7.4 in feeding cobweb spiders (BAS Bulletin, 2006).
     static let pumpRate = 5.2
 
     /// Distance from the body center to the middle of prey held in the fangs.
     public static func mouthReach(species: SpiderSpecies, scale: Double) -> Double {
         (species == .jumpingSpider ? 9.5 : 7.8) * scale + 3.8
-    }
-
-    static func mealLength(of kind: BugKind) -> Double {
-        switch kind {
-        case .gnat, .mosquito: return 7.0
-        case .bumblebee, .butterfly, .dragonfly: return 13.0
-        default: return 10.0
-        }
     }
 
     /// Spiders walk in short runs with brief stops. Returns the speed factor for this moment.

@@ -60,10 +60,52 @@ public struct DesktopBug: Equatable, Sendable {
     public var silk: Double = 0
     /// Turns the spider has rolled it through.
     public var roll: Double = 0
+    public var heading: Double = 0
+    /// How hard it is beating its wings, 0 to 1. Trapped bugs struggle in bouts.
+    public var exertion: Double = 1
+    public var hasWings = true
+    /// Spat out by a spider, which leaves it alone from then on.
+    public var isRejected = false
+    var trappedTime: Double = 0
+    /// Cannot stick to the web again until this runs out.
+    var slipTimer: Double = 0
+    var hasDefended = false
+}
+
+/// Something a bug leaves behind: wing scales, dropped wings, a drained husk.
+public struct BugDebris: Equatable, Sendable {
+    public enum Kind: Equatable, Sendable {
+        case scale, wing, husk, drop, puff
+    }
+    public let kind: Kind
+    public let bug: BugKind
+    public var position: Vec2
+    public var velocity: Vec2
+    public var angle: Double
+    public var spin: Double
+    public var silk: Double = 0
+    public var life: Double
+    public let maxLife: Double
+}
+
+extension DesktopBug {
+    /// Brightness of a firefly's lamp, 0 to 1.
+    public var fireflyGlow: Double {
+        switch state {
+        case .wrapped, .eaten:
+            // Wrapped males fall back to slow single pulses.
+            return pow(max(0, sin(life * 2.2)), 2) * 0.75
+        case .trapped:
+            return 0.35 + 0.65 * abs(sin(life * 6.0))
+        default:
+            return pow(max(0, sin(wanderPhase * 0.9)), 3)
+        }
+    }
 }
 
 public struct BugSystem: Sendable {
     public private(set) var bugs: [DesktopBug] = []
+    public private(set) var debris: [BugDebris] = []
     private var nextId: Int = 1
     private var spawnCooldown: Double = 14.0
     private var rngState: UInt64 = 0x5EED_CAFE_1234_5678
@@ -145,19 +187,7 @@ public struct BugSystem: Sendable {
 
         let dirToTarget = (targetPoint - startPos).normalized
         let speedScale = reduceMotion ? 0.6 : 1.0
-        let speed: Double
-        switch chosenKind {
-        case .gnat: speed = 70
-        case .mosquito: speed = 88
-        case .moth: speed = 54
-        case .firefly: speed = 44
-        case .ladybug: speed = 48
-        case .dragonfly: speed = 105
-        case .butterfly: speed = 46
-        case .bumblebee: speed = 58
-        case .goldenBeetle: speed = 64
-        case .glitchBug: speed = 76
-        }
+        let speed = BugHabits.habits(of: chosenKind).speed
 
         let bug = DesktopBug(
             id: nextId,
@@ -168,7 +198,8 @@ public struct BugSystem: Sendable {
             wingPhase: nextRandomUnit() * 6.28,
             struggleTimer: 0,
             life: 32.0,
-            wanderPhase: nextRandomUnit() * 6.28
+            wanderPhase: nextRandomUnit() * 6.28,
+            heading: dirToTarget.angle
         )
         nextId += 1
         bugs.append(bug)
@@ -202,6 +233,7 @@ public struct BugSystem: Sendable {
             bugs[idx].state = .trapped(nodeIndex: snagNode)
             bugs[idx].velocity = .zero
             bugs[idx].struggleTimer = 0.0
+            bugs[idx].trappedTime = 0
             bugs[idx].life = max(bugs[idx].life, 28.0)
             web.pluckNode(snagNode, impulse: Vec2(x: 2.4, y: -2.4))
             return WebVibrationEvent(
@@ -213,6 +245,7 @@ public struct BugSystem: Sendable {
         } else {
             bugs[idx].state = .flying
             bugs[idx].silk = 0
+            bugs[idx].exertion = 1
             bugs[idx].velocity = Vec2(x: 20, y: 15)
             return nil
         }
@@ -233,16 +266,107 @@ public struct BugSystem: Sendable {
     /// Holds the prey at the spider's mouth while it shrinks.
     public mutating func setBugEaten(id: Int, progress: Double, mouth: Vec2, roll: Double, dt: Double) {
         guard let idx = bugs.firstIndex(where: { $0.id == id }) else { return }
-        bugs[idx].state = progress >= 1.0 ? .consumed : .eaten(progress: progress)
         bugs[idx].position = Vec2.lerp(bugs[idx].position, mouth, t: min(1.0, dt * 14.0))
         bugs[idx].roll = roll
         bugs[idx].life = max(bugs[idx].life, 12.0)
+        if progress > 0.3 && bugs[idx].hasWings {
+            // Wings have nothing in them, so they get cut off and dropped.
+            bugs[idx].hasWings = false
+            switch bugs[idx].kind {
+            case .moth, .butterfly, .dragonfly:
+                for side in [-1.0, 1.0] { shed(.wing, from: bugs[idx], drift: Vec2(x: side * 11, y: 4), life: 2.6) }
+            default: break
+            }
+        }
+        if progress >= 1.0 {
+            bugs[idx].state = .consumed
+            shed(.husk, from: bugs[idx], drift: Vec2(x: 3, y: 0), life: 2.2)
+        } else {
+            bugs[idx].state = .eaten(progress: progress)
+        }
+    }
+
+    /// Puts prey exactly where the spider's legs are holding it.
+    public mutating func holdBug(id: Int, at point: Vec2) {
+        guard let idx = bugs.firstIndex(where: { $0.id == id }) else { return }
+        bugs[idx].position = point
+    }
+
+    /// The bug's answer to being tapped: ladybugs bleed a foul yellow drop, beetles spray.
+    public mutating func defendBug(id: Int) {
+        guard let idx = bugs.firstIndex(where: { $0.id == id }), !bugs[idx].hasDefended else { return }
+        bugs[idx].hasDefended = true
+        switch bugs[idx].kind {
+        case .ladybug:
+            for side in [-1.0, 1.0] { shed(.drop, from: bugs[idx], drift: Vec2(x: side * 7, y: 2), life: 1.6) }
+        case .goldenBeetle:
+            for k in 0..<5 { shed(.puff, from: bugs[idx], drift: Vec2.fromAngle(bugs[idx].heading + Double(k - 2) * 0.35, length: 34), life: 0.9) }
+        default: break
+        }
+    }
+
+    /// The glitch bug skips out of the silk once. Returns false if it already has.
+    public mutating func blinkBug(id: Int, within bounds: Rect2) -> Bool {
+        guard let idx = bugs.firstIndex(where: { $0.id == id }), !bugs[idx].hasDefended else { return false }
+        bugs[idx].hasDefended = true
+        bugs[idx].silk = 0.15
+        bugs[idx].position = bounds.clamped(
+            bugs[idx].position + Vec2.fromAngle(nextRandomUnit() * 2 * .pi, length: 20),
+            inset: 30
+        )
+        return true
+    }
+
+    /// Lets go of prey that tastes bad. It flies off.
+    public mutating func rejectBug(id: Int, away direction: Double) {
+        guard let idx = bugs.firstIndex(where: { $0.id == id }) else { return }
+        bugs[idx].isRejected = true
+        bugs[idx].state = .flying
+        bugs[idx].exertion = 1
+        bugs[idx].velocity = Vec2.fromAngle(direction, length: 40)
+        bugs[idx].life = 9.0
+    }
+
+    private mutating func shed(_ kind: BugDebris.Kind, from bug: DesktopBug, drift: Vec2, life: Double) {
+        if debris.count >= 24 { debris.removeFirst() }
+        debris.append(BugDebris(
+            kind: kind,
+            bug: bug.kind,
+            position: bug.position,
+            velocity: drift,
+            angle: bug.heading + (nextRandomUnit() - 0.5) * 1.2,
+            spin: (nextRandomUnit() - 0.5) * 5.0,
+            silk: bug.silk,
+            life: life,
+            maxLife: life
+        ))
+    }
+
+    private mutating func stepDebris(dt: Double) {
+        guard !debris.isEmpty else { return }
+        for i in debris.indices {
+            debris[i].life -= dt
+            switch debris[i].kind {
+            case .puff:
+                debris[i].velocity = debris[i].velocity * max(0, 1.0 - dt * 4.0)
+            case .scale, .wing:
+                // Light things flutter down.
+                debris[i].velocity.x += cos(debris[i].life * 5.0 + debris[i].angle) * 40.0 * dt
+                debris[i].velocity.y = Math2D.lerp(debris[i].velocity.y, debris[i].kind == .wing ? -20.0 : -11.0, t: min(1, dt * 2.0))
+            case .husk, .drop:
+                debris[i].velocity.y -= 60.0 * dt
+            }
+            debris[i].position += debris[i].velocity * dt
+            debris[i].angle += debris[i].spin * dt
+        }
+        debris.removeAll { $0.life <= 0 }
     }
 
     public mutating func shiftAllCoordinates(by delta: Vec2) {
         for i in bugs.indices {
             bugs[i].position += delta
         }
+        for i in debris.indices { debris[i].position += delta }
     }
 
     public mutating func releaseTrappedBugs() {
@@ -290,14 +414,18 @@ public struct BugSystem: Sendable {
             }
         }
 
+        stepDebris(dt: dt)
+
         for i in (0..<bugs.count).reversed() {
-            let wingRate: Double
+            let habits = BugHabits.habits(of: bugs[i].kind)
             switch bugs[i].state {
-            case .wrapped(let progress): wingRate = max(0, 1.0 - progress * 1.2)
-            case .eaten: wingRate = 0
-            default: wingRate = 1
+            case .wrapped(let progress): bugs[i].exertion = max(0, 1.0 - progress * 1.5)
+            case .eaten: bugs[i].exertion = 0
+            case .flying, .dragged: bugs[i].exertion = 1
+            default: break
             }
-            bugs[i].wingPhase += dt * (bugs[i].kind == .moth ? 26.0 : 42.0) * wingRate
+            bugs[i].wingPhase += dt * habits.wingRate * bugs[i].exertion
+            bugs[i].slipTimer = max(0, bugs[i].slipTimer - dt)
             bugs[i].wanderPhase += dt * 2.8
             bugs[i].life -= dt
 
@@ -315,34 +443,45 @@ public struct BugSystem: Sendable {
                 } else {
                     desiredDir = Vec2.fromAngle(bugs[i].wanderPhase)
                 }
-                let jitterMul: Double
+                let phase = bugs[i].wanderPhase
+                var speed = habits.speed
+                var heading = desiredDir
                 switch bugs[i].kind {
-                case .mosquito: jitterMul = 1.1
-                case .butterfly: jitterMul = 0.85
-                case .glitchBug: jitterMul = 1.35
-                default: jitterMul = 0.52
-                }
-                let jitter = Vec2(
-                    x: cos(bugs[i].wanderPhase * 1.9),
-                    y: sin(bugs[i].wanderPhase * 2.3)
-                ) * jitterMul
-
-                // Dragonflies dart, then hover.
-                var speed: Double
-                switch bugs[i].kind {
-                case .gnat: speed = 68
-                case .mosquito: speed = 86
-                case .moth: speed = 54
-                case .firefly: speed = 44
-                case .ladybug: speed = 48
+                case .gnat:
+                    // Tight zigzags.
+                    heading = heading + Vec2(x: cos(phase * 4.7), y: sin(phase * 5.9)) * 1.1
+                case .mosquito:
+                    // Hangs, drifts, bobs.
+                    speed *= 0.65 + 0.45 * sin(phase * 0.7)
+                    heading = heading + Vec2(x: cos(phase * 1.3) * 0.5, y: sin(phase * 2.6) * 0.9)
+                case .moth:
+                    // Loops around its target.
+                    heading = heading.rotated(by: sin(phase * 0.55) * 1.35) + Vec2(x: cos(phase * 2.9), y: sin(phase * 3.7)) * 0.6
+                case .butterfly:
+                    // A few flaps up, a glide down.
+                    let flapping = sin(phase * 1.15) > -0.2
+                    speed *= flapping ? 1.1 : 0.75
+                    heading = heading + Vec2(x: 0, y: flapping ? 0.75 : -0.65) + Vec2(x: cos(phase * 1.7) * 0.4, y: 0)
+                case .firefly:
+                    // Dips, then swoops up as it flashes.
+                    let lit = bugs[i].fireflyGlow
+                    speed *= 0.7 + 0.5 * lit
+                    heading = heading + Vec2(x: cos(phase * 0.8) * 0.5, y: lit > 0.3 ? 0.9 : -0.35)
+                case .ladybug:
+                    heading = heading + Vec2(x: cos(phase * 2.1), y: sin(phase * 1.7)) * 0.3
                 case .dragonfly:
-                    let hover = sin(bugs[i].wanderPhase * 0.9) > 0.45
-                    speed = hover ? 10.0 : 112.0
-                case .butterfly: speed = 46
-                case .bumblebee: speed = 58
-                case .goldenBeetle: speed = 62
-                case .glitchBug: speed = 74
+                    // Darts, then hovers.
+                    if sin(phase * 0.9) > 0.45 { speed = 10.0 }
+                    heading = heading + Vec2(x: cos(phase * 1.9), y: sin(phase * 2.3)) * 0.4
+                case .bumblebee:
+                    // A straight line with a slow sway.
+                    heading = heading + heading.perpendicular() * (sin(phase * 1.5) * 0.45)
+                case .goldenBeetle:
+                    heading = heading + heading.perpendicular() * 0.35
+                case .glitchBug:
+                    heading = heading + Vec2(x: cos(phase * 1.9), y: sin(phase * 2.3)) * 1.35
                 }
+                if bugs[i].isRejected { heading = Vec2(x: cos(phase * 0.6) * 0.5, y: settings.homeCorner.isTop ? -1 : 1) }
 
                 if bugs[i].kind == .glitchBug && nextRandomUnit() < 0.035 {
                     bugs[i].position = bounds.clamped(
@@ -350,14 +489,18 @@ public struct BugSystem: Sendable {
                         inset: 12
                     )
                 }
-                let targetVel = (desiredDir + jitter).normalized * speed * speedScale
+                let targetVel = heading.normalized * speed * speedScale
                 bugs[i].velocity = Vec2.lerp(bugs[i].velocity, targetVel, t: min(1.0, dt * 2.5))
                 bugs[i].position += bugs[i].velocity * dt
+                if bugs[i].velocity.length > 14 {
+                    bugs[i].heading = Math2D.lerpAngle(bugs[i].heading, bugs[i].velocity.angle, t: min(1.0, dt * 7.0))
+                }
 
-                if let snagNode = web.findSnagNode(near: bugs[i].position, radius: 15.0) {
+                if !bugs[i].isRejected, bugs[i].slipTimer <= 0, let snagNode = web.findSnagNode(near: bugs[i].position, radius: 15.0) {
                     bugs[i].state = .trapped(nodeIndex: snagNode)
                     bugs[i].velocity = .zero
                     bugs[i].struggleTimer = 0.0
+                    bugs[i].trappedTime = 0
                     bugs[i].life = max(bugs[i].life, 25.0)
                     web.pluckNode(snagNode, impulse: Vec2(x: 2.2, y: -2.2))
                     events.append(WebVibrationEvent(
@@ -377,29 +520,39 @@ public struct BugSystem: Sendable {
                 }
                 let nodePos = web.nodes[nodeIndex].position
                 bugs[i].struggleTimer += dt
-                let shake = Vec2(
-                    x: sin(bugs[i].struggleTimer * 36.0) * 1.8,
-                    y: cos(bugs[i].struggleTimer * 29.0) * 1.8
-                )
-                bugs[i].position = nodePos + shake
+                bugs[i].trappedTime += dt
+                // Fights in bouts, hardest when it first hits.
+                let bout = 0.5 + 0.5 * sin(bugs[i].trappedTime * 1.9 + Double(bugs[i].id))
+                let fighting = bugs[i].trappedTime < 1.2 || bout < habits.stamina
+                bugs[i].exertion = Math2D.lerp(bugs[i].exertion, fighting ? 1.0 : 0.06, t: min(1.0, dt * 7.0))
+                let time = bugs[i].trappedTime * habits.thrashRate
+                let size = habits.thrash * bugs[i].exertion * (reduceMotion ? 0.4 : 1.0)
+                bugs[i].position = nodePos + Vec2(x: sin(time), y: cos(time * 0.81)) * size
+                bugs[i].heading += cos(time * 0.37) * size * 0.9 * dt
                 web.applyWeight(at: nodePos, radius: 28, forceY: -120, dt: dt)
 
                 // Tug the web now and then so the spider can feel the struggle.
-                let tugInterval = (bugs[i].kind == .bumblebee || bugs[i].kind == .butterfly) ? 0.35 : 0.65
-                if bugs[i].struggleTimer > tugInterval {
+                if bugs[i].struggleTimer > habits.tugEvery && fighting {
                     bugs[i].struggleTimer = 0
-                    let tugScale = (bugs[i].kind == .bumblebee || bugs[i].kind == .butterfly) ? 5.2 : 3.2
-                    let tug = Vec2(
-                        x: (nextRandomUnit() - 0.5) * tugScale,
-                        y: (nextRandomUnit() - 0.5) * tugScale
-                    )
-                    web.pluckNode(nodeIndex, impulse: tug)
+                    web.pluckNode(nodeIndex, impulse: Vec2(
+                        x: (nextRandomUnit() - 0.5) * habits.tug,
+                        y: (nextRandomUnit() - 0.5) * habits.tug
+                    ))
                     events.append(WebVibrationEvent(
                         position: nodePos,
-                        intensity: bugs[i].kind == .bumblebee ? 1.0 : 0.85,
+                        intensity: min(1.0, 0.7 + habits.tug * 0.06),
                         nodeIndex: nodeIndex,
                         source: .bug
                     ))
+                    if bugs[i].kind == .moth || bugs[i].kind == .butterfly {
+                        // Loose scales stick to the silk instead of the wing, so now and then one gets away.
+                        if !reduceMotion { shed(.scale, from: bugs[i], drift: Vec2(x: (nextRandomUnit() - 0.5) * 20, y: 3), life: 1.8) }
+                        if bugs[i].trappedTime > 5.0 && nextRandomUnit() < 0.07 {
+                            bugs[i].state = .flying
+                            bugs[i].slipTimer = 3.0
+                            bugs[i].velocity = Vec2.fromAngle(nextRandomUnit() * 2 * .pi, length: habits.speed)
+                        }
+                    }
                 }
 
                 if bugs[i].life <= 0 {

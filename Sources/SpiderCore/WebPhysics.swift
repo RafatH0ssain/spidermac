@@ -291,19 +291,12 @@ public struct WebSystem: Sendable {
         shedMolts.append(ShedMolt(position: position, heading: heading, life: 24.0, maxLife: 24.0))
     }
 
-    public mutating func addCachedCocoon(near pos: Vec2) {
+    /// Leaves a wrapped parcel hanging where it was caught.
+    public mutating func addCachedCocoon(at position: Vec2) {
         if cachedCocoons.count >= 4 {
             cachedCocoons.removeFirst()
         }
-        let offset = Vec2(
-            x: cos(Double(cachedCocoons.count) * 2.1) * 14.0,
-            y: sin(Double(cachedCocoons.count) * 2.1) * 14.0
-        )
-        cachedCocoons.append(CachedCocoon(
-            position: Vec2.lerp(retreatPosition, pos, t: 0.25) + offset,
-            radius: 4.5,
-            life: 180.0
-        ))
+        cachedCocoons.append(CachedCocoon(position: position, radius: 5.8, life: 180.0))
     }
 
     public mutating func shakeWebDefense(intensity: Double = 3.2) {
