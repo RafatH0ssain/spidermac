@@ -3,7 +3,7 @@ import AppKit
 import ImageIO
 import UniformTypeIdentifiers
 
-/// Generates a clean native macOS app icon (.iconset) for SpiderMac.app with zero binary repo bloat.
+/// Draws the app icon, so there is no binary in the repo.
 let args = CommandLine.arguments
 guard args.count >= 2 else {
     fputs("Usage: make-icon.swift <output-iconset-dir>\n", stderr)
@@ -38,7 +38,7 @@ for (px, filename) in sizes {
         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
     ) else { continue }
 
-    // macOS squircle backdrop (deep obsidian-cobalt gradient)
+    // Background
     let inset = s * 0.08
     let rect = CGRect(x: inset, y: inset, width: s - inset * 2, height: s - inset * 2)
     let cornerR = rect.width * 0.225
@@ -56,7 +56,7 @@ for (px, filename) in sizes {
     )!
     ctx.drawLinearGradient(grad, start: CGPoint(x: s * 0.5, y: s), end: CGPoint(x: s * 0.5, y: 0), options: [])
 
-    // Subtle corner cobweb arcs in top-right
+    // Web in the top-right corner
     ctx.setStrokeColor(CGColor(srgbRed: 0.85, green: 0.90, blue: 0.98, alpha: 0.22))
     ctx.setLineWidth(max(1.0, s * 0.008))
     let webOrigin = CGPoint(x: rect.maxX, y: rect.maxY)
@@ -73,7 +73,7 @@ for (px, filename) in sizes {
         ctx.strokePath()
     }
 
-    // Sleek central spider silhouette (crisp white/silver with scarlet accent)
+    // Spider
     let cx = s * 0.5, cy = s * 0.49
     ctx.setStrokeColor(CGColor(srgbRed: 0.94, green: 0.95, blue: 0.98, alpha: 0.96))
     ctx.setLineCap(.round)
@@ -100,7 +100,7 @@ for (px, filename) in sizes {
     ctx.fillEllipse(in: CGRect(x: cx - s * 0.10, y: cy - s * 0.20, width: s * 0.20, height: s * 0.23))
     ctx.fillEllipse(in: CGRect(x: cx - s * 0.075, y: cy + s * 0.01, width: s * 0.15, height: s * 0.14))
 
-    // Crimson hourglass accent on abdomen
+    // Hourglass
     ctx.setFillColor(CGColor(srgbRed: 0.92, green: 0.14, blue: 0.20, alpha: 1.0))
     ctx.beginPath()
     ctx.move(to: CGPoint(x: cx, y: cy - s * 0.03))

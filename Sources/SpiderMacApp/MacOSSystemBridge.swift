@@ -2,11 +2,6 @@ import AppKit
 import Carbon.HIToolbox
 import ServiceManagement
 
-/// Lightweight macOS system utilities for spidermac:
-/// - Launch at Login (SMAppService)
-/// - Global hotkeys (⌥⌘S toggle hide/show, ⌥⌘B spawn bug) via Carbon RegisterEventHotKey (needs no Accessibility permission).
-/// - Notch & active-window top-edge anchor detection
-/// - Screen-sharing / presentation auto-hide detection
 @MainActor
 final class MacOSSystemBridge {
     private var hotKeyToggleRef: EventHotKeyRef?
@@ -18,7 +13,7 @@ final class MacOSSystemBridge {
     var onToggleHide: (() -> Void)?
     var onSpawnBug: (() -> Void)?
 
-    // MARK: - Launch at Login (SMAppService, macOS 13+)
+    // MARK: - Launch at login
 
     static var isLaunchAtLoginEnabled: Bool {
         SMAppService.mainApp.status == .enabled
@@ -37,7 +32,7 @@ final class MacOSSystemBridge {
         }
     }
 
-    // MARK: - Global Hotkeys (No Accessibility Permission Required)
+    // MARK: - Global hotkeys
 
     func registerGlobalHotkeys() {
         unregisterGlobalHotkeys()
@@ -80,7 +75,6 @@ final class MacOSSystemBridge {
         let signature: OSType = 0x53504D43 // 'SPMC'
         let modifiers = UInt32(optionKey | cmdKey)
 
-        // ⌥⌘S -> Toggle spider visibility
         let toggleID = EventHotKeyID(signature: signature, id: 1)
         let toggleStatus = RegisterEventHotKey(UInt32(kVK_ANSI_S), modifiers, toggleID, GetApplicationEventTarget(), 0, &hotKeyToggleRef)
         if toggleStatus != noErr {
@@ -89,7 +83,6 @@ final class MacOSSystemBridge {
             NSLog("spidermac: failed to register global hotkey ⌥⌘S (OSStatus %d)", toggleStatus)
         }
 
-        // ⌥⌘B -> Spawn a bug immediately
         let bugID = EventHotKeyID(signature: signature, id: 2)
         let bugStatus = RegisterEventHotKey(UInt32(kVK_ANSI_B), modifiers, bugID, GetApplicationEventTarget(), 0, &hotKeyBugRef)
         if bugStatus != noErr {
@@ -115,9 +108,9 @@ final class MacOSSystemBridge {
         }
     }
 
-    // MARK: - Notch & Active Window Anchor Detection
+    // MARK: - Front window
 
-    /// Returns the top edge segment of the frontmost app's main window (in overlay-local coords) if it overlaps the overlay.
+    /// Top edge of the front app's main window in overlay coordinates, if it is inside the overlay.
     static func frontmostWindowTopEdge(inWindowFrame winFrame: NSRect) -> (minX: Double, maxX: Double, y: Double)? {
         guard let frontApp = NSWorkspace.shared.frontmostApplication,
               frontApp.bundleIdentifier != Bundle.main.bundleIdentifier,
@@ -146,7 +139,7 @@ final class MacOSSystemBridge {
             let appKitBottom = primaryH - yTop - h
             let appKitTop = appKitBottom + h
             let localY = Double(appKitTop - winFrame.origin.y)
-            // Only anchor if the window's top edge sits nicely inside the overlay's vertical band (below menu bar)
+            // Skip windows tucked against the menu bar or the bottom.
             guard localY > 36 && localY < Double(winFrame.height) - 24 else { continue }
             let localMinX = max(12.0, Double(x - winFrame.origin.x))
             let localMaxX = min(Double(winFrame.width) - 12.0, Double(x + w - winFrame.origin.x))
@@ -156,9 +149,9 @@ final class MacOSSystemBridge {
         return nil
     }
 
-    // MARK: - Screen Sharing & Fullscreen Detection
+    // MARK: - Screen sharing
 
-    /// Detects active screen sharing (macOS Screen Sharing agents, Zoom, Microsoft Teams) without Screen Recording permission.
+    /// Detects Screen Sharing, Zoom and Teams without Screen Recording permission.
     static func isScreenSharingActive() -> Bool {
         let options: CGWindowListOption = [.optionOnScreenOnly]
         guard let infoList = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else {
@@ -168,7 +161,6 @@ final class MacOSSystemBridge {
         for info in infoList {
             guard let ownerName = info[kCGWindowOwnerName as String] as? String else { continue }
             let layer = (info[kCGWindowLayer as String] as? Int) ?? 0
-            // macOS Screen Sharing agents, then the Zoom and Teams sharing windows below
             if ownerName == "ScreenSharingAgent" || ownerName == "screensharingd" {
                 return true
             }

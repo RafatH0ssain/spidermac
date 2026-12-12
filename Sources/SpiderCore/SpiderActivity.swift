@@ -1,0 +1,56 @@
+import Foundation
+
+public enum WeavePhase: Equatable, Sendable {
+    case movingToStart
+    case spinningToEnd
+    case pause(Double)
+}
+
+public enum PeekPhase: Equatable, Sendable {
+    case dartingOut
+    case hidden
+    case peekingBack
+}
+
+public enum SpiderActivity: Equatable, Sendable {
+    case weaving(strandId: Int, isRepair: Bool, phase: WeavePhase)
+    case perched
+    case grooming(timer: Double)
+    case waving(timer: Double)
+    case menuBarPeeking(edgePos: Vec2, timer: Double, emerging: Bool)
+    case peeking(edgePos: Vec2, timer: Double, phase: PeekPhase)
+    case roaming(target: Vec2)
+    case silkPatrol(target: Vec2)
+    case leaping(start: Vec2, target: Vec2, progress: Double, duration: Double, arcHeight: Double)
+    case investigating(target: Vec2, timer: Double)
+    case stalking(target: Vec2, hopCooldown: Double)
+    case fleeing(timer: Double)
+    case hunting(bugId: Int, wrapProgress: Double)
+    case rappelling(anchor: Vec2, targetY: Double, returning: Bool)
+    case webZipping(target: Vec2)
+    case pendulumSwing(anchor: Vec2, ropeLength: Double, timer: Double)
+    case dangling(anchor: Vec2)
+    case sleeping
+}
+
+public struct VenomProjectile: Equatable, Sendable {
+    public var position: Vec2
+    public var velocity: Vec2
+    public var target: Vec2
+    public var life: Double
+}
+
+public struct VenomSplatter: Equatable, Sendable {
+    public var position: Vec2
+    public let radius: Double
+    public var life: Double
+    public let maxLife: Double
+}
+
+public struct InkRipple: Equatable, Sendable {
+    public var position: Vec2
+    public var radius: Double
+    public let maxRadius: Double
+    public var life: Double
+    public let maxLife: Double
+}

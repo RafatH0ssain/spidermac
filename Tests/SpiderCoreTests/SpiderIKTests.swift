@@ -17,7 +17,7 @@ final class SpiderIKTests: XCTestCase {
             archForward: 6, archOutward: 8, liftAmount: 0.3
         )
 
-        // Exact bilateral symmetry: same forward X, mirrored Y around y=100!
+        // Same forward x, mirrored around y = 100.
         XCTAssertEqual(kneeL.x, kneeR.x, accuracy: 0.01)
         XCTAssertEqual(100 - kneeL.y, kneeR.y - 100, accuracy: 0.01)
     }

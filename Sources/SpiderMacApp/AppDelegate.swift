@@ -87,7 +87,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
     }
 
-    // MARK: - Territory Window Sizing (Minimal VRAM Footprint, Safe Multi-Monitor)
+    // MARK: - Overlay frame
 
     private func computeOverlayFrame(for settings: SpiderSettings) -> NSRect? {
         guard let mainScreen = overlayWindow?.screen ?? NSScreen.screens.first ?? NSScreen.main else { return nil }
@@ -145,7 +145,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         return NSScreen.screens.first { $0.frame.contains(mouse) } ?? overlayWindow?.screen ?? NSScreen.main ?? NSScreen.screens.first
     }
 
-    /// Detects the MacBook display camera notch in overlay-local coordinates using native AppKit safeAreaInsets & auxiliaryTop areas.
+    /// The notch in overlay coordinates, from the screen's safe area.
     private func computeNotchRect(in overlayFrame: NSRect, territorySpan: TerritorySpan) -> Rect2? {
         let screens: [NSScreen]
         if territorySpan == .allMonitors {
@@ -271,7 +271,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let canvas = SpiderCanvasView(frame: NSRect(origin: .zero, size: frame.size))
         canvas.autoresizingMask = [.width, .height]
 
-        // Closures use the simulation directly without copying, so AppDelegate stays the sole owner of WorldSimulation.
+        // The closures read the simulation in place; AppDelegate is its only owner.
         canvas.renderWeb = { [weak self] ctx, _, isDark in
             guard let self, !self.simulation.settings.isHidden else { return }
             SpiderRenderer.renderWeb(
@@ -299,7 +299,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
             }
 
-            // Expand to full screen when dragging a spider (or bug) so the user can drag freely.
+            // Cover the whole screen during a drag.
             let oldFrame = window.frame
             if !self.isExpandedForDrag {
                 self.preDragWindowFrame = oldFrame
@@ -404,7 +404,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 )
             } else {
                 _ = self.simulation.endInteractiveDrag()
-                // If we dragged a bug (not the spider), immediately shrink window back to lean territory frame
+                // Shrink back right away after dropping a bug.
                 if !wasSpiderDrag, self.isExpandedForDrag, let restore = self.preDragWindowFrame {
                     let delta = Vec2(
                         x: Double(window.frame.origin.x - restore.origin.x),
@@ -455,8 +455,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         viewModel.unavailableHotkeys = systemBridge.unavailableHotkeys
     }
 
-    /// Passive global trackpad gesture monitor so 2-finger drag, pinch, twist & double-tap work over spiders/bugs
-    /// without ever setting `ignoresMouseEvents = false` on hover, so normal desktop clicks and scrolling are not swallowed.
+    /// Watches trackpad gestures over spiders and bugs without ever taking the mouse,
+    /// so clicks and scrolling still reach the app underneath.
     private func setupTrackpadMonitor() {
         trackpadMonitor = NSEvent.addGlobalMonitorForEvents(
             matching: [.scrollWheel, .magnify, .rotate, .smartMagnify]
@@ -527,7 +527,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             button.target = self
             button.toolTip = "spidermac"
         }
-        // Lazy-create the SwiftUI popover only when clicked to keep startup memory low.
+        // Created on first click to keep launch light.
         self.statusItem = item
     }
 
@@ -543,7 +543,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
         observerTokens.append(screenObs)
 
-        // Event-driven fullscreen checks on app and Space switches (no polling while idle).
+        // Check for fullscreen when the app or Space changes, not on a timer.
         let wsCenter = NSWorkspace.shared.notificationCenter
         let appObs = wsCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification,
@@ -625,7 +625,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     func popoverDidClose(_ notification: Notification) {
-        // Release active app focus when the popover closes so the macOS auto-hiding menu bar slides back up.
+        // Give up focus, or an auto-hiding menu bar stays down.
         if studioController?.isVisible != true {
             NSApp.deactivate()
         }
@@ -640,7 +640,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: item)
     }
 
-    // MARK: - Dynamic Low-Power Timer (36Hz Active / 5Hz Idle / 0Hz Hidden, No Per-Tick Allocations)
+    // MARK: - Timer
 
     private func updateTimerCadence() {
         if simulation.settings.isHidden || isAutoHiddenForFullscreen {
@@ -659,7 +659,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         isTimerHighRate = wantHighRate
         lastTickTime = CACurrentMediaTime()
 
-        let interval = wantHighRate ? (1.0 / 36.0) : 0.20 // 36Hz active vs 5Hz idle sleep.
+        let interval = wantHighRate ? (1.0 / 36.0) : 0.20
         let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.tick()
@@ -691,14 +691,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             let flags = NSEvent.modifierFlags
             simulation.isLureActive = flags.contains(.control)
 
-            // Safety net: if a mouseUp was lost mid Option-drag, release input capture.
+            // If a mouseUp went missing during a drag, let go of the mouse.
             let isTwoFingerActive = isGlobalTwoFingerDragging || (canvasView?.isTwoFingerDragging ?? false)
             if isDraggingSpider && !isTwoFingerActive && NSEvent.pressedMouseButtons == 0 {
                 cancelActiveDrag()
             }
 
-            // Intercept mouse events only when Option is held over a spider or bug or during an active Option-drag.
-            // Normal desktop clicks, right-clicks, and scrolling pass through to underlying apps.
+            // Take the mouse only while Option is held over a spider or bug, or mid-drag.
+            // Everything else passes through.
             let canOptionDrag = simulation.settings.interactiveDragEnabled && flags.contains(.option)
             let isOptionDragging = isDraggingSpider && !isGlobalTwoFingerDragging
             if canOptionDrag || isOptionDragging {
@@ -715,14 +715,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             simulation.step(dt: min(0.05, rawDt))
             triggerOptionalFeedback(for: simulation.lastFrameEvents)
 
-            // Periodically sync silk tethers to the frontmost app window's top edge (~2Hz while active)
+            // Follow the front window about twice a second.
             windowEdgeCheckCounter += 1
             if windowEdgeCheckCounter >= 18 {
                 windowEdgeCheckCounter = 0
                 syncWindowEdgeTethers()
             }
 
-            // Shrink full-screen drag overlay back to lean territory once all spiders return to perch
+            // Shrink the overlay once every spider is back home.
             let allSpidersCalm = {
                 if case .perched = simulation.spider.activity {
                     return simulation.companions.allSatisfy {
@@ -761,11 +761,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 canvasView.refreshWeb()
             }
         } else {
-            // Idle sleep: no redraws; screen-share polling still calls CGWindowList every 2 seconds when enabled.
+            // Idle: nothing is drawn. Screen-share checks still run if enabled.
             simulation.advanceIdleTime(dt: rawDt)
         }
 
-        // Smoothly switch between 36Hz active and 5Hz idle timer
         updateTimerCadence()
 
         statsSyncCounter += 1
@@ -890,7 +889,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                   let h = boundsDict["Height"] else {
                 continue
             }
-            // Convert CG top-left Y to AppKit bottom-left Y and check if this window covers our overlay's screen
+            // CoreGraphics measures y from the top, AppKit from the bottom.
             let appKitY = primaryH - yTop - h
             let winRect = NSRect(x: x, y: appKitY, width: w, height: h)
             if winRect.intersects(targetFrame) && w >= targetFrame.width - 2 && h >= targetFrame.height - 2 {
@@ -943,7 +942,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
     }
 
-    // MARK: - Menu Bar Icon
+    // MARK: - Menu bar icon
 
     private func makeMenuBarSpiderIcon() -> NSImage {
         let size = NSSize(width: 18, height: 18)

@@ -2,17 +2,17 @@ import Foundation
 
 public struct WorldSimulation: Sendable {
     public var bounds: Rect2
-    /// Optional overlay-local MacBook camera notch rectangle (nil on external / non-notch displays).
+    /// The camera notch in overlay coordinates, nil on displays without one.
     public var notchRect: Rect2? = nil
     public var settings: SpiderSettings
-    /// Runtime-only accessibility flag that is not persisted, mirroring the macOS Reduce Motion setting.
+    /// Mirrors the macOS Reduce Motion setting. Not saved.
     public var reduceMotion: Bool = false
     public var stats: SpiderStats
     public var web: WebSystem
     public var spider: SpiderAgent
-    /// Optional custom preset ID if the primary spider is a user-created custom spider.
+    /// Set when the first spider is a custom one.
     public var primaryCustomId: UUID? = nil
-    /// Optional companion spiders (for Colony Mode: 2 or 3 spiders sharing the same canopy).
+    /// The second and third spiders.
     public var companions: [(agent: SpiderAgent, species: SpiderSpecies, customId: UUID?)] = []
     public var bugs: BugSystem
 
@@ -22,7 +22,7 @@ public struct WorldSimulation: Sendable {
     public private(set) var cursorSpeed: Double = 0
     public var isLureActive: Bool = false
     public private(set) var draggedBugId: Int? = nil
-    /// Index of companion spider currently being dragged (nil = primary spider when dragging a spider).
+    /// Which companion is being dragged; nil means the first spider.
     public private(set) var draggedCompanionIndex: Int? = nil
     public private(set) var lastFrameEvents: FrameFeedbackEvents = FrameFeedbackEvents()
     public private(set) var elapsedTime: Double = 0
@@ -123,7 +123,7 @@ public struct WorldSimulation: Sendable {
     private func perchForSpider(index: Int, total: Int) -> Vec2 {
         let inset = min(min(bounds.width, bounds.height) * 0.22, 48.0 * max(0.7, settings.sizeScale))
         if web.patrolWaypoints.count >= total && total > 1 {
-            // Spread spiders evenly across distinct canopy arches starting from the home corner.
+            // Spread the spiders across the canopy from the home corner.
             let step = Double(web.patrolWaypoints.count - 1) / Double(total - 1)
             let rawIdx = min(web.patrolWaypoints.count - 1, Int(round(Double(index) * step)))
             let wpIdx = settings.homeCorner.isLeft ? rawIdx : (web.patrolWaypoints.count - 1 - rawIdx)
@@ -133,7 +133,7 @@ public struct WorldSimulation: Sendable {
             }
         }
         if index == 0 { return bounds.clamped(web.hubPosition, inset: inset) }
-        // In compact Corner mode, fan companions out along the inward quadrant so all 3 stay distinct.
+        // In a corner web, fan them out into the screen.
         let inward = settings.homeCorner.inwardDiagonal.angle
         let spreadAngle = inward + (index % 2 == 1 ? -0.78 : 0.78) + Double(index / 2) * 0.25
         let radius = (88.0 + Double(index - 1) * 26.0) * max(0.75, settings.sizeScale)
@@ -141,7 +141,7 @@ public struct WorldSimulation: Sendable {
         return bounds.clamped(web.hubPosition + offset, inset: inset)
     }
 
-    /// Post-step pairwise collision solver that keeps colony spiders from stacking into one.
+    /// Pushes overlapping spiders apart.
     private mutating func resolveSpiderCollisions() {
         guard !companions.isEmpty else { return }
         let minDist = 48.0 * max(0.7, settings.sizeScale)
@@ -164,7 +164,7 @@ public struct WorldSimulation: Sendable {
             a = bounds.clamped(a - dir * half, inset: legSafeMargin)
             b = bounds.clamped(b + dir * half, inset: legSafeMargin)
 
-            // If one spider hits a screen edge or corner, push the other the remaining distance so they stay separated.
+            // If one is against an edge, the other takes the rest of the push.
             let newDiff = b - a
             let newD = newDiff.length
             if newD < minDist {
@@ -185,13 +185,11 @@ public struct WorldSimulation: Sendable {
         let origCompanions = companions.map { $0.agent.position }
 
         for _ in 0..<4 {
-            // Primary vs each companion
             if !isExempt(spider.activity) {
                 for i in companions.indices where !isExempt(companions[i].agent.activity) {
                     _ = separatePair(&spider.position, &companions[i].agent.position, fallbackAngle: Double(i + 1) * 2.094)
                 }
             }
-            // Companion vs companion
             if companions.count >= 2 {
                 for i in 0..<(companions.count - 1) where !isExempt(companions[i].agent.activity) {
                     for j in (i + 1)..<companions.count where !isExempt(companions[j].agent.activity) {
@@ -206,7 +204,7 @@ public struct WorldSimulation: Sendable {
             }
         }
 
-        // Shift cached IK leg coordinates by the collision delta to preserve posture and avoid a redundant full-web IK pass.
+        // Move the legs along with the body so the pose holds.
         let primaryDelta = spider.position - origPrimary
         if primaryDelta.lengthSquared > 1e-4 {
             spider.ik.shiftAllPositions(by: primaryDelta)
@@ -249,7 +247,7 @@ public struct WorldSimulation: Sendable {
                 syncCompanions()
             }
             if scaleChanged {
-                // Rescale IK in place without rebuilding the web for pinch-to-resize and the size slider.
+                // Resize the legs without rebuilding the web.
                 spider.ik.reset(
                     bodyPosition: spider.position,
                     heading: spider.heading,
@@ -318,7 +316,7 @@ public struct WorldSimulation: Sendable {
         bugs.spawnBug(in: bounds, corner: settings.homeCorner, webHub: web.hubPosition, waypoints: web.patrolWaypoints, kind: kind, reduceMotion: reduceMotion)
     }
 
-    /// Translates all world coordinates when the overlay window temporarily expands or shrinks (e.g. full-screen Option-drag).
+    /// Moves everything when the overlay window changes size, such as during a drag.
     public mutating func shiftOrigin(by delta: Vec2, newBounds: Rect2) {
         bounds = newBounds
         if let n = notchRect {
@@ -351,7 +349,7 @@ public struct WorldSimulation: Sendable {
         )
     }
 
-    /// Anchors a fresh local web right where the user dropped the spider (when Stay Where Dropped is enabled).
+    /// Builds a web where the spider was dropped (Stay Where Dropped).
     public mutating func settleWebAtDropPoint(_ point: Vec2, newBounds: Rect2) {
         bounds = newBounds
         bugs.releaseTrappedBugs()
@@ -393,7 +391,7 @@ public struct WorldSimulation: Sendable {
         cursorSpeed = Math2D.lerp(cursorSpeed, instantSpeed, t: 0.45)
     }
 
-    /// Advances ambient bug timers cheaply during 0-FPS idle sleep without stepping full physics.
+    /// Keeps the bug timers going while idle.
     public mutating func advanceIdleTime(dt: Double) {
         guard !settings.isHidden else { return }
         elapsedTime += dt
@@ -418,7 +416,7 @@ public struct WorldSimulation: Sendable {
         return bugs.bugId(at: point, hitRadius: 24.0) != nil
     }
 
-    /// Position of whichever entity (bug, companion spider, or primary spider) is currently being interactively dragged.
+    /// Position of whatever is being dragged.
     public var activeDraggedPosition: Vec2 {
         if let bugId = draggedBugId, let bug = bugs.bugs.first(where: { $0.id == bugId }) {
             return bug.position
@@ -429,7 +427,7 @@ public struct WorldSimulation: Sendable {
         return spider.position
     }
 
-    /// Starts dragging a bug, companion spider, or primary spider under `point`. Returns true if dragging a spider.
+    /// Picks up whatever is under `point`. Returns true for a spider, false for a bug.
     @discardableResult
     public mutating func beginInteractiveDrag(at point: Vec2) -> Bool {
         if let bugId = bugs.bugId(at: point, hitRadius: 24.0) {
@@ -461,7 +459,7 @@ public struct WorldSimulation: Sendable {
         }
     }
 
-    /// Ends active drag. Returns true if a spider was being dragged (false if a bug was dropped).
+    /// Lets go. Returns true if it was a spider.
     @discardableResult
     public mutating func endInteractiveDrag() -> Bool {
         if let bugId = draggedBugId {
@@ -607,7 +605,6 @@ public struct WorldSimulation: Sendable {
         if case .weaving(let id, _, _) = spider.activity { claimedStrands.insert(id) }
         if case .hunting(let bugId, _) = spider.activity { claimedBugIds.insert(bugId) }
 
-        // Step companion spiders with distinct perches, claimed strands and bugs, and personal-space separation.
         for i in companions.indices {
             var compSettings = settings
             compSettings.species = companions[i].species
@@ -640,10 +637,9 @@ public struct WorldSimulation: Sendable {
             if case .hunting(let bugId, _) = companions[i].agent.activity { claimedBugIds.insert(bugId) }
         }
 
-        // Pairwise separation keeps 2 or 3 spiders from merging into one.
         resolveSpiderCollisions()
 
-        // Growth and molting: every 8 bugs caught (by primary or companions) leaves a translucent shed molt.
+        // Every eight bugs the spider molts.
         if stats.bugsCaught / 8 > prevBugsCaught / 8 {
             stats.molts += 1
             web.addShedMolt(at: spider.position, heading: spider.heading)

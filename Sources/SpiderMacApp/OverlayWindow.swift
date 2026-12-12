@@ -31,7 +31,7 @@ final class OverlayWindow: NSWindow {
 }
 
 final class SpiderCanvasView: NSView {
-    /// Render callbacks use the simulation directly so AppDelegate remains sole owner of WorldSimulation.
+    /// The callbacks read the simulation in place; AppDelegate is its only owner.
     var renderWeb: ((CGContext, CGRect, Bool) -> Void)?
     var renderLive: ((CGContext, CGRect, Bool) -> Void)? {
         didSet { liveView.render = renderLive }
@@ -44,7 +44,6 @@ final class SpiderCanvasView: NSView {
     var onDragDelta: ((Vec2) -> Void)?
     var onDragEnded: (() -> Void)?
 
-    // Native MacBook Trackpad Gesture Callbacks
     var onPinchMagnify: ((Double) -> Void)?
     var onTwistRotate: ((Double, Vec2) -> Void)?
     var onTrackpadDoubleTap: ((Vec2) -> Void)?
@@ -118,7 +117,7 @@ final class SpiderCanvasView: NSView {
         }
     }
 
-    // MARK: - Option-Drag (Mouse)
+    // MARK: - Option-drag
 
     override func mouseDown(with event: NSEvent) {
         guard event.modifierFlags.contains(.option) else { return }
@@ -142,11 +141,11 @@ final class SpiderCanvasView: NSView {
         onDragEnded?()
     }
 
-    // MARK: - Native MacBook Trackpad Gestures
+    // MARK: - Trackpad
 
-    /// 2-Finger Trackpad Drag: behaves like Option-drag (grabs a spider or bug, drags smoothly, releases on lift).
+    /// Two-finger drag, same as an Option-drag.
     override func scrollWheel(with event: NSEvent) {
-        // Only respond to real trackpad precise gestures; ignore momentum coasting after finger lift
+        // Trackpads only, and ignore the coasting after the fingers lift.
         guard event.hasPreciseScrollingDeltas, event.momentumPhase.isEmpty else {
             return
         }
@@ -181,18 +180,18 @@ final class SpiderCanvasView: NSView {
         }
     }
 
-    /// 2-Finger Pinch: resizes the spider live.
+    /// Pinch to resize.
     override func magnify(with event: NSEvent) {
         onPinchMagnify?(Double(event.magnification))
     }
 
-    /// 2-Finger Twist: spins the spider.
+    /// Twist to spin.
     override func rotate(with event: NSEvent) {
         let local = convert(event.locationInWindow, from: nil)
         onTwistRotate?(Double(event.rotation), Vec2(x: Double(local.x), y: Double(local.y)))
     }
 
-    /// 2-Finger Double-Tap: triggers a leap or species quirk.
+    /// Two-finger double-tap to poke.
     override func smartMagnify(with event: NSEvent) {
         let local = convert(event.locationInWindow, from: nil)
         onTrackpadDoubleTap?(Vec2(x: Double(local.x), y: Double(local.y)))

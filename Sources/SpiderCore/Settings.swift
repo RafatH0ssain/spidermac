@@ -221,7 +221,7 @@ public enum HomeCorner: String, CaseIterable, Identifiable, Codable, Sendable {
     }
 }
 
-/// Controls how much screen area (and memory footprint) the spider's overlay uses.
+/// How much of the screen the spider's overlay covers.
 public enum TerritorySpan: String, CaseIterable, Identifiable, Codable, Sendable {
     case corner = "corner"
     case halfTop = "half_top"
@@ -251,11 +251,11 @@ public enum TerritorySpan: String, CaseIterable, Identifiable, Codable, Sendable
 
 public struct SpiderSettings: Equatable, Codable, Sendable {
     public var species: SpiderSpecies
-    /// Explicit roster of spawned spiders (1–3 spiders, user can pick any combination of built-in species).
+    /// Built-in species on screen, one to three.
     public var activeSpecies: [SpiderSpecies]
-    /// User-created custom spiders saved locally (procedural colors/markings/legs or custom PNG sprite).
+    /// Custom spiders the user has saved.
     public var customSpiders: [CustomSpiderPreset]
-    /// Unified 1–3 spider roster supporting both built-in species and custom spiders.
+    /// Everything on screen, built-in and custom, one to three.
     public var activeRoster: [SpiderSlot]
     public var homeCorner: HomeCorner
     public var territorySpan: TerritorySpan

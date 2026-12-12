@@ -3,8 +3,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 import SpiderCore
 
-/// Lazily creates and manages the dedicated macOS Spider Studio designer window.
-/// Releases the view hierarchy on close so the window uses no background memory when unused.
+/// Opens the Spider Studio window on demand and frees it on close.
 @MainActor
 final class SpiderStudioWindowController: NSObject, NSWindowDelegate {
     private var window: NSWindow?
@@ -48,7 +47,7 @@ final class SpiderStudioWindowController: NSObject, NSWindowDelegate {
     }
 }
 
-// MARK: - Live CoreGraphics Preview View (pixel-identical to desktop rendering)
+// MARK: - Preview
 
 private struct LiveSpiderPreviewCanvas: NSViewRepresentable {
     let preset: CustomSpiderPreset
@@ -159,7 +158,7 @@ private final class LivePreviewNSView: NSView {
         let loop = phase.truncatingRemainder(dividingBy: 9.0)
         let reducedMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let walking = loop < 3.5 && !reducedMotion
-        // One full lap of an ellipse that passes through the hub, so walking starts and ends there (no teleport).
+        // One lap of an ellipse through the hub, so the walk starts and ends there.
         let omega = 2.0 * .pi / 3.5
         let angle = loop * omega
         let position = walking ? hub + Vec2(x: 18.0 * sin(angle), y: 8.0 * (cos(angle) - 1.0)) : hub
@@ -182,7 +181,7 @@ private final class LivePreviewNSView: NSView {
     private var activeBinding: Binding<SpiderCore.RGBColor>?
     private var onChange: (() -> Void)?
 
-    /// Stop routing color-panel changes (preset switched or Studio closed).
+    /// Stop listening to the color panel.
     func detach() {
         guard activeBinding != nil else { return }
         activeBinding = nil
@@ -242,7 +241,7 @@ private struct ColorSwatchButton: View {
     }
 }
 
-// MARK: - Spider Studio SwiftUI View
+// MARK: - View
 
 private enum AppearanceTab: String, CaseIterable, Identifiable {
     case procedural = "Procedural"
@@ -274,7 +273,7 @@ private struct SpiderStudioView: View {
             if let first = viewModel.settings.customSpiders.first {
                 selectPreset(first)
             } else {
-                // Keep an unsaved draft until the user edits or clicks Spawn so opening Studio does not change saved presets.
+                // Keep a draft until the user edits or spawns, so opening Studio changes nothing.
                 selectedId = nil
                 draft = .starterTemplate()
                 appearanceTab = .procedural
@@ -367,7 +366,6 @@ private struct SpiderStudioView: View {
 
     private var editorPane: some View {
         VStack(alignment: .leading, spacing: 12) {
-            // Live Preview Stage
             ZStack(alignment: .topTrailing) {
                 LiveSpiderPreviewCanvas(preset: draft, darkBackdrop: darkPreview)
                     .frame(height: 128)
@@ -391,7 +389,6 @@ private struct SpiderStudioView: View {
                 .accessibilityLabel("Toggle Light / Dark preview backdrop")
             }
 
-            // Name + Behavior Preset
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Name")
@@ -443,7 +440,6 @@ private struct SpiderStudioView: View {
                 .frame(width: 175)
             }
 
-            // Procedural vs PNG Sprite mode
             Picker("", selection: $appearanceTab) {
                 ForEach(AppearanceTab.allCases) { mode in
                     Text(mode.rawValue).tag(mode)
@@ -463,7 +459,6 @@ private struct SpiderStudioView: View {
 
             Divider()
 
-            // Footer actions
             HStack(spacing: 8) {
                 Menu {
                     Button("Copy JSON") { copyJSONToClipboard() }
@@ -715,7 +710,7 @@ private struct SpiderStudioView: View {
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
         if panel.runModal() == .OK, let url = panel.url {
-            // Refuse huge files before decoding them on the main thread.
+            // Turn away huge files before decoding them.
             let bytes = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
             guard bytes <= 20_000_000, let img = NSImage(contentsOf: url) else {
                 flashStatus("Image is too large or unreadable")

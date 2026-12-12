@@ -76,9 +76,9 @@ public struct CustomSpiderPreset: Equatable, Identifiable, Codable, Sendable {
     public var eyeColor: RGBColor
     public var marking: CustomMarking
     public var legSilhouette: CustomLegSilhouette
-    /// Optional downscaled PNG sprite (capped to <=160px on import to keep the RAM and UserDefaults footprint small).
+    /// PNG sprite, scaled to 160 px or less on import.
     public var spritePNGData: Data?
-    /// When using a PNG sprite, whether to still render animated 8-leg IK underneath.
+    /// Whether to draw the animated legs under a sprite.
     public var spriteDrawsProceduralLegs: Bool
 
     public init(
@@ -130,7 +130,6 @@ public struct CustomSpiderPreset: Equatable, Identifiable, Codable, Sendable {
         spriteDrawsProceduralLegs = try c.decodeIfPresent(Bool.self, forKey: .spriteDrawsProceduralLegs) ?? true
     }
 
-    /// Exports this spider preset as pretty-printed JSON for sharing or backup.
     public func exportJSON() throws -> String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -138,7 +137,7 @@ public struct CustomSpiderPreset: Equatable, Identifiable, Codable, Sendable {
         return String(decoding: data, as: UTF8.self)
     }
 
-    /// Imports a spider preset from JSON, assigning a new UUID to avoid collisions with existing saves.
+    /// Gives the import a new UUID so it cannot overwrite a saved spider.
     public static func importJSON(_ json: String) throws -> CustomSpiderPreset {
         guard let data = json.data(using: .utf8) else {
             throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "Invalid UTF-8 JSON"))
@@ -165,9 +164,8 @@ public struct CustomSpiderPreset: Equatable, Identifiable, Codable, Sendable {
         )
     }
 
-    /// Curated built-in alternate color palettes (2 per species) shown alongside classic & user-saved presets.
+    /// Two extra palettes per species, shown after the classic one and any the user saved.
     public static let curatedPalettes: [CustomSpiderPreset] = [
-        // Orb Weaver alternates
         CustomSpiderPreset(
             id: UUID(uuidString: "10000000-0000-0000-0000-000000000101")!,
             name: "Obsidian Widow",
@@ -192,7 +190,6 @@ public struct CustomSpiderPreset: Equatable, Identifiable, Codable, Sendable {
             marking: .chevrons,
             legSilhouette: .slender
         ),
-        // Jumping Spider alternates
         CustomSpiderPreset(
             id: UUID(uuidString: "10000000-0000-0000-0000-000000000201")!,
             name: "Regal Cobalt",
@@ -217,7 +214,6 @@ public struct CustomSpiderPreset: Equatable, Identifiable, Codable, Sendable {
             marking: .chevrons,
             legSilhouette: .stocky
         ),
-        // Ink Minimal alternates
         CustomSpiderPreset(
             id: UUID(uuidString: "10000000-0000-0000-0000-000000000301")!,
             name: "Vermilion Seal",
@@ -242,7 +238,6 @@ public struct CustomSpiderPreset: Equatable, Identifiable, Codable, Sendable {
             marking: .none,
             legSilhouette: .calligraphic
         ),
-        // Radioactive Origin alternates
         CustomSpiderPreset(
             id: UUID(uuidString: "10000000-0000-0000-0000-000000000401")!,
             name: "Toxic Venom",
@@ -267,7 +262,6 @@ public struct CustomSpiderPreset: Equatable, Identifiable, Codable, Sendable {
             marking: .hourglass,
             legSilhouette: .slender
         ),
-        // Suit Spider alternates
         CustomSpiderPreset(
             id: UUID(uuidString: "10000000-0000-0000-0000-000000000501")!,
             name: "Symbiote Black",
@@ -303,7 +297,7 @@ public struct CustomSpiderPreset: Equatable, Identifiable, Codable, Sendable {
     }
 }
 
-/// Identifies a single spawned spider slot in the 1–3 spider roster (either built-in or custom).
+/// One spider on screen, built-in or custom.
 public enum SpiderSlot: Equatable, Hashable, Codable, Sendable {
     case builtIn(SpiderSpecies)
     case custom(UUID)

@@ -24,7 +24,7 @@ mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
 cp "$BIN_PATH" "$APP_BUNDLE/Contents/MacOS/spidermac"
 chmod +x "$APP_BUNDLE/Contents/MacOS/spidermac"
 
-# Generate native macOS .icns app icon cleanly on the fly (zero binary bloat in git)
+# Draw the icon at build time
 ICONSET_TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$ICONSET_TMP_DIR"' EXIT
 ICONSET_DIR="$ICONSET_TMP_DIR/SpiderMac.iconset"
@@ -71,7 +71,7 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
 </plist>
 EOF
 
-# Ad-hoc codesign so macOS launches cleanly without Gatekeeper quarantine issues locally
+# Ad-hoc signature, enough to run it on the Mac that built it
 codesign --force --sign - "$APP_BUNDLE"
 
 echo "Done: $APP_BUNDLE"

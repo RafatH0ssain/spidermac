@@ -31,7 +31,7 @@ final class SpiderBrainTests: XCTestCase {
 
         switch sim.spider.activity {
         case .fleeing, .peeking:
-            break // Expected startle response (flee or dart-off-edge & peek back)
+            break
         default:
             XCTFail("Expected spider to flee or dart off edge on fast nearby swipe, got \(sim.spider.activity)")
         }
@@ -66,7 +66,6 @@ final class SpiderBrainTests: XCTestCase {
         sim.endSpiderDrag()
         XCTAssertFalse(sim.spider.isDangling)
         if case .pendulumSwing = sim.spider.activity {
-            // Expected Apple-style velocity handoff into silk pendulum swing
         } else {
             XCTFail("Expected pendulumSwing on release, got \(sim.spider.activity)")
         }
@@ -169,7 +168,6 @@ final class SpiderBrainTests: XCTestCase {
         XCTAssertEqual(sim.companions[0].species, .jumpingSpider)
         XCTAssertEqual(sim.companions[1].species, .suitSpider)
 
-        // Force overlap and verify personal-space separation pushes them cleanly apart
         sim.companions[0].agent.position = sim.spider.position + Vec2(x: 4, y: 0)
         for _ in 0..<45 {
             sim.step(dt: 1.0 / 36.0)
@@ -186,7 +184,6 @@ final class SpiderBrainTests: XCTestCase {
         XCTAssertFalse(isSpider)
         XCTAssertEqual(sim.draggedBugId, bug.id)
 
-        // Drag bug directly onto an active spiral strand and drop it
         if let spiral = sim.web.strands.first(where: { $0.kind == .spiral && $0.isActive }) {
             let strandPt = sim.web.nodes[spiral.a].position
             sim.updateInteractiveDrag(to: strandPt)
@@ -194,7 +191,6 @@ final class SpiderBrainTests: XCTestCase {
             XCTAssertNil(sim.draggedBugId)
             let updatedBug = sim.bugs.bugs.first(where: { $0.id == bug.id })
             if case .trapped = updatedBug?.state {
-                // Expected: bug snagged right into the web!
             } else {
                 XCTFail("Expected dropped bug to snag into the web, got \(String(describing: updatedBug?.state))")
             }
@@ -231,7 +227,6 @@ final class SpiderBrainTests: XCTestCase {
                     sim.step(dt: 1.0 / 36.0)
                     let agents = [sim.spider, sim.companions[0].agent, sim.companions[1].agent]
 
-                    // Check non-exempt pairwise separation on every single frame
                     for a in 0..<3 {
                         for b in (a + 1)..<3 {
                             let exemptA: Bool = {
@@ -386,7 +381,6 @@ final class SpiderBrainTests: XCTestCase {
             sim.step(dt: 1.0 / 36.0)
         }
 
-        // Tear a spiral strand with a fast swipe, trap a Golden Beetle right next to the spider, and verify catching it repairs torn strands
         if let spiralToTear = sim.web.strands.first(where: { $0.kind == .spiral && $0.isActive }) {
             let a = sim.web.nodes[spiralToTear.a].position
             let b = sim.web.nodes[spiralToTear.b].position
@@ -501,12 +495,10 @@ final class SpiderBrainTests: XCTestCase {
         XCTAssertEqual(imported.marking, .hourglass)
         XCTAssertEqual(imported.spritePNGData, pngStub)
 
-        // Curated palettes: 2 alternates per built-in species (3 total options per row including Classic)
         for sp in SpiderSpecies.allCases {
             XCTAssertEqual(CustomSpiderPreset.curatedAlternates(for: sp).count, 2)
         }
 
-        // Spawn a mixed roster: custom spider + curated alternate + built-in species
         let curatedAlt = CustomSpiderPreset.curatedAlternates(for: .suitSpider).first!
         let settings = SpiderSettings(
             customSpiders: [custom],
@@ -588,7 +580,6 @@ final class SpiderBrainTests: XCTestCase {
         _ = sim.endInteractiveDrag()
         XCTAssertNil(sim.draggedCompanionIndex)
         if case .pendulumSwing = sim.companions[0].agent.activity {
-            // Expected pendulum swing on companion release
         } else {
             XCTFail("Expected companion to enter pendulumSwing, got \(sim.companions[0].agent.activity)")
         }

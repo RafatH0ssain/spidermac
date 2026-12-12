@@ -1,209 +1,6 @@
 import SwiftUI
 import SpiderCore
 
-@MainActor
-final class SpiderAppViewModel: ObservableObject {
-    @Published var settings: SpiderSettings
-    @Published var stats: SpiderStats
-    /// Global shortcuts another app already owns (filled after hotkey registration).
-    @Published var unavailableHotkeys: [String] = []
-
-    var onSettingsChanged: ((SpiderSettings) -> Void)?
-    var onSpawnBug: ((BugKind?) -> Void)?
-    var onSetWebFill: ((Double) -> Void)?
-    var onOpenStudio: (() -> Void)?
-    var onQuit: (() -> Void)?
-
-    /// Tracks the user's preferred palette slot per species row for instant `+` spawning (non-published to avoid double SwiftUI redraws).
-    var preferredSlotBySpecies: [SpiderSpecies: SpiderSlot] = [:]
-
-    init(settings: SpiderSettings, stats: SpiderStats) {
-        self.settings = settings
-        self.stats = stats
-        for slot in settings.activeRoster {
-            let sp = slot.resolvedSpecies(in: settings.customSpiders)
-            preferredSlotBySpecies[sp] = slot
-        }
-    }
-
-    func update(animated: Bool = false, _ transform: (inout SpiderSettings) -> Void) {
-        var next = settings
-        transform(&next)
-        settings = next
-        onSettingsChanged?(next)
-    }
-
-    private func syncRosterFields(_ s: inout SpiderSettings) {
-        let trimmed = s.activeRoster.isEmpty ? [.builtIn(s.species)] : Array(s.activeRoster.prefix(3))
-        s.activeRoster = trimmed
-        let resolved = trimmed.map { $0.resolvedSpecies(in: s.customSpiders) }
-        s.activeSpecies = resolved
-        s.species = resolved.first ?? s.species
-        s.spiderCount = trimmed.count
-    }
-
-    func countInFamily(_ species: SpiderSpecies) -> Int {
-        settings.activeRoster.filter { $0.resolvedSpecies(in: settings.customSpiders) == species }.count
-    }
-
-    func activeSlotInFamily(_ species: SpiderSpecies) -> SpiderSlot? {
-        settings.activeRoster.last(where: { $0.resolvedSpecies(in: settings.customSpiders) == species })
-    }
-
-    func selectSlot(_ slot: SpiderSlot) {
-        let sp = slot.resolvedSpecies(in: settings.customSpiders)
-        preferredSlotBySpecies[sp] = slot
-        update { s in
-            s.activeRoster = [slot]
-            self.syncRosterFields(&s)
-        }
-    }
-
-    func selectPaletteDot(_ slot: SpiderSlot, for species: SpiderSpecies) {
-        preferredSlotBySpecies[species] = slot
-        update { s in
-            if let existingIdx = s.activeRoster.lastIndex(where: { $0.resolvedSpecies(in: s.customSpiders) == species }) {
-                s.activeRoster[existingIdx] = slot
-            } else if s.activeRoster.count < 3 {
-                s.activeRoster.append(slot)
-            } else {
-                s.activeRoster[s.activeRoster.count - 1] = slot
-            }
-            self.syncRosterFields(&s)
-        }
-    }
-
-    func selectOnly(_ species: SpiderSpecies) {
-        let slot = preferredSlotBySpecies[species] ?? .builtIn(species)
-        selectSlot(slot)
-    }
-
-    func addSpider(_ species: SpiderSpecies) {
-        guard settings.activeRoster.count < 3 else { return }
-        let slot = preferredSlotBySpecies[species] ?? .builtIn(species)
-        update { s in
-            s.activeRoster.append(slot)
-            self.syncRosterFields(&s)
-        }
-    }
-
-    func removeSlot(at index: Int) {
-        guard settings.activeRoster.count > 1, settings.activeRoster.indices.contains(index) else { return }
-        update { s in
-            s.activeRoster.remove(at: index)
-            self.syncRosterFields(&s)
-        }
-    }
-
-    func saveCustomSpider(_ preset: CustomSpiderPreset) {
-        // Clean stale preferredSlotBySpecies entries if user changed this custom spider's behaviorSpecies
-        for (sp, slot) in preferredSlotBySpecies where slot == .custom(preset.id) && sp != preset.behaviorSpecies {
-            preferredSlotBySpecies.removeValue(forKey: sp)
-        }
-        update { s in
-            if let idx = s.customSpiders.firstIndex(where: { $0.id == preset.id }) {
-                s.customSpiders[idx] = preset
-            } else {
-                s.customSpiders.append(preset)
-            }
-            self.syncRosterFields(&s)
-        }
-    }
-
-    func deleteCustomSpider(id: UUID) {
-        for (sp, slot) in preferredSlotBySpecies where slot == .custom(id) {
-            preferredSlotBySpecies.removeValue(forKey: sp)
-        }
-        update { s in
-            s.customSpiders.removeAll { $0.id == id }
-            s.activeRoster.removeAll { $0 == .custom(id) }
-            if s.activeRoster.isEmpty {
-                s.activeRoster = [.builtIn(.orbWeaver)]
-            }
-            self.syncRosterFields(&s)
-        }
-    }
-
-    struct PaletteDotOption: Identifiable {
-        let id: String
-        let slot: SpiderSlot
-        let name: String
-        let primaryColor: Color
-        let secondaryColor: Color
-        let isUserCustom: Bool
-    }
-
-    /// Returns 3 palette/preset quick-pick dots for each species row:
-    /// Classic + up to 2 user-saved presets for that species (filled with curated alternates).
-    func paletteOptions(for species: SpiderSpecies) -> [PaletteDotOption] {
-        let classicColors: (Color, Color) = {
-            switch species {
-            case .orbWeaver:
-                return (Color(red: 0.78, green: 0.60, blue: 0.34), Color(red: 0.14, green: 0.10, blue: 0.07))
-            case .jumpingSpider:
-                return (Color(red: 0.12, green: 0.82, blue: 0.68), Color(red: 0.10, green: 0.14, blue: 0.18))
-            case .inkMinimal:
-                return (Color(white: 0.90), Color(white: 0.14))
-            case .radioactiveOrigin:
-                return (Color(red: 0.94, green: 0.14, blue: 0.20), Color(red: 0.10, green: 0.28, blue: 0.72))
-            case .suitSpider:
-                return (Color(red: 0.88, green: 0.12, blue: 0.18), Color(red: 0.10, green: 0.30, blue: 0.78))
-            }
-        }()
-
-        var options: [PaletteDotOption] = [
-            PaletteDotOption(
-                id: "classic-\(species.rawValue)",
-                slot: .builtIn(species),
-                name: "\(species.displayName) (Classic)",
-                primaryColor: classicColors.0,
-                secondaryColor: classicColors.1,
-                isUserCustom: false
-            )
-        ]
-
-        let userSaved = settings.customSpiders.filter { $0.behaviorSpecies == species }
-        var shownCustom = Array(userSaved.prefix(2))
-        // If the user spawned a 3rd+ custom spider for this species, ensure its active dot is visible.
-        if let activeSlot = activeSlotInFamily(species),
-           case .custom(let activeId) = activeSlot,
-           let activePreset = userSaved.first(where: { $0.id == activeId }),
-           !shownCustom.contains(where: { $0.id == activeId }) {
-            if shownCustom.count >= 2 {
-                shownCustom[1] = activePreset
-            } else {
-                shownCustom.append(activePreset)
-            }
-        }
-        for preset in shownCustom {
-            options.append(PaletteDotOption(
-                id: preset.id.uuidString,
-                slot: .custom(preset.id),
-                name: "\(preset.name) (Custom)",
-                primaryColor: Color(red: preset.accentColor.r, green: preset.accentColor.g, blue: preset.accentColor.b),
-                secondaryColor: Color(red: preset.bodyColor.r, green: preset.bodyColor.g, blue: preset.bodyColor.b),
-                isUserCustom: true
-            ))
-        }
-
-        if options.count < 3 {
-            let curated = CustomSpiderPreset.curatedAlternates(for: species)
-            for preset in curated.prefix(3 - options.count) {
-                options.append(PaletteDotOption(
-                    id: preset.id.uuidString,
-                    slot: .custom(preset.id),
-                    name: preset.name,
-                    primaryColor: Color(red: preset.accentColor.r, green: preset.accentColor.g, blue: preset.accentColor.b),
-                    secondaryColor: Color(red: preset.bodyColor.r, green: preset.bodyColor.g, blue: preset.bodyColor.b),
-                    isUserCustom: false
-                ))
-            }
-        }
-
-        return options
-    }
-}
-
 private enum MenuTab: String, CaseIterable, Identifiable {
     case spiders = "Spiders"
     case web = "Web"
@@ -212,10 +9,6 @@ private enum MenuTab: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
-/// 3-tab native macOS menu bar popover:
-/// - Explicit species roster (spawn any combination up to 3 spiders)
-/// - Left-aligned labels and right-aligned switches.
-/// - Compact height with no layout jumping.
 struct MenuPopoverView: View {
     @ObservedObject var viewModel: SpiderAppViewModel
     @State private var tab: MenuTab = .spiders
@@ -225,7 +18,6 @@ struct MenuPopoverView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            // Top 3-tab switcher
             Picker("", selection: $tab) {
                 ForEach(MenuTab.allCases) { item in
                     Text(item.rawValue).tag(item)
@@ -235,7 +27,6 @@ struct MenuPopoverView: View {
             .labelsHidden()
             .controlSize(.small)
 
-            // Tab content
             switch tab {
             case .spiders:
                 spidersTab
@@ -247,7 +38,6 @@ struct MenuPopoverView: View {
 
             Divider()
 
-            // Minimal Footer
             HStack {
                 Button(viewModel.settings.isHidden ? "Show Spider" : "Hide Spider") {
                     viewModel.update { $0.isHidden.toggle() }
@@ -273,7 +63,7 @@ struct MenuPopoverView: View {
         }
     }
 
-    // MARK: - Tab 1: Spiders (Explicit Roster Picker + 3 Quick Palette/Preset Dots + Studio + Spawn Bug)
+    // MARK: - Spiders tab
 
     private var spidersTab: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -482,7 +272,6 @@ struct MenuPopoverView: View {
             }
             .buttonStyle(.plain)
 
-            // 3 palette or user preset dots between the species name and + button.
             HStack(spacing: 4) {
                 ForEach(paletteOptions) { opt in
                     let isSelectedDot = (isActive && viewModel.settings.activeRoster.contains(opt.slot)) || (!isActive && activeSlot == opt.slot)
@@ -512,7 +301,7 @@ struct MenuPopoverView: View {
                 }
             }
 
-            // Fixed-width trailing cluster so the 3 palette dots stay vertically aligned across all 5 rows.
+            // Fixed width so the dots line up across rows.
             HStack(spacing: 3) {
                 Button {
                     viewModel.addSpider(species)
@@ -538,11 +327,10 @@ struct MenuPopoverView: View {
         )
     }
 
-    // MARK: - Tab 2: Web & Territory
+    // MARK: - Web tab
 
     private var webTab: some View {
         Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 9) {
-            // Corner selector
             GridRow {
                 webLabel("Corner")
                 HStack(spacing: 6) {
@@ -571,7 +359,6 @@ struct MenuPopoverView: View {
                 .frame(maxWidth: .infinity)
             }
 
-            // Territory span
             GridRow {
                 webLabel("Area")
                 Picker("", selection: Binding(
@@ -589,7 +376,6 @@ struct MenuPopoverView: View {
                 .frame(maxWidth: .infinity)
             }
 
-            // Instant Web Fill
             GridRow {
                 webLabel("Web Fill")
                 HStack(spacing: 4) {
@@ -605,7 +391,6 @@ struct MenuPopoverView: View {
                 .frame(maxWidth: .infinity)
             }
 
-            // Silk Tint
             GridRow {
                 webLabel("Silk")
                 Picker("", selection: Binding(
@@ -657,7 +442,7 @@ struct MenuPopoverView: View {
         }
     }
 
-    // MARK: - Tab 3: Settings (Left-Aligned Labels + Right-Aligned Switches)
+    // MARK: - Settings tab
 
     private var settingsTab: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -842,7 +627,6 @@ struct MenuPopoverView: View {
         }
     }
 
-    /// Left-aligned label with a right-aligned native macOS switch.
     private func alignedToggle(_ label: String, isOn: Binding<Bool>) -> some View {
         HStack {
             Text(label)
@@ -853,125 +637,6 @@ struct MenuPopoverView: View {
                 .toggleStyle(.switch)
                 .labelsHidden()
                 .controlSize(.mini)
-        }
-    }
-}
-
-/// Custom 20×20 vector spider icon tailored to each of the 5 species (and custom palettes).
-struct SpiderMiniIcon: View, Equatable {
-    let species: SpiderSpecies
-    var custom: CustomSpiderPreset? = nil
-    @Environment(\.colorScheme) private var colorScheme
-
-    nonisolated static func == (lhs: SpiderMiniIcon, rhs: SpiderMiniIcon) -> Bool {
-        lhs.species == rhs.species && lhs.custom == rhs.custom
-    }
-
-    var body: some View {
-        Canvas { ctx, size in
-            let cx = size.width * 0.5
-            let cy = size.height * 0.52
-
-            let (legColor, abdColor, headColor, accentColor): (Color, Color, Color, Color) = {
-                if let custom {
-                    return (
-                        Color(red: custom.legColor.r, green: custom.legColor.g, blue: custom.legColor.b),
-                        Color(red: custom.abdomenColor.r, green: custom.abdomenColor.g, blue: custom.abdomenColor.b),
-                        Color(red: custom.bodyColor.r, green: custom.bodyColor.g, blue: custom.bodyColor.b),
-                        Color(red: custom.accentColor.r, green: custom.accentColor.g, blue: custom.accentColor.b)
-                    )
-                }
-                switch species {
-                case .orbWeaver:
-                    return (
-                        Color(red: 0.24, green: 0.16, blue: 0.11),
-                        Color(red: 0.16, green: 0.11, blue: 0.08),
-                        Color(red: 0.12, green: 0.08, blue: 0.06),
-                        Color(red: 0.80, green: 0.62, blue: 0.34)
-                    )
-                case .jumpingSpider:
-                    return (
-                        Color(red: 0.14, green: 0.18, blue: 0.22),
-                        Color(red: 0.10, green: 0.13, blue: 0.16),
-                        Color(red: 0.08, green: 0.20, blue: 0.22),
-                        Color(red: 0.12, green: 0.82, blue: 0.68)
-                    )
-                case .inkMinimal:
-                    let ink = colorScheme == .dark ? Color.white.opacity(0.92) : Color.black.opacity(0.88)
-                    return (ink, ink, ink, Color.clear)
-                case .radioactiveOrigin:
-                    return (
-                        Color(red: 0.10, green: 0.28, blue: 0.72),
-                        Color(red: 0.08, green: 0.20, blue: 0.54),
-                        Color(red: 0.10, green: 0.26, blue: 0.68),
-                        Color(red: 0.94, green: 0.14, blue: 0.20)
-                    )
-                case .suitSpider:
-                    return (
-                        Color(red: 0.86, green: 0.12, blue: 0.18),
-                        Color(red: 0.10, green: 0.30, blue: 0.78),
-                        Color(red: 0.88, green: 0.12, blue: 0.18),
-                        Color.white
-                    )
-                }
-            }()
-
-            let legWidth: CGFloat = species == .jumpingSpider ? 1.5 : 1.15
-            var legs = Path()
-            let pairs: [(CGFloat, CGFloat, CGFloat, CGFloat)] = [
-                (-1.5, -5.5, -6.5, -7.2),
-                (-0.5, -1.8, -7.4, -2.6),
-                ( 0.8,  1.6, -7.2,  2.4),
-                ( 2.0,  4.8, -6.0,  7.4)
-            ]
-            for side in [-1.0, 1.0] {
-                let s = CGFloat(side)
-                for (hy, ky, fx, fy) in pairs {
-                    let start = CGPoint(x: cx + s * 1.6, y: cy + hy)
-                    let knee = CGPoint(x: cx + s * abs(fx) * 0.62, y: cy + ky)
-                    let foot = CGPoint(x: cx + s * abs(fx), y: cy + fy)
-                    legs.move(to: start)
-                    legs.addLine(to: knee)
-                    legs.addLine(to: foot)
-                }
-            }
-            ctx.stroke(legs, with: .color(legColor), style: StrokeStyle(lineWidth: legWidth, lineCap: .round, lineJoin: .round))
-
-            let abdW: CGFloat = species == .jumpingSpider ? 5.6 : 5.4
-            let abdH: CGFloat = species == .jumpingSpider ? 5.8 : 6.8
-            let abdRect = CGRect(x: cx - abdW * 0.5, y: cy + 0.4, width: abdW, height: abdH)
-            ctx.fill(Path(ellipseIn: abdRect), with: .color(abdColor))
-
-            let headW: CGFloat = species == .jumpingSpider ? 6.0 : 4.4
-            let headH: CGFloat = species == .jumpingSpider ? 4.8 : 4.4
-            let headRect = CGRect(x: cx - headW * 0.5, y: cy - headH + 0.6, width: headW, height: headH)
-            ctx.fill(Path(ellipseIn: headRect), with: .color(headColor))
-
-            switch species {
-            case .orbWeaver:
-                var cross = Path()
-                cross.move(to: CGPoint(x: cx, y: cy + 2.0))
-                cross.addLine(to: CGPoint(x: cx, y: cy + 5.4))
-                cross.move(to: CGPoint(x: cx - 1.4, y: cy + 3.4))
-                cross.addLine(to: CGPoint(x: cx + 1.4, y: cy + 3.4))
-                ctx.stroke(cross, with: .color(accentColor), lineWidth: 1.0)
-            case .jumpingSpider:
-                ctx.fill(Path(ellipseIn: CGRect(x: cx - 2.0, y: cy - 4.0, width: 1.6, height: 1.6)), with: .color(accentColor))
-                ctx.fill(Path(ellipseIn: CGRect(x: cx + 0.4, y: cy - 4.0, width: 1.6, height: 1.6)), with: .color(accentColor))
-            case .inkMinimal:
-                break
-            case .radioactiveOrigin:
-                var d = Path()
-                d.move(to: CGPoint(x: cx, y: cy + 1.8))
-                d.addLine(to: CGPoint(x: cx + 1.7, y: cy + 3.8))
-                d.addLine(to: CGPoint(x: cx, y: cy + 5.8))
-                d.addLine(to: CGPoint(x: cx - 1.7, y: cy + 3.8))
-                d.closeSubpath()
-                ctx.fill(d, with: .color(accentColor))
-            case .suitSpider:
-                ctx.fill(Path(ellipseIn: CGRect(x: cx - 1.9, y: cy - 3.2, width: 1.5, height: 1.2)), with: .color(accentColor))
-                ctx.fill(Path(ellipseIn: CGRect(x: cx + 0.4, y: cy - 3.2, width: 1.5, height: 1.2)), with: .color(accentColor))
-            }
         }
     }
 }

@@ -159,7 +159,7 @@ public enum Math2D {
         return normalizeAngle(from + diff * clamp(t, min: 0, max: 1))
     }
 
-    /// Shortest squared distance from point `p` to line segment `a`-`b` (no `sqrt`, hot-loop friendly).
+    /// Squared distance from `p` to the segment `a`-`b`.
     public static func pointToSegmentDistanceSquared(point p: Vec2, a: Vec2, b: Vec2) -> (distanceSquared: Double, closest: Vec2, t: Double) {
         let ab = b - a
         let lenSq = ab.lengthSquared
@@ -171,7 +171,7 @@ public enum Math2D {
         return (p.distanceSquared(to: closest), closest, t)
     }
 
-    /// Returns true if segments p1-p2 and q1-q2 intersect.
+    /// Whether segments p1-p2 and q1-q2 cross.
     public static func segmentsIntersect(_ p1: Vec2, _ p2: Vec2, _ q1: Vec2, _ q2: Vec2) -> Bool {
         let r = p2 - p1
         let s = q2 - q1

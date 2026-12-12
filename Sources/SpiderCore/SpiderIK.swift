@@ -2,11 +2,11 @@ import Foundation
 
 public struct SpiderLeg: Equatable, Sendable {
     public let index: Int
-    /// -1 for left side, +1 for right side (in spider local space where +X is forward).
+    /// -1 left, +1 right. The spider faces +X.
     public let side: Double
-    /// 0 = front pair, 1 = mid-front, 2 = mid-rear, 3 = rear pair
+    /// 0 is the front pair, 3 the rear.
     public let pair: Int
-    /// Tetrapod gait group (0 or 1)
+    /// Which of the two alternating groups this leg steps with.
     public let gaitGroup: Int
 
     public var worldHip: Vec2
@@ -46,7 +46,7 @@ public struct SpiderIK: Sendable {
         let hipY: Double
         let footX: Double
         let footY: Double
-        /// Bilateral arch bias: positive archForward bends front pairs gently forward, negative bends rear pairs gently back.
+        /// Positive bends the leg forward, negative back.
         let archForward: Double
         let archOutward: Double
         let maxReach: Double
@@ -79,8 +79,8 @@ public struct SpiderIK: Sendable {
         )
     }
 
-    /// Pure bilateral 3-segment arachnid leg solver (hip -> knee -> ankle -> foot).
-    /// Mirror-symmetric across the spine so legs do not twist into a pinwheel when turning.
+    /// Places the knee and ankle between hip and foot.
+    /// Mirrored across the spine so the legs do not twist into a pinwheel on turns.
     public static func solveThreeSegmentLeg(
         hip: Vec2,
         foot: Vec2,
@@ -92,15 +92,13 @@ public struct SpiderIK: Sendable {
     ) -> (knee: Vec2, ankle: Vec2) {
         let delta = foot - hip
         let forwardDir = Vec2.fromAngle(heading)
-        // sideDir points straight left for side = -1 and straight right for side = +1
         let sideDir = forwardDir.perpendicular() * side
 
-        // Mid-step hydraulic fold tucks knee slightly closer to body before extending to plant
+        // Tuck the knee in mid-step.
         let fold = 1.0 - liftAmount * 0.22
         let kneeOffset = forwardDir * (archForward * 0.65) + sideDir * (archOutward * (0.55 + liftAmount * 0.16))
         let knee = hip + delta * (0.42 * fold) + kneeOffset
 
-        // Ankle continues smoothly along knee -> foot with subtle outward taper (strictly bilateral).
         let ankle = Vec2.lerp(knee, foot, t: 0.58) + sideDir * (archOutward * 0.14)
         return (knee, ankle)
     }
@@ -185,7 +183,7 @@ public struct SpiderIK: Sendable {
         let speed = velocity.length
         let safeScale = max(0.1, sizeScale)
         let baseThreshold = 7.8 * species.profile.legScale * sizeScale
-        // During turns, step feet at a tighter threshold so they do not twist behind the body.
+        // Step sooner while turning so feet do not end up behind the body.
         let stepThreshold = angularSpeed > 1.2 ? baseThreshold * 0.50 : (speed < 3.0 ? baseThreshold * 0.65 : baseThreshold)
         let stepDuration = Math2D.clamp(
             0.16 * species.profile.legScale * safeScale - speed * 0.00050,
@@ -193,7 +191,7 @@ public struct SpiderIK: Sendable {
             max: 0.20
         )
 
-        // Airborne leaping or dangling postures follow body smoothly without ground-stepping
+        // In the air the legs follow the body without stepping.
         if posture == .dangling || posture == .leaping {
             for i in legs.indices {
                 let leg = legs[i]
@@ -201,7 +199,7 @@ public struct SpiderIK: Sendable {
                 let hipLocal = Vec2(x: spec.hipX, y: spec.hipY * leg.side)
                 let targetLocal: Vec2
                 if posture == .leaping {
-                    // Sleek airborne tuck: front legs reach slightly forward, rear legs trail slightly back
+                    // Front legs reach forward, rear legs trail.
                     let reachX = leg.pair < 2 ? spec.footX * 1.08 : spec.footX * 0.92
                     let tuckY = spec.footY * 0.72
                     targetLocal = Vec2(x: reachX, y: tuckY * leg.side)
@@ -283,7 +281,7 @@ public struct SpiderIK: Sendable {
                 legs[i].worldFoot = Vec2.lerp(legs[i].stepStart, legs[i].stepTarget, t: p)
                 legs[i].liftAmount = sin(legs[i].stepProgress * .pi)
             } else {
-                // Fast-path skip: if the web and spider are calm and the planted foot is already close to idealWorld, skip Bézier strand scans.
+                // When everything is calm and the foot is already in place, skip searching the strands.
                 let rawDriftSq = legs[i].worldFoot.distanceSquared(to: idealWorld)
                 if webHasMotion || rawDriftSq > stepThreshold * stepThreshold {
                     if webHasMotion, let web, let grip = web.nearestPointOnActiveStrand(
@@ -298,7 +296,7 @@ public struct SpiderIK: Sendable {
                         legs[i].worldFoot = Vec2.lerp(legs[i].worldFoot, grip, t: min(1.0, dt * 18.0))
                     }
 
-                    // Snap target onto curved Bézier silk strand only when preparing to step
+                    // Only look for silk to stand on when about to step.
                     // Aim where the body will be when the foot lands, so slower steps do not leave feet trailing.
                     let travel = velocity * stepDuration
                     var landing = idealWorld + travel
@@ -331,7 +329,7 @@ public struct SpiderIK: Sendable {
                 }
             }
 
-            // Keep each foot on its proper bilateral side and within reach to prevent crossing during sharp turns.
+            // Keep each foot on its own side and within reach.
             let footLocal = (legs[i].worldFoot - bodyPosition).rotated(by: -heading)
             if footLocal.y * leg.side < 3.0 * sizeScale {
                 legs[i].worldFoot = Vec2.lerp(legs[i].worldFoot, idealWorld, t: 0.65)
@@ -356,7 +354,7 @@ public struct SpiderIK: Sendable {
         }
     }
 
-    /// Shifts all cached world-space leg coordinates in O(8) without re-running web strand queries.
+    /// Moves the cached leg positions without searching the web again.
     public mutating func shiftAllPositions(by delta: Vec2) {
         for i in legs.indices {
             legs[i].worldHip += delta

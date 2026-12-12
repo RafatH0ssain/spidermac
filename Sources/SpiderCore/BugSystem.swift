@@ -115,7 +115,7 @@ public struct BugSystem: Sendable {
             }
         }
 
-        // Spawn across the given territory (any edge: bottom, left, right, or across the full width).
+        // Enters from the bottom, left, right, or anywhere along the width.
         let targetPoint: Vec2
         if !waypoints.isEmpty {
             let idx = Int(nextRandomUnit() * Double(waypoints.count)) % waypoints.count
@@ -127,16 +127,13 @@ public struct BugSystem: Sendable {
         let edgeRoll = nextRandomUnit()
         let startPos: Vec2
         if edgeRoll < 0.55 {
-            // Enter from bottom edge (or top edge if bottom-anchored) anywhere along the full width
             let rx = bounds.minX + 16 + nextRandomUnit() * max(10, bounds.width - 32)
             let ry = corner.isTop ? (bounds.minY + 10) : (bounds.maxY - 10)
             startPos = Vec2(x: rx, y: ry)
         } else if edgeRoll < 0.78 {
-            // Enter from left edge
             let ry = bounds.minY + 16 + nextRandomUnit() * max(10, bounds.height - 32)
             startPos = Vec2(x: bounds.minX + 10, y: ry)
         } else {
-            // Enter from right edge
             let ry = bounds.minY + 16 + nextRandomUnit() * max(10, bounds.height - 32)
             startPos = Vec2(x: bounds.maxX - 10, y: ry)
         }
@@ -195,7 +192,7 @@ public struct BugSystem: Sendable {
     public mutating func endDrag(id: Int, web: inout WebSystem) -> WebVibrationEvent? {
         guard let idx = bugs.firstIndex(where: { $0.id == id }) else { return nil }
         let pos = bugs[idx].position
-        // If dropped onto the web, snag it immediately and pluck the silk so spiders come over.
+        // A bug dropped on the web sticks straight away and plucks the silk, so spiders come over.
         if let snagNode = web.findSnagNode(near: pos, radius: 28.0) {
             bugs[idx].state = .trapped(nodeIndex: snagNode)
             bugs[idx].velocity = .zero
@@ -278,7 +275,7 @@ public struct BugSystem: Sendable {
 
             switch bugs[i].state {
             case .flying:
-                // Steer gently toward the nearest canopy waypoint or web hub across the whole area
+                // Steer gently toward the nearest canopy waypoint or web hub.
                 let nearestTarget = web.patrolWaypoints.min(by: {
                     $0.distanceSquared(to: bugs[i].position) < $1.distanceSquared(to: bugs[i].position)
                 }) ?? web.hubPosition
@@ -302,7 +299,7 @@ public struct BugSystem: Sendable {
                     y: sin(bugs[i].wanderPhase * 2.3)
                 ) * jitterMul
 
-                // Dragonflies dart and briefly hover mid-air.
+                // Dragonflies dart, then hover.
                 var speed: Double
                 switch bugs[i].kind {
                 case .gnat: speed = 68
@@ -319,7 +316,6 @@ public struct BugSystem: Sendable {
                 case .glitchBug: speed = 74
                 }
 
-                // Glitch Bug occasionally micro-teleports a few pixels.
                 if bugs[i].kind == .glitchBug && nextRandomUnit() < 0.035 {
                     bugs[i].position = bounds.clamped(
                         bugs[i].position + Vec2(x: (nextRandomUnit() - 0.5) * 28, y: (nextRandomUnit() - 0.5) * 20),
@@ -330,7 +326,6 @@ public struct BugSystem: Sendable {
                 bugs[i].velocity = Vec2.lerp(bugs[i].velocity, targetVel, t: min(1.0, dt * 2.5))
                 bugs[i].position += bugs[i].velocity * dt
 
-                // Check snag against built spiral web strands
                 if let snagNode = web.findSnagNode(near: bugs[i].position, radius: 15.0) {
                     bugs[i].state = .trapped(nodeIndex: snagNode)
                     bugs[i].velocity = .zero
@@ -361,7 +356,7 @@ public struct BugSystem: Sendable {
                 bugs[i].position = nodePos + shake
                 web.applyWeight(at: nodePos, radius: 28, forceY: -120, dt: dt)
 
-                // Periodically tug the web so the spider senses the struggle
+                // Tug the web now and then so the spider can feel the struggle.
                 let tugInterval = (bugs[i].kind == .bumblebee || bugs[i].kind == .butterfly) ? 0.35 : 0.65
                 if bugs[i].struggleTimer > tugInterval {
                     bugs[i].struggleTimer = 0
@@ -380,16 +375,15 @@ public struct BugSystem: Sendable {
                 }
 
                 if bugs[i].life <= 0 {
-                    // Escapes if ignored for too long
                     bugs.remove(at: i)
                 }
 
             case .dragged:
-                // Glued under user's cursor with fluttering wings until released
+                // Held under the cursor until released.
                 break
 
             case .wrapped:
-                // Prevent abandoned wrapped bugs from leaking permanently if spider was interrupted
+                // Wrapped bugs expire even if the spider never came back for them.
                 if bugs[i].life <= 0 {
                     bugs.remove(at: i)
                 }
