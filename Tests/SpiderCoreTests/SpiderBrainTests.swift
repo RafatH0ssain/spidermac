@@ -88,7 +88,10 @@ final class SpiderBrainTests: XCTestCase {
         var sim = WorldSimulation(bounds: Rect2(x: 0, y: 0, width: 1200, height: 320), prebuildWebFraction: 0.5)
         let dest = sim.spider.position + Vec2(x: -140, y: -20)
         sim.spider.launchLeap(to: dest)
-        sim.step(dt: 0.1)
+        // Crouches first, then takes off.
+        sim.step(dt: 1.0 / 36.0)
+        XCTAssertEqual(sim.spider.hopOffset, 0)
+        for _ in 0..<9 { sim.step(dt: 1.0 / 36.0) }
         XCTAssertNil(sim.spider.draglineAnchor)
         XCTAssertNil(sim.spider.webZipLineEnd)
         XCTAssertGreaterThan(sim.spider.hopOffset, 0, "Spider should be airborne mid-leap")
@@ -810,5 +813,85 @@ final class SpiderBrainTests: XCTestCase {
         }
         XCTAssertLessThan(maximumChange, 0.30)
         XCTAssertLessThan(abs(netRotation), 2.0 * .pi)
+    }
+
+    /// Traps a moth right beside the spider and starts the hunt.
+    private func simWithTrappedMoth(species: SpiderSpecies) -> (WorldSimulation, Int) {
+        var sim = WorldSimulation(
+            bounds: screen,
+            settings: SpiderSettings(species: species, homeCorner: .topRight, ambientBugsEnabled: false),
+            prebuildWebFraction: 1.0
+        )
+        let bug = sim.spawnBug(kind: .moth)
+        let position = sim.web.nodes[sim.web.strands.first(where: { $0.kind == .spiral && $0.isActive })!.a].position
+        sim.spider.position = position
+        sim.bugs.beginDrag(id: bug.id, at: position)
+        _ = sim.bugs.endDrag(id: bug.id, web: &sim.web)
+        sim.spider.activity = .hunting(bugId: bug.id, wrapProgress: 0)
+        return (sim, bug.id)
+    }
+
+    func testEverySpeciesEatsItsPreyWithAStillBodyAndPlantedLegs() {
+        for species in SpiderSpecies.allCases {
+            var (sim, bugId) = simWithTrappedMoth(species: species)
+            var eatingFrames = 0
+            var finished = false
+            var settled = 0
+            var previous = sim.spider
+            for _ in 0..<(36 * 30) {
+                sim.step(dt: 1.0 / 36.0)
+                if case .feeding(_, let carry, _) = sim.spider.activity, carry <= 0 {
+                    eatingFrames += 1
+                    settled += 1
+                    if settled > 36 {
+                        XCTAssertLessThan(abs(Math2D.normalizeAngle(sim.spider.heading - previous.heading)), 0.001, "\(species) body turned while eating")
+                        XCTAssertLessThan(sim.spider.position.distance(to: previous.position), 0.05, "\(species) body slid while eating")
+                        for leg in sim.spider.ik.legs where leg.pair >= 2 {
+                            XCTAssertFalse(leg.isStepping, "\(species) stepped while eating")
+                        }
+                    }
+                } else if eatingFrames > 0 {
+                    finished = true
+                    break
+                }
+                previous = sim.spider
+            }
+            XCTAssertGreaterThan(eatingFrames, 36 * 5, "\(species) should take its time over a meal")
+            XCTAssertTrue(finished, "\(species) never finished eating")
+            XCTAssertGreaterThan(sim.spider.fullness, 0.2)
+            sim.step(dt: 1.0 / 36.0)
+            XCTAssertFalse(sim.bugs.bugs.contains { $0.id == bugId }, "\(species) left the bug behind")
+        }
+    }
+
+    func testOnlyJumpingSpiderSkipsSilk() {
+        for species in SpiderSpecies.allCases {
+            var (sim, bugId) = simWithTrappedMoth(species: species)
+            for _ in 0..<(36 * 12) {
+                sim.step(dt: 1.0 / 36.0)
+                if case .feeding = sim.spider.activity { break }
+            }
+            let silk = sim.bugs.bugs.first(where: { $0.id == bugId })?.silk ?? -1
+            if species == .jumpingSpider {
+                XCTAssertEqual(silk, 0)
+            } else {
+                XCTAssertEqual(silk, 1, accuracy: 0.01, "\(species)")
+            }
+        }
+    }
+
+    func testSpiderReturnsToAnInterruptedMeal() {
+        var (sim, bugId) = simWithTrappedMoth(species: .orbWeaver)
+        sim.bugs.setBugEaten(id: bugId, progress: 0.4, mouth: sim.spider.position, roll: 0, dt: 1.0 / 36.0)
+        sim.spider.activity = .fleeing(timer: 0.5)
+        for _ in 0..<(36 * 6) {
+            sim.step(dt: 1.0 / 36.0)
+            if case .feeding(let id, _, let progress) = sim.spider.activity {
+                XCTAssertEqual(id, bugId)
+                XCTAssertGreaterThanOrEqual(progress, 0.4)
+                return
+            }
+        }
+        XCTFail("Spider should come back to its half-eaten prey")
     }
 }

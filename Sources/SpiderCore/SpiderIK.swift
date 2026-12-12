@@ -32,12 +32,37 @@ public enum LimbPosture: Equatable, Sendable {
     case leaping
     case dangling
     case sleeping
+    case crouching
+    /// Holding prey and rolling it while the hind legs lay silk on it.
+    case wrapping
+    /// Facing away from prey and throwing silk back at it.
+    case throwingSilk
+    /// Holding prey down with the front legs.
+    case pinning
+    case feeding
+    /// Guiding the thread out with a hind leg.
+    case spinning
+    case threadDescending
+    case threadClimbing
+    case threadHolding
 }
 
 public struct SpiderIK: Sendable {
     public private(set) var legs: [SpiderLeg] = []
     private var postureTime: Double = 0
     private var prevHeading: Double = 0
+    private var lastPosture: LimbPosture = .normal
+    private var groomSlot = 0
+
+    /// 0 at takeoff, 1 at landing.
+    var leapProgress: Double = 0
+    /// How much the legs are turning the prey, 0 to 1.
+    var handling: Double = 0
+    /// Freezes looping leg motion for Reduce Motion.
+    var holdsPoseStill = false
+    var combPhase: Double { postureTime * 2.0 * .pi * Self.combRate }
+    private static let combRate = 2.3
+    private static let groomStroke = 1.3
 
     public init() {}
 
@@ -161,6 +186,86 @@ public struct SpiderIK: Sendable {
         }
     }
 
+    /// Where a leg goes when the pose, not the gait, controls it. Facing +X, nil to leave it planted.
+    private func posedFoot(leg: SpiderLeg, spec: PairSpec, posture: LimbPosture, scale: Double) -> (foot: Vec2, lift: Double)? {
+        let side = leg.side
+        let t = postureTime
+        func at(_ x: Double, _ y: Double) -> Vec2 { Vec2(x: x * scale, y: y * scale * side) }
+        let alternate = side > 0 ? 0.0 : Double.pi
+
+        switch posture {
+        case .grooming:
+            // One leg at a time is pulled through the fangs; the hind pair rub together.
+            let slot = (groomSlot + Int(t / Self.groomStroke)) % 5
+            if slot == 3 {
+                guard leg.pair == 3 else { return nil }
+                let rub = sin(t * 13.0 + alternate)
+                return (at(-21.0 + rub * 3.0, 2.6), 0.35)
+            }
+            let turn: (pair: Int, side: Double) = [(0, -1.0), (0, 1.0), (1, -1.0), (0, 1.0), (1, 1.0)][slot]
+            guard leg.pair == turn.pair && side == turn.side else { return nil }
+            let u = t.truncatingRemainder(dividingBy: Self.groomStroke) / Self.groomStroke
+            let pull = Math2D.smoothstep(Math2D.clamp((u - 0.2) / 0.65, min: 0, max: 1))
+            let nibble = sin(t * 30.0) * 0.35
+            return (at(Math2D.lerp(17.0, 8.0, t: pull) + nibble, Math2D.lerp(-1.5, 1.2, t: pull)), 0.6)
+
+        case .waving:
+            guard leg.pair == 0 else { return nil }
+            // Semaphore: raise, hold, swap.
+            let raised = 0.5 + 0.5 * Math2D.clamp(sin(t * 5.2 + alternate) * 1.8, min: -1, max: 1)
+            return (Vec2(x: spec.footX * (0.82 + 0.30 * raised), y: spec.footY * (1.15 - 0.45 * raised) * side), 0.35 + 0.65 * raised)
+
+        case .probing:
+            guard leg.pair == 0 else { return nil }
+            let probe = max(0, sin(t * 6.0 + (side > 0 ? .pi : 0)))
+            return (Vec2(x: spec.footX + probe * 3.0 * scale, y: spec.footY * side), probe * 0.4)
+
+        case .crouching:
+            guard leg.pair == 0 else { return nil }
+            return (Vec2(x: spec.footX * 1.04, y: spec.footY * 0.86 * side), 0.75)
+
+        case .wrapping:
+            let comb = combPhase + alternate
+            switch leg.pair {
+            case 1, 2:
+                // The middle legs roll the prey.
+                let turn = comb * 0.5 + (leg.pair == 2 ? .pi * 0.5 : 0)
+                let reach = leg.pair == 1 ? 13.5 : 8.5
+                return (at(reach + cos(turn) * 1.5, 5.2 + sin(turn) * 1.2), 0.15)
+            case 3:
+                // Out from the spinnerets, round the body, onto the prey.
+                let sweep = 0.5 - 0.5 * cos(comb)
+                return (at(Math2D.lerp(-18.0, 9.0, t: sweep), 3.0 + 12.0 * sin(sweep * .pi) + 2.5 * sweep), 0.25 + 0.35 * sin(sweep * .pi))
+            default:
+                return nil
+            }
+
+        case .throwingSilk:
+            guard leg.pair == 3 else { return nil }
+            let sweep = 0.5 - 0.5 * cos(combPhase + alternate)
+            return (at(Math2D.lerp(-16.5, -30.0, t: sweep), Math2D.lerp(2.5, 6.0, t: sweep)), 0.2 + 0.5 * sin(sweep * .pi))
+
+        case .pinning:
+            guard leg.pair == 0 else { return nil }
+            let shift = sin(t * 7.0 + alternate) * 0.9 * handling
+            return (at(13.5 + shift, 6.0), 0.1)
+
+        case .feeding:
+            guard leg.pair == 1 else { return nil }
+            // Legs II steady the prey at the mouth and turn it between drinks.
+            let turn = t * 8.0 + alternate
+            return (at(12.0 + cos(turn) * 1.7 * handling, 4.6 + sin(turn) * 1.2 * handling), 0.12)
+
+        case .spinning:
+            guard leg.pair == 3 && side > 0 else { return nil }
+            let pull = sin(t * 11.0)
+            return (at(-20.0 - pull * 4.0, 4.0 + pull * 1.4), 0.3)
+
+        default:
+            return nil
+        }
+    }
+
     public mutating func update(
         bodyPosition: Vec2,
         heading: Double,
@@ -175,7 +280,13 @@ public struct SpiderIK: Sendable {
             reset(bodyPosition: bodyPosition, heading: heading, species: species, sizeScale: sizeScale)
         }
 
-        postureTime += dt
+        if posture != lastPosture {
+            if posture == .grooming { groomSlot = (groomSlot + 2) % 5 }
+            lastPosture = posture
+            postureTime = 0
+        }
+        if posture != .feeding && posture != .pinning { handling = 0 }
+        if !holdsPoseStill { postureTime += dt }
         let headingDelta = abs(Math2D.normalizeAngle(heading - prevHeading))
         let angularSpeed = headingDelta / max(1.0 / 240.0, dt)
         prevHeading = heading
@@ -192,26 +303,60 @@ public struct SpiderIK: Sendable {
         )
 
         // In the air the legs follow the body without stepping.
-        if posture == .dangling || posture == .leaping {
+        switch posture {
+        case .dangling, .leaping, .threadDescending, .threadClimbing, .threadHolding:
             for i in legs.indices {
                 let leg = legs[i]
                 let spec = pairSpec(pair: leg.pair, species: species, scale: sizeScale)
                 let hipLocal = Vec2(x: spec.hipX, y: spec.hipY * leg.side)
                 let targetLocal: Vec2
-                if posture == .leaping {
-                    // Front legs reach forward, rear legs trail.
-                    let reachX = leg.pair < 2 ? spec.footX * 1.08 : spec.footX * 0.92
-                    let tuckY = spec.footY * 0.72
-                    targetLocal = Vec2(x: reachX, y: tuckY * leg.side)
-                } else {
-                    let wave = sin(postureTime * 10.5 + Double(i) * 1.1) * 4.2 * sizeScale
-                    let curl = cos(postureTime * 8.5 + Double(i) * 0.7) * 3.0 * sizeScale
-                    targetLocal = Vec2(x: spec.footX * 0.76 + wave, y: (spec.footY * 0.74 + curl) * leg.side)
+                let alternate = leg.gaitGroup == 0 ? 0.0 : Double.pi
+                switch posture {
+                case .leaping:
+                    // Hind legs push off and trail, then everything reaches forward to land.
+                    let landing = Math2D.smoothstep(leapProgress)
+                    let reachX = leg.pair < 2 ? Math2D.lerp(0.86, 1.14, t: landing) : Math2D.lerp(1.20, 0.72, t: landing)
+                    let tuckY = leg.pair < 2 ? 0.74 : Math2D.lerp(0.50, 0.86, t: landing)
+                    targetLocal = Vec2(x: spec.footX * reachX, y: spec.footY * tuckY * leg.side)
+                case .threadDescending:
+                    // Head down, hind legs braking the thread behind, front legs open.
+                    switch leg.pair {
+                    case 3:
+                        let pay = sin(postureTime * 6.0 + alternate) * 3.0
+                        targetLocal = Vec2(x: (-24.0 + pay) * sizeScale, y: 1.6 * sizeScale * leg.side)
+                    case 2:
+                        targetLocal = Vec2(x: spec.footX * 0.9, y: spec.footY * 0.52 * leg.side)
+                    default:
+                        targetLocal = Vec2(x: spec.footX * 0.84, y: spec.footY * 0.82 * leg.side)
+                    }
+                case .threadClimbing:
+                    // Hand over hand up the thread ahead.
+                    let reach = sin(postureTime * 15.0 + alternate)
+                    switch leg.pair {
+                    case 0: targetLocal = Vec2(x: (20.0 + reach * 6.0) * sizeScale, y: 1.8 * sizeScale * leg.side)
+                    case 1: targetLocal = Vec2(x: (13.0 + reach * 4.5) * sizeScale, y: 3.6 * sizeScale * leg.side)
+                    case 2: targetLocal = Vec2(x: spec.footX * 0.8, y: spec.footY * 0.5 * leg.side)
+                    default: targetLocal = Vec2(x: spec.footX * 0.95, y: spec.footY * 0.45 * leg.side)
+                    }
+                case .threadHolding:
+                    if leg.pair == 0 {
+                        targetLocal = Vec2(x: (leg.side > 0 ? 23.0 : 17.0) * sizeScale, y: 1.6 * sizeScale * leg.side)
+                    } else {
+                        let drift = sin(postureTime * 2.6 + Double(i) * 1.1) * 1.6 * sizeScale
+                        targetLocal = Vec2(x: spec.footX * 0.80 + drift, y: spec.footY * 0.62 * leg.side)
+                    }
+                default:
+                    // Held by the thread, the legs feel about slowly for something to grip.
+                    let search = sin(postureTime * 3.4 + Double(i) * 1.7) * 3.4 * sizeScale
+                    let curl = cos(postureTime * 2.6 + Double(i) * 1.3) * 2.4 * sizeScale
+                    targetLocal = Vec2(x: spec.footX * 0.74 + search, y: (spec.footY * 0.70 + curl) * leg.side)
                 }
 
                 let worldHip = bodyPosition + hipLocal.rotated(by: heading)
                 let targetFoot = bodyPosition + targetLocal.rotated(by: heading)
                 legs[i].worldHip = worldHip
+                // Off the ground the feet travel with the body. Dangling from the cursor they still drag behind.
+                if posture != .dangling { legs[i].worldFoot += velocity * dt }
                 legs[i].worldFoot = Vec2.lerp(legs[i].worldFoot, targetFoot, t: min(1.0, dt * 16.0))
                 legs[i].stepProgress = 1.0
                 legs[i].liftAmount = posture == .leaping ? 0.45 : 0.0
@@ -229,6 +374,8 @@ public struct SpiderIK: Sendable {
                 legs[i].worldAnkle = ankle
             }
             return
+        default:
+            break
         }
 
         var group0Stepping = 0
@@ -243,47 +390,32 @@ public struct SpiderIK: Sendable {
             let spec = pairSpec(pair: leg.pair, species: species, scale: sizeScale)
             let hipLocal = Vec2(x: spec.hipX, y: spec.hipY * leg.side)
             let tuck = posture == .sleeping ? 0.58 : 1.0
-            var idealLocal = Vec2(x: spec.footX * tuck, y: spec.footY * tuck * leg.side)
-
-            var forcedLift: Double? = nil
-            if leg.pair == 0 {
-                switch posture {
-                case .grooming:
-                    if leg.side < 0 {
-                        let brush = sin(postureTime * 8.5) * 2.8 * sizeScale
-                        idealLocal = Vec2(x: 11.0 * sizeScale + brush, y: -3.0 * sizeScale)
-                        forcedLift = 0.6
-                    }
-                case .waving:
-                    let wave = sin(postureTime * 10.5 + (leg.side > 0 ? 0.8 : 0)) * 4.5 * sizeScale
-                    idealLocal = Vec2(x: spec.footX * 1.12, y: (spec.footY * 0.72 + wave) * leg.side)
-                    forcedLift = 0.8
-                case .probing:
-                    let probe = sin(postureTime * 6.0 + (leg.side > 0 ? .pi : 0)) * 3.0 * safeScale
-                    idealLocal = Vec2(x: spec.footX + max(0, probe), y: spec.footY * leg.side)
-                    forcedLift = max(0, probe / (3.0 * safeScale)) * 0.4
-                default:
-                    break
-                }
-            }
+            let posed = posedFoot(leg: leg, spec: spec, posture: posture, scale: safeScale)
+            let idealLocal = posed?.foot ?? Vec2(x: spec.footX * tuck, y: spec.footY * tuck * leg.side)
+            // Hind legs lead each wave of steps.
+            let legThreshold = stepThreshold * (1.0 + Double(3 - leg.pair) * 0.05)
 
             let worldHip = bodyPosition + hipLocal.rotated(by: heading)
             let lead = velocity * 0.055
             let idealWorld = bodyPosition + idealLocal.rotated(by: heading) + lead
 
-            if let lift = forcedLift {
-                legs[i].worldFoot = Vec2.lerp(legs[i].worldFoot, idealWorld, t: min(1.0, dt * 12.0))
+            if let posed {
+                let follow = posture == .wrapping || posture == .throwingSilk ? 26.0 : 14.0
+                legs[i].worldFoot = Vec2.lerp(legs[i].worldFoot, idealWorld, t: min(1.0, dt * follow))
                 legs[i].stepProgress = 1.0
-                legs[i].liftAmount = lift
+                legs[i].liftAmount = Math2D.lerp(legs[i].liftAmount, posed.lift, t: min(1.0, dt * follow))
             } else if legs[i].isStepping {
                 legs[i].stepProgress = min(1.0, legs[i].stepProgress + dt / stepDuration)
                 let p = Math2D.smoothstep(legs[i].stepProgress)
-                legs[i].worldFoot = Vec2.lerp(legs[i].stepStart, legs[i].stepTarget, t: p)
-                legs[i].liftAmount = sin(legs[i].stepProgress * .pi)
+                // The foot swings out slightly rather than sliding straight.
+                let swing = sin(legs[i].stepProgress * .pi)
+                let outward = Vec2.fromAngle(heading).perpendicular() * (leg.side * swing * 1.4 * safeScale)
+                legs[i].worldFoot = Vec2.lerp(legs[i].stepStart, legs[i].stepTarget, t: p) + outward
+                legs[i].liftAmount = swing
             } else {
                 // When everything is calm and the foot is already in place, skip searching the strands.
                 let rawDriftSq = legs[i].worldFoot.distanceSquared(to: idealWorld)
-                if webHasMotion || rawDriftSq > stepThreshold * stepThreshold {
+                if webHasMotion || rawDriftSq > legThreshold * legThreshold {
                     if webHasMotion, let web, let grip = web.nearestPointOnActiveStrand(
                         to: legs[i].worldFoot,
                         hip: worldHip,
@@ -314,8 +446,8 @@ public struct SpiderIK: Sendable {
 
                     let drift = legs[i].worldFoot.distance(to: landing - travel)
                     let otherGroupStepping = leg.gaitGroup == 0 ? group1Stepping : group0Stepping
-                    let canStep = (otherGroupStepping == 0) || (drift > stepThreshold * 1.45)
-                    if drift > stepThreshold && canStep {
+                    let canStep = (otherGroupStepping == 0) || (drift > legThreshold * 1.45)
+                    if drift > legThreshold && canStep {
                         legs[i].stepStart = legs[i].worldFoot
                         legs[i].stepTarget = landing
                         legs[i].stepProgress = 0.0
@@ -331,7 +463,7 @@ public struct SpiderIK: Sendable {
 
             // Keep each foot on its own side and within reach.
             let footLocal = (legs[i].worldFoot - bodyPosition).rotated(by: -heading)
-            if footLocal.y * leg.side < 3.0 * sizeScale {
+            if posed == nil && footLocal.y * leg.side < 3.0 * sizeScale {
                 legs[i].worldFoot = Vec2.lerp(legs[i].worldFoot, idealWorld, t: 0.65)
             }
             let hipToFoot = legs[i].worldFoot - worldHip

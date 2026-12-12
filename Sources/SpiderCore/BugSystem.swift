@@ -42,6 +42,7 @@ public enum BugState: Equatable, Sendable {
     case dragged
     case trapped(nodeIndex: Int)
     case wrapped(progress: Double)
+    case eaten(progress: Double)
     case consumed
 }
 
@@ -55,6 +56,10 @@ public struct DesktopBug: Equatable, Sendable {
     public var struggleTimer: Double
     public var life: Double
     public var wanderPhase: Double
+    /// How much silk covers it, 0 to 1.
+    public var silk: Double = 0
+    /// Turns the spider has rolled it through.
+    public var roll: Double = 0
 }
 
 public struct BugSystem: Sendable {
@@ -207,6 +212,7 @@ public struct BugSystem: Sendable {
             )
         } else {
             bugs[idx].state = .flying
+            bugs[idx].silk = 0
             bugs[idx].velocity = Vec2(x: 20, y: 15)
             return nil
         }
@@ -215,6 +221,22 @@ public struct BugSystem: Sendable {
     public mutating func setBugWrapped(id: Int, progress: Double) {
         guard let idx = bugs.firstIndex(where: { $0.id == id }) else { return }
         bugs[idx].state = progress >= 1.0 ? .consumed : .wrapped(progress: progress)
+        bugs[idx].life = max(bugs[idx].life, 12.0)
+    }
+
+    public mutating func setBugSilk(id: Int, silk: Double, roll: Double) {
+        guard let idx = bugs.firstIndex(where: { $0.id == id }) else { return }
+        bugs[idx].silk = max(bugs[idx].silk, min(1.0, silk))
+        bugs[idx].roll = roll
+    }
+
+    /// Holds the prey at the spider's mouth while it shrinks.
+    public mutating func setBugEaten(id: Int, progress: Double, mouth: Vec2, roll: Double, dt: Double) {
+        guard let idx = bugs.firstIndex(where: { $0.id == id }) else { return }
+        bugs[idx].state = progress >= 1.0 ? .consumed : .eaten(progress: progress)
+        bugs[idx].position = Vec2.lerp(bugs[idx].position, mouth, t: min(1.0, dt * 14.0))
+        bugs[idx].roll = roll
+        bugs[idx].life = max(bugs[idx].life, 12.0)
     }
 
     public mutating func shiftAllCoordinates(by delta: Vec2) {
@@ -237,7 +259,7 @@ public struct BugSystem: Sendable {
         for bug in bugs {
             guard !claimedIds.contains(bug.id) else { continue }
             switch bug.state {
-            case .trapped, .wrapped:
+            case .trapped, .wrapped, .eaten:
                 let dSq = bug.position.distanceSquared(to: position)
                 if dSq < bestDistSq {
                     bestDistSq = dSq
@@ -269,7 +291,13 @@ public struct BugSystem: Sendable {
         }
 
         for i in (0..<bugs.count).reversed() {
-            bugs[i].wingPhase += dt * (bugs[i].kind == .moth ? 26.0 : 42.0)
+            let wingRate: Double
+            switch bugs[i].state {
+            case .wrapped(let progress): wingRate = max(0, 1.0 - progress * 1.2)
+            case .eaten: wingRate = 0
+            default: wingRate = 1
+            }
+            bugs[i].wingPhase += dt * (bugs[i].kind == .moth ? 26.0 : 42.0) * wingRate
             bugs[i].wanderPhase += dt * 2.8
             bugs[i].life -= dt
 
@@ -382,7 +410,7 @@ public struct BugSystem: Sendable {
                 // Held under the cursor until released.
                 break
 
-            case .wrapped:
+            case .wrapped, .eaten:
                 // Wrapped bugs expire even if the spider never came back for them.
                 if bugs[i].life <= 0 {
                     bugs.remove(at: i)

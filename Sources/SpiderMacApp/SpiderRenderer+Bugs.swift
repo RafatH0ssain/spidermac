@@ -7,6 +7,20 @@ extension SpiderRenderer {
         for bug in sim.bugs.bugs {
             ctx.saveGState()
             ctx.translateBy(x: bug.position.x, y: bug.position.y)
+            switch bug.state {
+            case .wrapped(let progress):
+                // Struggles less and less.
+                let kick = CGFloat(1.0 - progress) * 1.3
+                ctx.translateBy(x: CGFloat(sin(bug.wingPhase * 0.9)) * kick, y: CGFloat(cos(bug.wingPhase * 0.7)) * kick)
+            case .eaten(let progress):
+                // Drained a little at a time, then the husk is dropped.
+                let left = CGFloat(1.0 - progress * 0.45)
+                ctx.scaleBy(x: left, y: left)
+                if bug.silk == 0 { ctx.rotate(by: CGFloat(bug.roll * 1.4)) }
+                ctx.setAlpha(CGFloat(min(1.0, (1.0 - progress) * 14.0)))
+            default:
+                break
+            }
 
             let wingFlap = sin(bug.wingPhase) * 0.55
             switch bug.kind {
@@ -102,14 +116,33 @@ extension SpiderRenderer {
                 ctx.fillEllipse(in: CGRect(x: -2.2, y: -2.2, width: 4.4, height: 4.4))
             }
 
-            if case .wrapped(let progress) = bug.state {
-                let r = CGFloat(3.4 + progress * 2.6)
-                ctx.setFillColor(CGColor(srgbRed: 0.95, green: 0.97, blue: 1.0, alpha: CGFloat(0.35 + progress * 0.55)))
-                ctx.fillEllipse(in: CGRect(x: -r, y: -r * 0.82, width: r * 2, height: r * 1.64))
-            }
+            if bug.silk > 0 { drawSilkWrap(bug: bug, in: ctx) }
 
             ctx.restoreGState()
         }
+    }
+
+    /// Silk building up over the prey. The bands travel as it is rolled.
+    private static func drawSilkWrap(bug: DesktopBug, in ctx: CGContext) {
+        let rx = CGFloat(4.6 + bug.silk * 1.2)
+        let ry = rx * 0.80
+        let rect = CGRect(x: -rx, y: -ry, width: rx * 2, height: ry * 2)
+        ctx.setFillColor(CGColor(srgbRed: 0.93, green: 0.94, blue: 0.96, alpha: CGFloat(bug.silk * bug.silk * 0.9)))
+        ctx.fillEllipse(in: rect)
+
+        ctx.addEllipse(in: rect)
+        ctx.clip()
+        ctx.beginPath()
+        let bands = 2 + Int(bug.silk * 3.0)
+        for i in 0..<bands {
+            let across = (Double(i) / Double(bands) + bug.roll).truncatingRemainder(dividingBy: 1.0)
+            let y = ry * CGFloat(across * 2.0 - 1.0)
+            ctx.move(to: CGPoint(x: -rx, y: y - ry * 0.35))
+            ctx.addQuadCurve(to: CGPoint(x: rx, y: y + ry * 0.35), control: CGPoint(x: 0, y: y + ry * 0.30))
+        }
+        ctx.setStrokeColor(CGColor(srgbRed: 0.64, green: 0.67, blue: 0.73, alpha: 0.85))
+        ctx.setLineWidth(0.6)
+        ctx.strokePath()
     }
 
     static func drawVenom(agent: SpiderAgent, in ctx: CGContext) {

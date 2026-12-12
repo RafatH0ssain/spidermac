@@ -26,6 +26,8 @@ public enum SpiderActivity: Equatable, Sendable {
     case stalking(target: Vec2, hopCooldown: Double)
     case fleeing(timer: Double)
     case hunting(bugId: Int, wrapProgress: Double)
+    /// `carry` is the time left to haul the prey home before eating it on the spot.
+    case feeding(bugId: Int, carry: Double, progress: Double)
     case rappelling(anchor: Vec2, targetY: Double, returning: Bool)
     case webZipping(target: Vec2)
     case pendulumSwing(anchor: Vec2, ropeLength: Double, timer: Double)

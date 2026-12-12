@@ -576,10 +576,10 @@ public struct WorldSimulation: Sendable {
         var claimedStrands: Set<Int> = []
         var claimedBugIds: Set<Int> = []
         if case .weaving(let id, _, _) = spider.activity { claimedStrands.insert(id) }
-        if case .hunting(let bugId, _) = spider.activity { claimedBugIds.insert(bugId) }
+        if let bugId = spider.preyId { claimedBugIds.insert(bugId) }
         for comp in companions {
             if case .weaving(let id, _, _) = comp.agent.activity { claimedStrands.insert(id) }
-            if case .hunting(let bugId, _) = comp.agent.activity { claimedBugIds.insert(bugId) }
+            if let bugId = comp.agent.preyId { claimedBugIds.insert(bugId) }
         }
 
         let companionPositions = companions.map { $0.agent.position }
@@ -603,7 +603,7 @@ public struct WorldSimulation: Sendable {
             reduceMotion: reduceMotion
         )
         if case .weaving(let id, _, _) = spider.activity { claimedStrands.insert(id) }
-        if case .hunting(let bugId, _) = spider.activity { claimedBugIds.insert(bugId) }
+        if let bugId = spider.preyId { claimedBugIds.insert(bugId) }
 
         for i in companions.indices {
             var compSettings = settings
@@ -634,7 +634,7 @@ public struct WorldSimulation: Sendable {
                 reduceMotion: reduceMotion
             )
             if case .weaving(let id, _, _) = companions[i].agent.activity { claimedStrands.insert(id) }
-            if case .hunting(let bugId, _) = companions[i].agent.activity { claimedBugIds.insert(bugId) }
+            if let bugId = companions[i].agent.preyId { claimedBugIds.insert(bugId) }
         }
 
         resolveSpiderCollisions()

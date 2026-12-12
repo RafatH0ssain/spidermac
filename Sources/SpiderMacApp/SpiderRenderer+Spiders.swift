@@ -238,7 +238,7 @@ extension SpiderRenderer {
         let drawLegs = spriteImage == nil || (custom?.spriteDrawsProceduralLegs ?? true)
 
         let bodyPos = Vec2(x: spider.position.x, y: spider.position.y + spider.hopOffset)
-        let breath = 1.0 + sin(spider.breathPhase) * 0.03
+        let breath = 1.0 + sin(spider.breathPhase) * 0.03 + spider.pump * 0.035 + spider.fullness * 0.07
 
         if ls.shadow {
             let shadowAlpha = CGFloat(Math2D.clamp(0.24 - spider.hopOffset * 0.004, min: 0.06, max: 0.24))
@@ -269,13 +269,14 @@ extension SpiderRenderer {
             let tarsusPath = CGMutablePath()
             let jointPath = CGMutablePath()
             let jr = ls.tibiaW * 0.575
+            let footHop = spider.isLeaping ? 1.0 : 0.55
 
             for leg in spider.ik.legs {
                 let hip = Vec2(x: leg.worldHip.x, y: leg.worldHip.y + spider.hopOffset)
                 let lift = leg.liftAmount * 4.2 * scale
                 let knee = Vec2(x: leg.worldKnee.x, y: leg.worldKnee.y + spider.hopOffset + lift)
                 let ankle = Vec2(x: leg.worldAnkle.x, y: leg.worldAnkle.y + spider.hopOffset + lift * 0.6)
-                let foot = Vec2(x: leg.worldFoot.x, y: leg.worldFoot.y + spider.hopOffset * 0.55 + lift * 0.25)
+                let foot = Vec2(x: leg.worldFoot.x, y: leg.worldFoot.y + spider.hopOffset * footHop + lift * 0.25)
 
                 if ls.shadow {
                     shadowPath.move(to: CGPoint(x: hip.x + 1.5, y: hip.y - 3.0))
@@ -338,6 +339,10 @@ extension SpiderRenderer {
             }
         }
 
+        if spider.isCombingSilk {
+            drawCombedSilk(agent: spider, scale: scale, in: ctx, isDarkMode: isDarkMode)
+        }
+
         ctx.saveGState()
         ctx.translateBy(x: bodyPos.x, y: bodyPos.y)
         ctx.rotate(by: CGFloat(spider.heading))
@@ -346,6 +351,9 @@ extension SpiderRenderer {
         let abdomenLag = CGFloat(Math2D.clamp(Math2D.normalizeAngle(spider.abdomenAngle - spider.heading), min: -0.45, max: 0.45))
         let s = CGFloat(scale)
 
+        if spriteImage == nil {
+            drawMouthparts(agent: spider, species: species, style: ls, s: s, in: ctx)
+        }
         if let sprite = spriteImage {
             let maxDraw = (custom?.spriteDrawsProceduralLegs == true ? 30.0 : 48.0) * s * CGFloat(breath)
             let aspect = CGFloat(max(1, sprite.width)) / CGFloat(max(1, sprite.height))
@@ -372,6 +380,47 @@ extension SpiderRenderer {
         }
 
         ctx.restoreGState()
+    }
+
+    /// Pedipalps and fangs, drawn under the head. Two strokes in all.
+    static func drawMouthparts(agent: SpiderAgent, species: SpiderSpecies, style: LegStyle, s: CGFloat, in ctx: CGContext) {
+        let front: CGFloat = (species == .jumpingSpider ? 7.4 : 5.4) * s
+        let spread = CGFloat(agent.fangSpread)
+        let palps = CGMutablePath()
+        let fangs = CGMutablePath()
+        for side in [-1.0, 1.0] as [CGFloat] {
+            let work = CGFloat(sin(agent.palpPhase + (side > 0 ? 0 : .pi)) * agent.palpActivity)
+            palps.move(to: CGPoint(x: front - 2.2 * s, y: side * 3.0 * s))
+            palps.addLine(to: CGPoint(x: front + (1.9 + work * 0.5) * s, y: side * 4.3 * s))
+            palps.addLine(to: CGPoint(x: front + (4.6 + work * 1.1) * s, y: side * (2.7 - work * 0.6) * s))
+
+            fangs.move(to: CGPoint(x: front - 0.4 * s, y: side * 1.3 * s))
+            fangs.addLine(to: CGPoint(x: front + 2.5 * s, y: side * (0.8 + spread * 1.3) * s))
+        }
+        ctx.setStrokeColor(style.tibiaColor)
+        ctx.setLineWidth(max(0.9 * s, style.tarsusW * 1.1))
+        ctx.addPath(palps)
+        ctx.strokePath()
+        ctx.setStrokeColor(style.femurColor)
+        ctx.setLineWidth(1.7 * s)
+        ctx.addPath(fangs)
+        ctx.strokePath()
+    }
+
+    /// Silk running from the spinnerets to the hind feet that are laying it.
+    static func drawCombedSilk(agent: SpiderAgent, scale: Double, in ctx: CGContext, isDarkMode: Bool) {
+        let hop = agent.hopOffset
+        let spinnerets = agent.position + Vec2.fromAngle(agent.abdomenAngle + .pi, length: 18.0 * scale)
+        ctx.beginPath()
+        for leg in agent.ik.legs where leg.pair == 3 {
+            ctx.move(to: CGPoint(x: spinnerets.x, y: spinnerets.y + hop))
+            ctx.addLine(to: CGPoint(x: leg.worldFoot.x, y: leg.worldFoot.y + hop))
+        }
+        ctx.setStrokeColor(isDarkMode
+            ? CGColor(srgbRed: 0.94, green: 0.96, blue: 1.0, alpha: 0.75)
+            : CGColor(srgbRed: 0.62, green: 0.66, blue: 0.72, alpha: 0.85))
+        ctx.setLineWidth(0.8)
+        ctx.strokePath()
     }
 
     static func drawCustomSpiderBody(

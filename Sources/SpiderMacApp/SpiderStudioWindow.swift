@@ -20,8 +20,7 @@ final class SpiderStudioWindowController: NSObject, NSWindowDelegate {
     func show() {
         guard let viewModel else { return }
         if let window {
-            window.makeKeyAndOrderFront(nil)
-            NSApp.activate()
+            bringToFront(window)
             return
         }
 
@@ -35,9 +34,16 @@ final class SpiderStudioWindowController: NSObject, NSWindowDelegate {
         win.center()
         win.isReleasedWhenClosed = false
         win.delegate = self
-        win.makeKeyAndOrderFront(nil)
-        NSApp.activate()
         self.window = win
+        bringToFront(win)
+    }
+
+    /// A menu bar app is often refused activation, which would leave the window behind other apps.
+    private func bringToFront(_ window: NSWindow) {
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        window.orderFrontRegardless()
     }
 
     func windowWillClose(_ notification: Notification) {
