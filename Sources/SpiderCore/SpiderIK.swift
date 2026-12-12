@@ -183,10 +183,15 @@ public struct SpiderIK: Sendable {
         prevHeading = heading
 
         let speed = velocity.length
+        let safeScale = max(0.1, sizeScale)
         let baseThreshold = 7.8 * species.profile.legScale * sizeScale
         // During turns, step feet at a tighter threshold so they do not twist behind the body.
         let stepThreshold = angularSpeed > 1.2 ? baseThreshold * 0.50 : (speed < 3.0 ? baseThreshold * 0.65 : baseThreshold)
-        let stepDuration = Math2D.clamp(0.11 - speed * 0.00018, min: 0.058, max: 0.125)
+        let stepDuration = Math2D.clamp(
+            0.16 * species.profile.legScale * safeScale - speed * 0.00050,
+            min: 0.075,
+            max: 0.20
+        )
 
         // Airborne leaping or dangling postures follow body smoothly without ground-stepping
         if posture == .dangling || posture == .leaping {
@@ -233,7 +238,6 @@ public struct SpiderIK: Sendable {
         for leg in legs where leg.isStepping {
             if leg.gaitGroup == 0 { group0Stepping += 1 } else { group1Stepping += 1 }
         }
-        let safeScale = max(0.1, sizeScale)
         let webHasMotion = (web?.kineticEnergy ?? 0) > 0.01 || speed > 2.0 || angularSpeed > 0.05
 
         for i in legs.indices {
@@ -267,7 +271,7 @@ public struct SpiderIK: Sendable {
 
             let worldHip = bodyPosition + hipLocal.rotated(by: heading)
             let lead = velocity * 0.055
-            var idealWorld = bodyPosition + idealLocal.rotated(by: heading) + lead
+            let idealWorld = bodyPosition + idealLocal.rotated(by: heading) + lead
 
             if let lift = forcedLift {
                 legs[i].worldFoot = Vec2.lerp(legs[i].worldFoot, idealWorld, t: min(1.0, dt * 12.0))
@@ -295,24 +299,27 @@ public struct SpiderIK: Sendable {
                     }
 
                     // Snap target onto curved Bézier silk strand only when preparing to step
+                    // Aim where the body will be when the foot lands, so slower steps do not leave feet trailing.
+                    let travel = velocity * stepDuration
+                    var landing = idealWorld + travel
                     if let web, let silkGrip = web.nearestPointOnActiveStrand(
-                        to: idealWorld,
-                        hip: worldHip,
+                        to: landing,
+                        hip: worldHip + travel,
                         maxReach: spec.maxReach * 0.96,
-                        bodyPosition: bodyPosition,
+                        bodyPosition: bodyPosition + travel,
                         heading: heading,
                         side: leg.side,
                         searchRadius: 38.0 * sizeScale
                     ) {
-                        idealWorld = silkGrip
+                        landing = silkGrip
                     }
 
-                    let drift = legs[i].worldFoot.distance(to: idealWorld)
+                    let drift = legs[i].worldFoot.distance(to: landing - travel)
                     let otherGroupStepping = leg.gaitGroup == 0 ? group1Stepping : group0Stepping
                     let canStep = (otherGroupStepping == 0) || (drift > stepThreshold * 1.45)
                     if drift > stepThreshold && canStep {
                         legs[i].stepStart = legs[i].worldFoot
-                        legs[i].stepTarget = idealWorld
+                        legs[i].stepTarget = landing
                         legs[i].stepProgress = 0.0
                         legs[i].liftAmount = 0.0
                         if leg.gaitGroup == 0 { group0Stepping += 1 } else { group1Stepping += 1 }

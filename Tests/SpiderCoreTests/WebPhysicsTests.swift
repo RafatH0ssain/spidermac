@@ -151,6 +151,22 @@ final class WebPhysicsTests: XCTestCase {
         XCTAssertNotEqual(webA.nodes.map(\.position), webB.nodes.map(\.position), "Consecutive corner webs should vary organically")
     }
 
+    func testCornerBuildQueueLaysSpokesAndOuterRingBeforeInnerSpiral() {
+        var web = WebSystem()
+        web.generateLayout(in: Rect2(x: 0, y: 0, width: 600, height: 600), corner: .topRight, species: .orbWeaver, sizeScale: 1.0, prebuildFraction: 0.0)
+        let queued = web.buildQueue.map { web.strands[$0] }
+        guard let firstSpiral = queued.firstIndex(where: { $0.kind == .spiral }) else {
+            return XCTFail("Expected corner orb web spiral strands")
+        }
+        XCTAssertTrue(queued[..<firstSpiral].allSatisfy { $0.kind != .spiral })
+        let ringIndices = queued.compactMap { strand -> Int? in
+            guard strand.kind == .spiral else { return nil }
+            return web.nodes[strand.a].ringIndex
+        }
+        XCTAssertEqual(ringIndices.max(), ringIndices.first)
+        XCTAssertLessThanOrEqual(ringIndices.last ?? 0, ringIndices.first ?? 0)
+    }
+
     func testClampedPointStaysInsideRectWhenInsetExceedsHalfSize() {
         let rect = Rect2(x: 10, y: 20, width: 40, height: 30)
         let point = rect.clamped(Vec2(x: 0, y: 0), inset: 100)

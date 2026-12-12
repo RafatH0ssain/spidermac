@@ -358,8 +358,9 @@ final class SpiderBrainTests: XCTestCase {
         sim.bugs.beginDrag(id: bug2.id, at: pos2)
         _ = sim.bugs.endDrag(id: bug2.id, web: &sim.web)
 
-        sim.step(dt: 1.0 / 36.0)
-        sim.step(dt: 1.0 / 36.0)
+        for _ in 0..<16 {
+            sim.step(dt: 1.0 / 36.0)
+        }
 
         if case .hunting(let idA, _) = sim.spider.activity,
            case .hunting(let idB, _) = sim.companions[0].agent.activity {
@@ -397,11 +398,22 @@ final class SpiderBrainTests: XCTestCase {
 
         let repairedBefore = sim.stats.strandsRepaired
         let beetle = sim.spawnBug(kind: .goldenBeetle)
-        if let spiral = sim.web.strands.first(where: { $0.kind == .spiral && $0.isActive }) {
-            let p = sim.web.nodes[spiral.a].position
+        let activeSpirals = sim.web.strands.filter { $0.kind == .spiral && $0.isActive }
+        var trapPosition: Vec2?
+        for spiral in activeSpirals {
+            let point = sim.web.nodes[spiral.a].position
+            if sim.web.findSnagNode(near: point) != nil {
+                trapPosition = point
+                break
+            }
+        }
+        if let p = trapPosition {
             sim.spider.position = p
             sim.bugs.beginDrag(id: beetle.id, at: p)
             _ = sim.bugs.endDrag(id: beetle.id, web: &sim.web)
+            guard case .trapped = sim.bugs.bugs.first(where: { $0.id == beetle.id })?.state else {
+                return XCTFail("Expected Golden Beetle to be trapped on an active spiral")
+            }
             sim.spider.activity = .hunting(bugId: beetle.id, wrapProgress: 0.9)
             for _ in 0..<20 {
                 sim.step(dt: 1.0 / 36.0)
@@ -752,5 +764,60 @@ final class SpiderBrainTests: XCTestCase {
             normalMax * 0.6 + 0.5,
             "Reduce Motion spider speed \(reducedMax) exceeded 0.6x normal max \(normalMax)"
         )
+    }
+
+    func testTrappedBugReactionDelaysHuntingThenStartsWithinFourTenths() {
+        for reduceMotion in [false, true] { checkTrappedBugReaction(reduceMotion: reduceMotion) }
+    }
+
+    private func checkTrappedBugReaction(reduceMotion: Bool) {
+        var sim = WorldSimulation(
+            bounds: screen,
+            settings: SpiderSettings(species: .orbWeaver, homeCorner: .topRight, ambientBugsEnabled: false),
+            prebuildWebFraction: 1.0
+        )
+        sim.reduceMotion = reduceMotion
+        let bug = sim.spawnBug(kind: .moth)
+        let position = sim.web.nodes[sim.web.strands.first(where: { $0.kind == .spiral && $0.isActive })!.a].position
+        sim.spider.position = position
+        sim.bugs.beginDrag(id: bug.id, at: position)
+        _ = sim.bugs.endDrag(id: bug.id, web: &sim.web)
+        sim.spider.activity = .perched
+        sim.step(dt: 1.0 / 60.0)
+        if case .hunting = sim.spider.activity {
+            XCTFail("Trapped prey should have a reaction delay")
+        }
+        for _ in 0..<24 { sim.step(dt: 1.0 / 60.0) }
+        if case .hunting = sim.spider.activity {
+            return
+        }
+        XCTFail("Trapped prey should start hunting within 0.4 seconds")
+    }
+
+    func testWrappingHeadingDoesNotSnapOrAccumulateRotation() {
+        var sim = WorldSimulation(
+            bounds: screen,
+            settings: SpiderSettings(species: .orbWeaver, homeCorner: .topRight, ambientBugsEnabled: false),
+            prebuildWebFraction: 1.0
+        )
+        let bug = sim.spawnBug(kind: .moth)
+        let position = sim.web.nodes[sim.web.strands.first(where: { $0.kind == .spiral && $0.isActive })!.a].position
+        sim.spider.position = position
+        sim.bugs.beginDrag(id: bug.id, at: position)
+        _ = sim.bugs.endDrag(id: bug.id, web: &sim.web)
+        sim.spider.activity = .hunting(bugId: bug.id, wrapProgress: 0)
+        let initialHeading = sim.spider.heading
+        var previous = initialHeading
+        var maximumChange = 0.0
+        var netRotation = 0.0
+        for _ in 0..<45 {
+            sim.step(dt: 1.0 / 60.0)
+            let change = Math2D.normalizeAngle(sim.spider.heading - previous)
+            maximumChange = max(maximumChange, abs(change))
+            netRotation += change
+            previous = sim.spider.heading
+        }
+        XCTAssertLessThan(maximumChange, 0.30)
+        XCTAssertLessThan(abs(netRotation), 2.0 * .pi)
     }
 }

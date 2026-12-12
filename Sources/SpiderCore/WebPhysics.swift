@@ -273,6 +273,8 @@ public struct WebSystem: Sendable {
         let radialCurveExp = randRange(1.06, 1.38)
         let sweep = corner.sweepAngles
         var ringNodes: [[Int]] = Array(repeating: [], count: spokeCount)
+        var ringStrandIds: [[Int]] = Array(repeating: [], count: ringCount)
+        var spokeStrandIds: [Int] = []
 
         for s in 0..<spokeCount {
             let frac = Double(s) / Double(spokeCount - 1)
@@ -307,7 +309,7 @@ public struct WebSystem: Sendable {
                     kind: (s == 0 || s == spokeCount - 1) ? .anchor : .spoke,
                     catenarySag: 0, isBuilt: false
                 ))
-                buildQueue.append(strandId)
+                spokeStrandIds.append(strandId)
                 prevNodeIdx = nodeIdx
             }
         }
@@ -329,8 +331,13 @@ public struct WebSystem: Sendable {
                     kind: isOutermost ? .anchor : .spiral,
                     catenarySag: sag, isBuilt: false
                 ))
-                buildQueue.append(strandId)
+                ringStrandIds[r].append(strandId)
             }
+        }
+
+        buildQueue.append(contentsOf: spokeStrandIds)
+        for r in stride(from: ringCount - 1, through: 0, by: -1) {
+            buildQueue.append(contentsOf: ringStrandIds[r])
         }
 
         // Secondary tension guy-wires anchoring outer web sectors to the monitor bezel + delicate diagonal cross-ties
@@ -752,6 +759,8 @@ public struct WebSystem: Sendable {
         let spokeCount = max(6, profile.spokeCount + (randUnit() < 0.4 ? -1 : 0))
         let ringCount = max(4, min(6, profile.ringCount))
         var ringNodes: [[Int]] = Array(repeating: [], count: spokeCount)
+        var ringStrandIds: [[Int]] = Array(repeating: [], count: ringCount)
+        var spokeStrandIds: [Int] = []
 
         for s in 0..<spokeCount {
             let angle = (Double(s) / Double(spokeCount)) * 2.0 * .pi + randRange(-0.14, 0.14)
@@ -773,7 +782,7 @@ public struct WebSystem: Sendable {
                     restLength: nodes[prevIdx].position.distance(to: pos),
                     kind: .spoke, catenarySag: 0, isBuilt: false
                 ))
-                buildQueue.append(strandId)
+                spokeStrandIds.append(strandId)
                 prevIdx = nodeIdx
             }
         }
@@ -791,8 +800,13 @@ public struct WebSystem: Sendable {
                     catenarySag: isOuter ? profile.catenarySag * 0.5 : profile.catenarySag,
                     isBuilt: false
                 ))
-                buildQueue.append(strandId)
+                ringStrandIds[r].append(strandId)
             }
+        }
+
+        buildQueue.append(contentsOf: spokeStrandIds)
+        for r in stride(from: ringCount - 1, through: 0, by: -1) {
+            buildQueue.append(contentsOf: ringStrandIds[r])
         }
 
         setBuiltFraction(prebuildFraction)
@@ -1232,7 +1246,7 @@ public struct WebSystem: Sendable {
         for s in strands.indices {
             if abs(strands[s].vibrationAmp) > 0.001 || abs(strands[s].vibrationVel) > 0.001 {
                 let springK = 280.0
-                let damp = 7.5
+                let damp = 11.0
                 let accel = -springK * strands[s].vibrationAmp - damp * strands[s].vibrationVel
                 strands[s].vibrationVel += accel * clampedDt
                 strands[s].vibrationAmp += strands[s].vibrationVel * clampedDt
