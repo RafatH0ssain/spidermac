@@ -378,6 +378,8 @@ public struct SpiderIK: Sendable {
             break
         }
 
+        /// How close a foot may come to the body's centre line.
+        let sideMargin = 3.0 * sizeScale
         var group0Stepping = 0
         var group1Stepping = 0
         for leg in legs where leg.isStepping {
@@ -440,7 +442,8 @@ public struct SpiderIK: Sendable {
                         heading: heading,
                         side: leg.side,
                         searchRadius: 38.0 * sizeScale
-                    ) {
+                    ), (silkGrip - bodyPosition - travel).rotated(by: -heading).y * leg.side >= sideMargin {
+                        // Silk closer to the middle than that would be pulled back below, and stepped to forever.
                         landing = silkGrip
                     }
 
@@ -463,7 +466,7 @@ public struct SpiderIK: Sendable {
 
             // Keep each foot on its own side and within reach.
             let footLocal = (legs[i].worldFoot - bodyPosition).rotated(by: -heading)
-            if posed == nil && footLocal.y * leg.side < 3.0 * sizeScale {
+            if posed == nil && footLocal.y * leg.side < sideMargin {
                 legs[i].worldFoot = Vec2.lerp(legs[i].worldFoot, idealWorld, t: 0.65)
             }
             let hipToFoot = legs[i].worldFoot - worldHip

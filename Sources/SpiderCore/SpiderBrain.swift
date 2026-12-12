@@ -50,6 +50,9 @@ public struct SpiderAgent: Sendable {
     private var headingAimTimer: Double = 0
     private var wrappingFacingAngle: Double?
     private var strideClock: Double = 0
+    /// Set when it was dropped or wandered far from its web.
+    public private(set) var isHeadingHome = false
+    private var homingLegs = 0
     private var reactionDelay: Double = 0
     private var reactionBugId: Int?
     private var reactionTarget: Vec2?
@@ -143,7 +146,7 @@ public struct SpiderAgent: Sendable {
             activity = .menuBarPeeking(edgePos: edgePos + delta, timer: timer, emerging: emerging)
         case .peeking(let edgePos, let timer, let phase):
             activity = .peeking(edgePos: edgePos + delta, timer: timer, phase: phase)
-        case .weaving, .perched, .grooming, .waving, .fleeing, .hunting, .feeding, .sleeping:
+        case .weaving, .perched, .grooming, .waving, .fleeing, .hunting, .feeding, .homing, .sleeping:
             break
         }
 
@@ -161,6 +164,7 @@ public struct SpiderAgent: Sendable {
 
     public mutating func beginDangle(at cursor: Vec2, anchor: Vec2) {
         activity = .dangling(anchor: anchor)
+        isHeadingHome = false
         draglineAnchor = anchor
         webZipLineEnd = nil
         position = cursor
@@ -177,10 +181,26 @@ public struct SpiderAgent: Sendable {
 
     public mutating func releaseDangle() {
         guard case .dangling(let anchor) = activity else { return }
-        let ropeLen = Math2D.clamp(position.distance(to: anchor), min: 35, max: 240)
+        let distance = position.distance(to: anchor)
         let clampedSpeed = min(420.0, velocity.length)
         velocity = velocity.length > 1.0 ? velocity.normalized * clampedSpeed : .zero
-        activity = .pendulumSwing(anchor: anchor, ropeLength: ropeLen, timer: 1.8)
+        guard distance <= Self.swingReach else {
+            // Too far to swing back on one thread.
+            headHome()
+            return
+        }
+        activity = .pendulumSwing(anchor: anchor, ropeLength: max(35, distance), timer: 1.8)
+    }
+
+    private static let swingReach = 240.0
+
+    /// Starts the trip back to its own perch.
+    public mutating func headHome() {
+        draglineAnchor = nil
+        webZipLineEnd = nil
+        isHeadingHome = true
+        homingLegs = 0
+        activity = .homing(rest: 0.3, legs: 0)
     }
 
     /// Jumps without trailing silk.
@@ -450,6 +470,8 @@ public struct SpiderAgent: Sendable {
         } else if case .leaping = activity {
         } else if let currentId = preyId,
                   bugs.bugs.contains(where: { $0.id == currentId && $0.state != .consumed }) {
+        } else if isHeadingHome && !isLureActive {
+            // Nothing distracts it until it is back.
         } else if reactionDelay <= 0, let trappedBug = bugs.nearestTrappedBug(to: position, excluding: claimedBugIds) {
             reactionDelay = reactionTime(species: settings.species)
             reactionBugId = trappedBug.id
@@ -1126,8 +1148,51 @@ public struct SpiderAgent: Sendable {
                 activity = .feeding(bugId: bugId, carry: carry, progress: progress)
             }
 
+        case .homing(var rest, let legs):
+            draglineAnchor = nil
+            webZipLineEnd = nil
+            lookTarget = myPerch
+            let homeward = myPerch - position
+            let distance = homeward.length
+            if distance < 80 {
+                isHeadingHome = false
+                activity = .roaming(target: myPerch)
+                break
+            }
+            // Carry on from the throw for a moment, then line up.
+            position += velocity * dt
+            velocity = velocity * max(0, 1.0 - dt * 9.0)
+            turnToward(homeward.angle, maxRate: 9.0, dt: dt)
+            rest -= dt
+            if rest > 0 {
+                activity = .homing(rest: rest, legs: legs)
+                break
+            }
+            homingLegs = legs + 1
+            velocity = .zero
+            if reduceMotion {
+                activity = .roaming(target: myPerch)
+                break
+            }
+            // Pull itself along a thread, then jump, a little off the straight line each time.
+            let pulling = legs % 2 == 0
+            let reach = min(distance, pulling ? 330.0 : 190.0)
+            let drift = reach < distance ? sin(personalitySeed * 5.0 + Double(legs) * 2.1) * 34.0 : 0
+            let direction = homeward / distance
+            let target = bounds.clamped(position + direction * reach + direction.perpendicular() * drift, inset: legSafeMargin)
+            if pulling {
+                activity = .webZipping(target: target)
+            } else {
+                launchLeap(to: target)
+            }
+
         case .dangling, .sleeping:
             break
+        }
+
+        // Between legs of the trip home it stops only briefly.
+        if isHeadingHome, case .perched = activity {
+            activity = .homing(rest: 0.14, legs: homingLegs)
         }
 
         // The abdomen trails the front of the body.

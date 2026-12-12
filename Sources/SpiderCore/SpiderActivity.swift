@@ -32,6 +32,8 @@ public enum SpiderActivity: Equatable, Sendable {
     case webZipping(target: Vec2)
     case pendulumSwing(anchor: Vec2, ropeLength: Double, timer: Double)
     case dangling(anchor: Vec2)
+    /// A breather between the jumps and web pulls that take it home. `legs` counts them.
+    case homing(rest: Double, legs: Int)
     case sleeping
 }
 

@@ -188,19 +188,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             _ = simulation.endInteractiveDrag()
         }
         overlayWindow?.ignoresMouseEvents = true
-        if isExpandedForDrag, let restore = preDragWindowFrame, let window = overlayWindow {
-            let delta = Vec2(
-                x: Double(window.frame.origin.x - restore.origin.x),
-                y: Double(window.frame.origin.y - restore.origin.y)
-            )
-            isExpandedForDrag = false
-            preDragWindowFrame = nil
-            window.setFrame(restore, display: false)
-            simulation.shiftOrigin(
-                by: delta,
-                newBounds: Rect2(x: 0, y: 0, width: Double(restore.width), height: Double(restore.height))
-            )
-        }
+        // The overlay shrinks back in tick() once every spider is home.
     }
 
     // MARK: - Setup
@@ -405,7 +393,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             } else {
                 _ = self.simulation.endInteractiveDrag()
                 // Shrink back right away after dropping a bug.
-                if !wasSpiderDrag, self.isExpandedForDrag, let restore = self.preDragWindowFrame {
+                if !wasSpiderDrag, !self.simulation.isAnySpiderHeadingHome, self.isExpandedForDrag, let restore = self.preDragWindowFrame {
                     let delta = Vec2(
                         x: Double(window.frame.origin.x - restore.origin.x),
                         y: Double(window.frame.origin.y - restore.origin.y)
@@ -722,19 +710,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             }
 
             // Shrink the overlay once every spider is back home.
-            let allSpidersCalm = {
-                if case .perched = simulation.spider.activity {
-                    return simulation.companions.allSatisfy {
-                        if case .perched = $0.agent.activity { return true }
-                        return false
-                    }
-                }
-                return false
-            }()
             if isExpandedForDrag && !isDraggingSpider,
                let targetFrame = preDragWindowFrame,
                let window = overlayWindow,
-               allSpidersCalm {
+               simulation.allSpidersHome(in: Rect2(
+                   x: Double(targetFrame.origin.x - window.frame.origin.x),
+                   y: Double(targetFrame.origin.y - window.frame.origin.y),
+                   width: Double(targetFrame.width),
+                   height: Double(targetFrame.height)
+               )) {
                 let delta = Vec2(
                     x: Double(window.frame.origin.x - targetFrame.origin.x),
                     y: Double(window.frame.origin.y - targetFrame.origin.y)

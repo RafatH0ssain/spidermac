@@ -894,4 +894,51 @@ final class SpiderBrainTests: XCTestCase {
         }
         XCTFail("Spider should come back to its half-eaten prey")
     }
+
+    func testSpiderDroppedFarAwayJumpsAndWebsItsWayHomeWithoutTeleporting() {
+        for species in SpiderSpecies.allCases {
+            var sim = WorldSimulation(
+                bounds: Rect2(x: 0, y: 0, width: 420, height: 420),
+                settings: SpiderSettings(species: species, homeCorner: .topRight, ambientBugsEnabled: false),
+                prebuildWebFraction: 1.0
+            )
+            // The overlay grows to the whole screen for a drag.
+            sim.shiftOrigin(by: Vec2(x: 1280, y: 660), newBounds: Rect2(x: 0, y: 0, width: 1700, height: 1080))
+            let territory = Rect2(x: 1280, y: 660, width: 420, height: 420)
+            sim.beginInteractiveDrag(at: sim.spider.position)
+            sim.updateInteractiveDrag(to: Vec2(x: 120, y: 120))
+            _ = sim.endInteractiveDrag()
+            var previous = sim.spider.position
+            var jumps = 0, pulls = 0, home = false
+            var wasJumping = false, wasPulling = false
+            for _ in 0..<(36 * 20) {
+                sim.step(dt: 1.0 / 36.0)
+                XCTAssertLessThan(sim.spider.position.distance(to: previous), 24, "\(species) teleported")
+                previous = sim.spider.position
+                var jumping = false, pulling = false
+                if case .leaping = sim.spider.activity { jumping = true }
+                if case .webZipping = sim.spider.activity { pulling = true }
+                if jumping && !wasJumping { jumps += 1 }
+                if pulling && !wasPulling { pulls += 1 }
+                wasJumping = jumping
+                wasPulling = pulling
+                if sim.allSpidersHome(in: territory) { home = true; break }
+            }
+            XCTAssertTrue(home, "\(species) never got home, at \(sim.spider.position)")
+            XCTAssertGreaterThanOrEqual(jumps, 2, "\(species)")
+            XCTAssertGreaterThanOrEqual(pulls, 2, "\(species)")
+        }
+    }
+
+    func testSpiderRestingOutsideItsTerritoryIsSentHome() {
+        var sim = WorldSimulation(
+            bounds: Rect2(x: 0, y: 0, width: 1700, height: 1080),
+            settings: SpiderSettings(species: .jumpingSpider, homeCorner: .topRight, ambientBugsEnabled: false),
+            prebuildWebFraction: 1.0
+        )
+        sim.spider.position = Vec2(x: 200, y: 200)
+        sim.spider.activity = .perched
+        XCTAssertFalse(sim.allSpidersHome(in: Rect2(x: 1280, y: 660, width: 420, height: 420)))
+        XCTAssertTrue(sim.spider.isHeadingHome)
+    }
 }

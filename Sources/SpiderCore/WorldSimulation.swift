@@ -349,6 +349,31 @@ public struct WorldSimulation: Sendable {
         )
     }
 
+    public var isAnySpiderHeadingHome: Bool {
+        spider.isHeadingHome || companions.contains { $0.agent.isHeadingHome }
+    }
+
+    /// True once every spider is sitting in `territory`. Any resting outside it start for home.
+    public mutating func allSpidersHome(in territory: Rect2) -> Bool {
+        let total = 1 + companions.count
+        func isHome(_ agent: SpiderAgent, perch: Vec2) -> Bool {
+            territory.contains(agent.position) || agent.position.distance(to: perch) < 80
+        }
+        var allHome = true
+        if case .perched = spider.activity, !isHome(spider, perch: perchForSpider(index: 0, total: total)) {
+            spider.headHome()
+        }
+        for i in companions.indices {
+            if case .perched = companions[i].agent.activity,
+               !isHome(companions[i].agent, perch: perchForSpider(index: i + 1, total: total)) {
+                companions[i].agent.headHome()
+            }
+            if case .perched = companions[i].agent.activity {} else { allHome = false }
+        }
+        if case .perched = spider.activity {} else { allHome = false }
+        return allHome
+    }
+
     /// Builds a web where the spider was dropped (Stay Where Dropped).
     public mutating func settleWebAtDropPoint(_ point: Vec2, newBounds: Rect2) {
         bounds = newBounds
@@ -440,7 +465,7 @@ public struct WorldSimulation: Sendable {
         for i in companions.indices {
             if point.distance(to: companions[i].agent.position) <= 26.0 * settings.sizeScale * companions[i].agent.scaleMultiplier {
                 draggedCompanionIndex = i
-                companions[i].agent.beginDangle(at: point, anchor: web.hubPosition)
+                companions[i].agent.beginDangle(at: point, anchor: perchForSpider(index: i + 1, total: 1 + companions.count))
                 return true
             }
         }
