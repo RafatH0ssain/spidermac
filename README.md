@@ -12,35 +12,15 @@ A spider that lives in the corner of your Mac's screen. It builds a web strand b
 
 There are five species that move and hunt differently, and you can have up to three spiders at once. The web sits in a corner or runs along the top of the screen, around the notch if you have one.
 
-<img src="assets/field-guide.png" alt="Orb Weaver, Jumping Spider, Ink Minimal, Radioactive Origin and Suit Spider, each on its own web" width="100%" />
-
-## What they do
-
-There are ten kinds of bug. Each flies and struggles its own way, and the spiders don't eat them all the same way.
+Each kind of bug gets caught and eaten differently, and a spider dragged away from its web makes its own way home.
 
 <p align="center">
-  <img src="assets/demo-feeding.gif" alt="A moth bitten before it is wrapped, a bee wrapped from a distance, and a ladybug tapped first" width="720" />
+  <img src="assets/demo-feeding.gif" alt="Spiders handling a moth, a bee and a ladybug in different ways" width="640" />
 </p>
-
-| Bug | What happens |
-| :--- | :--- |
-| Gnat, mosquito | Grabbed and chewed on the spot, no silk |
-| Moth, butterfly | Bitten first, then wrapped. Their loose scales sometimes let them slip free |
-| Dragonfly | Held in a long bite and eaten where it was caught |
-| Bumblebee | Approached slowly and wrapped from a distance |
-| Ladybug, golden beetle | Tapped first. The ladybug bleeds, the beetle sprays, and the spider flinches |
-| Firefly | Wrapped lightly, so it glows through the silk. Jumping spiders spit it out |
-| Glitch bug | Blinks out of the silk once |
-
-Most catches get carried home to eat, and a dried husk drops when the meal is over. Jumping spiders don't use silk on prey, they bite and hold on. An Orb Weaver with more bugs waiting leaves the wrapped one hanging and goes after the next.
-
-If you drag a spider far from its web and let go, it pulls itself along threads and jumps until it's home. Turn on Stay Where Dropped and it builds a new web there instead.
 
 <p align="center">
-  <img src="assets/demo-home.gif" alt="A spider dragged across the screen, then webbing and jumping its way home" width="512" />
+  <img src="assets/demo-home.gif" alt="A spider dragged across the screen, then webbing and jumping its way home" width="440" />
 </p>
-
-Swipe the cursor across a Radioactive Origin's web and it spits venom. Hold `⌃` and they all chase the cursor.
 
 You can also make your own in Spider Studio by picking colors, markings and legs, or using a PNG. Custom spiders export as JSON.
 
