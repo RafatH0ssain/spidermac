@@ -293,6 +293,13 @@ final class SpiderBrainTests: XCTestCase {
         XCTAssertLessThanOrEqual(agent.venomSplatters.count, 18)
     }
 
+    private func isAirborne(_ activity: SpiderActivity) -> Bool {
+        switch activity {
+        case .leaping, .dangling: return true
+        default: return false
+        }
+    }
+
     func testThreeIdenticalSpidersFlankFireflyLureWithoutStacking() {
         var sim = WorldSimulation(
             bounds: Rect2(x: 0, y: 0, width: 600, height: 400),
@@ -311,10 +318,12 @@ final class SpiderBrainTests: XCTestCase {
         var minDist = Double.infinity
         for _ in 0..<180 {
             sim.step(dt: 1.0 / 36.0)
-            let positions = [sim.spider.position, sim.companions[0].agent.position, sim.companions[1].agent.position]
+            let agents = [sim.spider, sim.companions[0].agent, sim.companions[1].agent]
             for a in 0..<3 {
                 for b in (a + 1)..<3 {
-                    minDist = min(minDist, positions[a].distance(to: positions[b]))
+                    // A leaping or dangling spider may pass over another by design (the collision solver exempts it).
+                    if isAirborne(agents[a].activity) || isAirborne(agents[b].activity) { continue }
+                    minDist = min(minDist, agents[a].position.distance(to: agents[b].position))
                 }
             }
         }
@@ -721,6 +730,9 @@ final class SpiderBrainTests: XCTestCase {
             let target = Vec2(x: 40, y: 40)
             let dt = 1.0 / 60.0
             var maxSpeed = 0.0
+            // The first step can snap a freshly spawned spider inside the safe margin; that's placement, not walking.
+            sim.spider.activity = .roaming(target: target)
+            sim.step(dt: dt)
             var prev = sim.spider.position
             for _ in 0..<300 {
                 sim.spider.activity = .roaming(target: target)

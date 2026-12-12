@@ -147,7 +147,8 @@ final class WebPhysicsTests: XCTestCase {
         webB.generateLayout(in: Rect2(x: 0, y: 0, width: 400, height: 400), corner: .topRight, territorySpan: .corner, species: .orbWeaver, sizeScale: 1.0, prebuildFraction: 1.0)
 
         XCTAssertTrue(webA.strands.contains { $0.kind == .bridge }, "Corner web should include secondary guy-wire / diagonal bridge strands")
-        XCTAssertNotEqual(webA.hubPosition, webB.hubPosition, "Consecutive corner webs should vary organically")
+        // Compare the whole layout: the hub alone is often clamped to the same inset point on both builds.
+        XCTAssertNotEqual(webA.nodes.map(\.position), webB.nodes.map(\.position), "Consecutive corner webs should vary organically")
     }
 
     func testClampedPointStaysInsideRectWhenInsetExceedsHalfSize() {
@@ -167,20 +168,23 @@ final class WebPhysicsTests: XCTestCase {
     func testDanglingThreadCapIsNotExceededByASecondThreadFromATear() {
         var web = WebSystem()
         var initialEdgeY: Double?
-        for corner in HomeCorner.allCases where initialEdgeY == nil {
-            for edgeY in stride(from: 0.0, through: screen.maxY, by: 10.0) {
-                web.generateLayout(
-                    in: screen,
-                    corner: corner,
-                    territorySpan: .fullTop,
-                    species: .orbWeaver,
-                    sizeScale: 1.0,
-                    prebuildFraction: 1.0
-                )
-                web.updateWindowEdgeTethers(windowTopEdge: (minX: screen.minX, maxX: screen.maxX, y: edgeY))
-                if web.windowTethers.count == 1 {
-                    initialEdgeY = edgeY
-                    break
+        // Layouts are random, so try a few fresh ones until one gives exactly one tether.
+        for _ in 0..<10 where initialEdgeY == nil {
+            for corner in HomeCorner.allCases where initialEdgeY == nil {
+                for edgeY in stride(from: 0.0, through: screen.maxY, by: 10.0) {
+                    web.generateLayout(
+                        in: screen,
+                        corner: corner,
+                        territorySpan: .fullTop,
+                        species: .orbWeaver,
+                        sizeScale: 1.0,
+                        prebuildFraction: 1.0
+                    )
+                    web.updateWindowEdgeTethers(windowTopEdge: (minX: screen.minX, maxX: screen.maxX, y: edgeY))
+                    if web.windowTethers.count == 1 {
+                        initialEdgeY = edgeY
+                        break
+                    }
                 }
             }
         }
