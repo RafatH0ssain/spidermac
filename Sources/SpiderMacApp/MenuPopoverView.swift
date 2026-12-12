@@ -14,7 +14,7 @@ final class SpiderAppViewModel: ObservableObject {
     var onOpenStudio: (() -> Void)?
     var onQuit: (() -> Void)?
 
-    /// Tracks the user's preferred palette slot per species row for instant `+` spawning (non-published to avoid double SwiftUI redraws!).
+    /// Tracks the user's preferred palette slot per species row for instant `+` spawning (non-published to avoid double SwiftUI redraws).
     var preferredSlotBySpecies: [SpiderSpecies: SpiderSlot] = [:]
 
     init(settings: SpiderSettings, stats: SpiderStats) {
@@ -164,7 +164,7 @@ final class SpiderAppViewModel: ObservableObject {
 
         let userSaved = settings.customSpiders.filter { $0.behaviorSpecies == species }
         var shownCustom = Array(userSaved.prefix(2))
-        // If user spawned a 3rd+ custom spider for this species, ensure its active dot is visible!
+        // If the user spawned a 3rd+ custom spider for this species, ensure its active dot is visible.
         if let activeSlot = activeSlotInFamily(species),
            case .custom(let activeId) = activeSlot,
            let activePreset = userSaved.first(where: { $0.id == activeId }),
@@ -212,10 +212,10 @@ private enum MenuTab: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
-/// Clean 3-tab native macOS menu bar popover:
+/// 3-tab native macOS menu bar popover:
 /// - Explicit species roster (spawn any combination up to 3 spiders)
-/// - Crisp left-aligned labels & right-aligned switches (never centered!)
-/// - Compact height with zero jumping.
+/// - Left-aligned labels and right-aligned switches.
+/// - Compact height with no layout jumping.
 struct MenuPopoverView: View {
     @ObservedObject var viewModel: SpiderAppViewModel
     @State private var tab: MenuTab = .spiders
@@ -482,7 +482,7 @@ struct MenuPopoverView: View {
             }
             .buttonStyle(.plain)
 
-            // 3 quick palette / user preset dots right between species name and + button!
+            // 3 palette or user preset dots between the species name and + button.
             HStack(spacing: 4) {
                 ForEach(paletteOptions) { opt in
                     let isSelectedDot = (isActive && viewModel.settings.activeRoster.contains(opt.slot)) || (!isActive && activeSlot == opt.slot)
@@ -512,7 +512,7 @@ struct MenuPopoverView: View {
                 }
             }
 
-            // Fixed-width trailing cluster so the 3 palette dots stay perfectly vertically aligned across all 5 rows!
+            // Fixed-width trailing cluster so the 3 palette dots stay vertically aligned across all 5 rows.
             HStack(spacing: 3) {
                 Button {
                     viewModel.addSpider(species)
@@ -657,7 +657,7 @@ struct MenuPopoverView: View {
         }
     }
 
-    // MARK: - Tab 3: Settings (Clean Left-Aligned Labels + Right-Aligned Switches)
+    // MARK: - Tab 3: Settings (Left-Aligned Labels + Right-Aligned Switches)
 
     private var settingsTab: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -842,7 +842,7 @@ struct MenuPopoverView: View {
         }
     }
 
-    /// Properly left-aligned label + right-aligned native macOS switch!
+    /// Left-aligned label with a right-aligned native macOS switch.
     private func alignedToggle(_ label: String, isOn: Binding<Bool>) -> some View {
         HStack {
             Text(label)
@@ -857,7 +857,7 @@ struct MenuPopoverView: View {
     }
 }
 
-/// Custom crisp 20×20 vector spider icon tailored to each of the 5 species (and custom palettes!).
+/// Custom 20×20 vector spider icon tailored to each of the 5 species (and custom palettes).
 struct SpiderMiniIcon: View, Equatable {
     let species: SpiderSpecies
     var custom: CustomSpiderPreset? = nil

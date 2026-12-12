@@ -2,9 +2,9 @@ import AppKit
 import Carbon.HIToolbox
 import ServiceManagement
 
-/// Lightweight, zero-permission macOS system utilities for spidermac:
+/// Lightweight macOS system utilities for spidermac:
 /// - Launch at Login (SMAppService)
-/// - Global hotkeys (⌥⌘S toggle hide/show, ⌥⌘B spawn bug) via Carbon RegisterEventHotKey (needs zero Accessibility permission!)
+/// - Global hotkeys (⌥⌘S toggle hide/show, ⌥⌘B spawn bug) via Carbon RegisterEventHotKey (needs no Accessibility permission).
 /// - Notch & active-window top-edge anchor detection
 /// - Screen-sharing / presentation auto-hide detection
 @MainActor
@@ -37,7 +37,7 @@ final class MacOSSystemBridge {
         }
     }
 
-    // MARK: - Global Hotkeys (Zero Accessibility Permission Required)
+    // MARK: - Global Hotkeys (No Accessibility Permission Required)
 
     func registerGlobalHotkeys() {
         unregisterGlobalHotkeys()

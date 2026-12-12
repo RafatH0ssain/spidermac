@@ -76,7 +76,7 @@ public struct CustomSpiderPreset: Equatable, Identifiable, Codable, Sendable {
     public var eyeColor: RGBColor
     public var marking: CustomMarking
     public var legSilhouette: CustomLegSilhouette
-    /// Optional downscaled PNG sprite (capped to <=160px on import for tiny RAM & UserDefaults footprint).
+    /// Optional downscaled PNG sprite (capped to <=160px on import to keep the RAM and UserDefaults footprint small).
     public var spritePNGData: Data?
     /// When using a PNG sprite, whether to still render animated 8-leg IK underneath.
     public var spriteDrawsProceduralLegs: Bool
@@ -130,7 +130,7 @@ public struct CustomSpiderPreset: Equatable, Identifiable, Codable, Sendable {
         spriteDrawsProceduralLegs = try c.decodeIfPresent(Bool.self, forKey: .spriteDrawsProceduralLegs) ?? true
     }
 
-    /// Exports this spider preset as clean pretty-printed JSON for sharing or backup.
+    /// Exports this spider preset as pretty-printed JSON for sharing or backup.
     public func exportJSON() throws -> String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -138,7 +138,7 @@ public struct CustomSpiderPreset: Equatable, Identifiable, Codable, Sendable {
         return String(decoding: data, as: UTF8.self)
     }
 
-    /// Imports a spider preset from JSON, assigning a fresh UUID so it never collides with existing saves.
+    /// Imports a spider preset from JSON, assigning a new UUID to avoid collisions with existing saves.
     public static func importJSON(_ json: String) throws -> CustomSpiderPreset {
         guard let data = json.data(using: .utf8) else {
             throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "Invalid UTF-8 JSON"))

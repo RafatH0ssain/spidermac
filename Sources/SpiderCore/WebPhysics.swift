@@ -110,7 +110,7 @@ public struct ShedMolt: Equatable, Sendable {
     public let maxLife: Double
 }
 
-/// Delicate silk tether anchoring the web to the top edge of an active macOS window (stretches & snaps if window moves!).
+/// Delicate silk tether anchoring the web to the top edge of an active macOS window (stretches and snaps if the window moves).
 public struct WindowTether: Equatable, Sendable {
     public let webNodeIndex: Int
     public var windowPoint: Vec2
@@ -188,7 +188,7 @@ public struct WebSystem: Sendable {
         needsPhysicsWake = true
 
         let profile = species.profile
-        // Fresh random seed on every build so every single web is genuinely unique!
+        // Fresh random seed on every build so each web is different.
         rngState = UInt64.random(in: 1...UInt64.max)
         hasStabilimentum = profile.hasStabilimentum && territorySpan == .corner
         sagDirectionY = corner.isTop ? -1.0 : 1.0
@@ -253,7 +253,7 @@ public struct WebSystem: Sendable {
         nodes.append(WebNode(id: hubNodeIndex, position: hubPos, isPinned: false, isHub: true, ringIndex: 0, spokeIndex: -1, mass: 1.5))
         patrolWaypoints.append(hubPos)
 
-        // Two clean wall anchors straight to the two corner edges (no diagonal kite-string)
+        // Two wall anchors straight to the two corner edges (no diagonal kite-string).
         let wallDirH = Vec2(x: corner.isLeft ? -1 : 1, y: 0)
         let wallDirV = Vec2(x: 0, y: corner.isTop ? 1 : -1)
         for wallDir in [wallDirH, wallDirV] {
@@ -371,10 +371,10 @@ public struct WebSystem: Sendable {
         }
     }
 
-    // MARK: - 2. Uniform Continuous Canopy Web (Half Top / Full Top / All Displays + MacBook Notch-Aware!)
+    // MARK: - 2. Uniform Continuous Canopy Web (Half Top / Full Top / All Displays + MacBook Notch-Aware)
 
-    /// Builds ONE organic, continuous ceiling-draped cobweb canopy across the entire width using
-    /// angled radial fans, flowing scalloped arches, inter-arch silk bridges, and MacBook notch cradling!
+    /// Builds a continuous ceiling-draped cobweb canopy across the full width using
+    /// angled radial fans, flowing scalloped arches, inter-arch silk bridges, and MacBook notch cradling.
     private mutating func buildUniformCanopyWeb(
         in bounds: Rect2,
         corner: HomeCorner,
@@ -391,7 +391,7 @@ public struct WebSystem: Sendable {
         )
         self.webRadius = baseDepth
 
-        // Determine if a MacBook display notch sits along our top edge!
+        // Determine if a MacBook display notch sits along the top edge.
         let activeNotch: Rect2? = {
             guard corner.isTop, let n = notchRect, n.width > 20 else { return nil }
             let clampedMinX = max(bounds.minX + 36, n.minX)
@@ -450,7 +450,7 @@ public struct WebSystem: Sendable {
                 ? 5
                 : (randUnit() < 0.30 ? 4 : (randUnit() < 0.72 ? 5 : 6))
 
-            // If this arch cradles a MacBook notch, anchor flush to the notch's bottom bezel so nothing hides behind hardware!
+            // If this arch cradles a MacBook notch, anchor flush to the notch's bottom bezel so nothing hides behind hardware.
             let notchBottomY: Double
             if spec.isNotchCradle, let notch = activeNotch {
                 notchBottomY = min(edgeY, max(bounds.minY + 90, notch.minY))
@@ -461,7 +461,7 @@ public struct WebSystem: Sendable {
 
             let archDepth: Double
             if spec.isNotchCradle {
-                // Lush scalloped hammock cradling right underneath the MacBook notch!
+                // Scalloped hammock cradling under the MacBook notch.
                 archDepth = min(bounds.height - 54, baseDepth * randRange(0.72, 0.96))
             } else {
                 // Give each scallop its own drop, with occasional shallow arches to break up the rhythm.
@@ -469,7 +469,7 @@ public struct WebSystem: Sendable {
                 archDepth = min(bounds.height - 54, baseDepth * randRange(0.70, 1.30) * shallowArchFactor)
             }
 
-            // Pin apex flush against top edge (or bottom of MacBook notch) — 0px gap!
+            // Pin apex flush against the top edge (or bottom of the MacBook notch), leaving no gap.
             let apexPos = Vec2(
                 x: Math2D.clamp(midX + randRange(-archWidth * 0.20, archWidth * 0.20), min: leftX + 10, max: rightX - 10),
                 y: localEdgeY
@@ -481,7 +481,7 @@ public struct WebSystem: Sendable {
 
             let leftAnchorIdx: Int
             if spec.isNotchCradle && notchBottomY < edgeY - 2.0 {
-                // Pin directly to the MacBook notch's bottom-left corner & tie a vertical guy-line up along the notch side!
+                // Pin to the MacBook notch's bottom-left corner and tie a vertical guy-line up along the notch side.
                 leftAnchorIdx = nodes.count
                 nodes.append(WebNode(id: leftAnchorIdx, position: Vec2(x: leftX, y: notchBottomY), isPinned: true, isHub: false, ringIndex: 0, spokeIndex: a, mass: 1.0))
                 if let topSide = prevRightAnchorIdx {
@@ -502,7 +502,7 @@ public struct WebSystem: Sendable {
 
             let rightAnchorIdx: Int
             if spec.isNotchCradle && notchBottomY < edgeY - 2.0 {
-                // Pin to notch bottom-right corner & add top-right side anchor so the next arch starts cleanly at the top bar!
+                // Pin to the notch bottom-right corner and add a top-right side anchor so the next arch starts at the top bar.
                 rightAnchorIdx = nodes.count
                 nodes.append(WebNode(id: rightAnchorIdx, position: Vec2(x: rightX, y: notchBottomY), isPinned: true, isHub: false, ringIndex: 0, spokeIndex: a, mass: 1.0))
                 let topRightNotchIdx = nodes.count
@@ -548,7 +548,7 @@ public struct WebSystem: Sendable {
                             x: Math2D.clamp(rawPos.x, min: bounds.minX + 2, max: bounds.maxX - 2),
                             y: Math2D.clamp(rawPos.y, min: bounds.minY + 46, max: localEdgeY)
                         )
-                        // Never let organic jitter push a node behind the MacBook camera notch hardware!
+                        // Keep organic jitter from pushing a node behind the MacBook camera notch hardware.
                         if let notch = activeNotch, pos.x > notch.minX && pos.x < notch.maxX && pos.y > notch.minY {
                             if spec.isNotchCradle {
                                 pos.y = notch.minY
@@ -582,7 +582,7 @@ public struct WebSystem: Sendable {
             for r in 0..<ringCount {
                 let isOuterEdge = (r == ringCount - 1)
                 for s in 0..<(spokesPerArch - 1) {
-                    // Occasional organic missing inner cross-strand breaks grid uniformity!
+                    // Occasional missing inner cross-strand breaks grid uniformity.
                     if !isOuterEdge && r > 0 && randUnit() < 0.10 { continue }
                     let nodeA = archGrid[s][r]
                     let nodeB = archGrid[s + 1][r]
@@ -613,7 +613,7 @@ public struct WebSystem: Sendable {
                 archStrands.append(diagId)
             }
 
-            // Gossamer inter-arch cross-bridges swooping between adjacent arches (and linking notch cradle to neighbors!)
+            // Gossamer inter-arch cross-bridges swooping between adjacent arches (and linking the notch cradle to neighbors).
             if !prevArchGrid.isEmpty && prevArchGrid.count >= 2 && archGrid.count >= 2 {
                 let prevSpoke = prevArchGrid[prevArchGrid.count - 2]
                 let currSpoke = archGrid[1]
@@ -657,8 +657,8 @@ public struct WebSystem: Sendable {
         retreatPosition = bounds.clamped(corner.cornerPoint(in: bounds) + corner.inwardDiagonal * 18, inset: 8)
     }
 
-    /// Finds the closest point on the ACTUAL drawn curved Bézier silk arc of any active strand,
-    /// so spider tarsus tips land pixel-exact on visible web strings instead of floating off the curve!
+    /// Finds the closest point on the drawn curved Bézier silk arc of any active strand,
+    /// so spider tarsus tips land on visible web strings instead of floating off the curve.
     public func nearestPointOnActiveStrand(
         to idealPoint: Vec2,
         hip: Vec2,
@@ -673,14 +673,14 @@ public struct WebSystem: Sendable {
         let maxReachSq = maxReach * maxReach
         let minReachSq = 36.0
         let pad = searchRadius + 18.0
-        // Hoist trig out of inner loop!
+        // Hoist trig out of the inner loop.
         let cosNegH = cos(-heading)
         let sinNegH = sin(-heading)
 
         for strand in strands where strand.isActive {
             let a = nodes[strand.a].position
             let b = nodes[strand.b].position
-            // Zero-sqrt AABB reject
+            // AABB reject without a square root
             let minX = min(a.x, b.x) - pad
             let maxX = max(a.x, b.x) + pad
             if idealPoint.x < minX || idealPoint.x > maxX { continue }
@@ -714,7 +714,7 @@ public struct WebSystem: Sendable {
         return bestPoint
     }
 
-    /// Generates a standalone local orb web centered around an arbitrary drop point (for Stay Where Dropped!).
+    /// Generates a standalone local orb web centered around an arbitrary drop point (for Stay Where Dropped).
     public mutating func generateFloatingWeb(
         in bounds: Rect2,
         center: Vec2,
@@ -736,7 +736,7 @@ public struct WebSystem: Sendable {
         let profile = species.profile
         rngState = UInt64.random(in: 1...UInt64.max)
         hasStabilimentum = profile.hasStabilimentum
-        // Keep floating web well inside window margin so spider legs never clip at window borders!
+        // Keep the floating web inside the window margin so spider legs do not clip at window borders.
         let maxSafeRadius = max(55.0, min(bounds.width, bounds.height) * 0.5 - 52.0)
         let radius = Math2D.clamp(profile.webRadius * 0.54 * (0.8 + 0.2 * sizeScale), min: 55, max: maxSafeRadius)
         self.webRadius = radius
@@ -798,10 +798,10 @@ public struct WebSystem: Sendable {
         setBuiltFraction(prebuildFraction)
     }
 
-    /// Updates silk tethers anchored to the active macOS window top edge; snaps with dangling silk if dragged too far!
+    /// Updates silk tethers anchored to the active macOS window top edge; snaps to dangling silk if dragged too far.
     public mutating func updateWindowEdgeTethers(windowTopEdge: (minX: Double, maxX: Double, y: Double)?) {
         guard let edge = windowTopEdge else {
-            // Window moved away or closed -> snap any existing tethers cleanly into dangling threads!
+            // Window moved away or closed -> snap existing tethers into dangling threads.
             for tether in windowTethers where tether.webNodeIndex < nodes.count {
                 let anchor = nodes[tether.webNodeIndex].position
                 if danglingThreads.count < 20 {
@@ -831,7 +831,7 @@ public struct WebSystem: Sendable {
             let newWinPt = Vec2(x: clampedX, y: edge.y)
             let dist = webPt.distance(to: newWinPt)
             if dist > windowTethers[i].restLength * 1.65 || dist > 155.0 {
-                // Stretched past breaking point -> snap!
+                // Stretched past breaking point -> snap.
                 if danglingThreads.count < 20 {
                     danglingThreads.append(DanglingThread(
                         anchorNode: idx,
@@ -1156,7 +1156,7 @@ public struct WebSystem: Sendable {
         var ctrl = mid + normal * (strand.vibrationAmp * 2.1)
         if strand.catenarySag > 0 {
             if isUniformCanopy {
-                // Scalloped arch curving cleanly upward toward the top edge (or downward if bottom-anchored)
+                // Scalloped arch curving upward toward the top edge (or downward if bottom-anchored).
                 let span = a.distance(to: b)
                 let wind = sin(ambientWindTime * 1.1 + Double(strand.id) * 0.7) * 0.9
                 ctrl.y -= sagDirectionY * min(16.0, span * strand.catenarySag)
@@ -1172,7 +1172,7 @@ public struct WebSystem: Sendable {
         let clampedDt = Math2D.clamp(dt, min: 1.0 / 240.0, max: 1.0 / 20.0)
         ambientWindTime += clampedDt
 
-        // Short-circuit expensive Verlet + 3x constraint solver when web is completely settled!
+        // Short-circuit the expensive Verlet and 3x constraint solver when the web is settled.
         if !needsPhysicsWake && kineticEnergy < 1e-4 && danglingThreads.isEmpty {
             for s in strands.indices where strands[s].glow > 0 {
                 strands[s].glow = max(0, strands[s].glow - clampedDt * 1.6)

@@ -100,7 +100,7 @@ public struct SpiderAgent: Sendable {
         self.heading = heading
         self.abdomenAngle = heading
         self.lookTarget = position + Vec2.fromAngle(heading, length: 40)
-        // Stagger initial phases & cooldowns so identical-species spiders never move in lockstep!
+        // Stagger initial phases and cooldowns so identical-species spiders do not move in lockstep.
         self.breathPhase = Double(agentIndex) * 2.17 + 0.31
         self.quirkCooldown = 1.1 + Double(agentIndex) * 2.15
         self.idleTimer = Double(agentIndex) * 0.65
@@ -134,7 +134,7 @@ public struct SpiderAgent: Sendable {
         }
     }
 
-    /// Translates EVERY world-space coordinate owned by the spider (including activity anchors, venom, and ripples).
+    /// Translates each world-space coordinate owned by the spider (including activity anchors, venom, and ripples).
     public mutating func shiftAllCoordinates(by delta: Vec2) {
         position += delta
         lookTarget += delta
@@ -204,7 +204,7 @@ public struct SpiderAgent: Sendable {
         activity = .pendulumSwing(anchor: anchor, ropeLength: ropeLen, timer: 1.8)
     }
 
-    /// Launches a clean parabolic jump without deploying any silk travel line.
+    /// Launches a parabolic jump without deploying a silk travel line.
     public mutating func launchLeap(to target: Vec2, reduceMotion: Bool = false) {
         let dist = position.distance(to: target)
         guard dist > 18 else { return }
@@ -337,7 +337,7 @@ public struct SpiderAgent: Sendable {
         let dangerRadius = 82.0 * settings.sizeScale
         let legSafeMargin = min(min(bounds.width, bounds.height) * 0.22, 42.0 * max(0.5, settings.sizeScale))
 
-        // Gentle hover greeting (only from calm states so we never interrupt hunting/leaping/fleeing/rappelling!)
+        // Gentle hover greeting (only from calm states so it does not interrupt hunting, leaping, fleeing, or rappelling).
         let canGreet: Bool
         switch activity {
         case .perched, .grooming, .roaming, .silkPatrol: canGreet = true
@@ -360,7 +360,7 @@ public struct SpiderAgent: Sendable {
             gentleHoverTimer = max(0, gentleHoverTimer - dt * 2.0)
         }
 
-        // --- Personal-Space Separation so colony spiders NEVER pile on top of each other! ---
+        // --- Personal-space separation so colony spiders do not pile on top of each other. ---
         let minSeparation = 62.0 * max(0.7, settings.sizeScale)
         if !otherSpiders.isEmpty {
             var push = Vec2.zero
@@ -378,11 +378,11 @@ public struct SpiderAgent: Sendable {
             }
         }
 
-        // Species-distinct home perch so every spider owns its own zone of the canopy!
+        // Species-distinct home perch so each spider keeps its own zone of the canopy.
         let myPerch = homePerch ?? web.hubPosition
 
-        // --- Phase C: Firefly Lure (Control-key bait mode!) ---
-        // Spiders eagerly stalk & pounce from distinct flanking angles so 3 spiders surround the lure instead of stacking!
+        // --- Phase C: Firefly Lure (Control-key bait mode) ---
+        // Spiders stalk and pounce from distinct flanking angles so 3 spiders surround the lure instead of stacking.
         if isLureActive && bounds.contains(cursor) {
             let flankAngle = Double(agentIndex) * 2.094 + 0.35
             let flankOffset = Vec2.fromAngle(flankAngle, length: 34.0 + Double(agentIndex) * 10.0)
@@ -492,7 +492,7 @@ public struct SpiderAgent: Sendable {
             webZipLineEnd = nil
             velocity = Vec2.lerp(velocity, .zero, t: min(1.0, dt * 10.0))
 
-            // Drift back to this spider's own assigned perch if far away (only for territorial species!)
+            // Drift back to this spider's own assigned perch if far away (only for territorial species).
             if (settings.species == .orbWeaver || settings.species == .inkMinimal) && position.distance(to: myPerch) > 48.0 && idleTimer > 1.8 {
                 activity = .roaming(target: myPerch)
                 idleTimer = 0
@@ -506,7 +506,7 @@ public struct SpiderAgent: Sendable {
                 if settings.species == .jumpingSpider {
                     desiredHeadTilt = sin(breathPhase * 1.3) * 0.20
                 }
-                // Jumping Spider & Suit Spider eagerly stalk; Ink Minimal stays calm & zen!
+                // Jumping Spider and Suit Spider stalk; Ink Minimal stays calm.
                 let stalkDelay = settings.species == .jumpingSpider ? 0.35 : 0.75
                 if settings.species != .inkMinimal && distToCursor < awarenessRadius * 0.85 && distToCursor > 44 && cursorSpeed < 220 && effectiveCuriosity > 0.45 && idleTimer > stalkDelay {
                     activity = .stalking(target: cursor, hopCooldown: 0.7)
@@ -518,8 +518,8 @@ public struct SpiderAgent: Sendable {
 
             if repairDelay > 0 { repairDelay -= dt }
 
-            // Distinct Species AI priorities!
-            // Orb Weaver & Radioactive Origin prioritize weaving/repairing; Jumping & Suit prefer roaming/jumping first!
+            // Distinct species AI priorities.
+            // Orb Weaver and Radioactive Origin prioritize weaving and repair; Jumping and Suit prefer roaming or jumping first.
             let weavePriority = (settings.species == .orbWeaver || settings.species == .radioactiveOrigin)
             if weavePriority, let nextUnbuilt = web.nextStrandToBuild(excluding: claimedStrands), idleTimer > 0.3 {
                 activity = .weaving(strandId: nextUnbuilt, isRepair: false, phase: .movingToStart)
@@ -603,7 +603,7 @@ public struct SpiderAgent: Sendable {
             limbPosture = .probing
             lookTarget = cursor
             if emerging {
-                // Climb gently right up to the menu bar seam so eyes & front legs peek down!
+                // Climb gently to the menu bar seam so the eyes and front legs peek down.
                 let dist = moveSmooth(to: edgePos, speed: profile.walkSpeed * 0.65, dt: dt, species: settings.species, reduceMotion: reduceMotion)
                 if dist < 5.0 {
                     velocity = .zero
@@ -769,7 +769,7 @@ public struct SpiderAgent: Sendable {
                 break
             }
             let strand = web.strands[strandId]
-            // Clamp weaving targets to reachable legSafeMargin so top-edge anchors NEVER deadlock weaving!
+            // Clamp weaving targets to the reachable legSafeMargin so top-edge anchors do not deadlock weaving.
             let posA = bounds.clamped(web.nodes[strand.a].position, inset: legSafeMargin)
             let posB = bounds.clamped(web.nodes[strand.b].position, inset: legSafeMargin)
             let weaveSpeed = profile.walkSpeed * 0.82
@@ -780,7 +780,7 @@ public struct SpiderAgent: Sendable {
                 webZipLineEnd = nil
                 lookTarget = posA
                 let distToStart = position.distance(to: posA)
-                // Jump cleanly across open gaps to reach the next strand instead of crawling slowly over empty air!
+                // Jump across open gaps to reach the next strand instead of crawling over empty air.
                 if distToStart > 65 && distToStart < 210 && (profile.canHop || distToStart > 105) {
                     launchLeap(to: posA, reduceMotion: reduceMotion)
                     break
@@ -883,7 +883,7 @@ public struct SpiderAgent: Sendable {
                     activity = .fleeing(timer: 1.4)
                 }
             } else {
-                // Offset approach angle per spider so multiple spiders flank the cursor/lure cleanly instead of stacking
+                // Offset approach angle per spider so multiple spiders flank the cursor or lure instead of stacking.
                 let creepTarget: Vec2
                 if isLureActive {
                     let flankAngle = Double(agentIndex) * 2.094 + 0.35
@@ -939,7 +939,7 @@ public struct SpiderAgent: Sendable {
             lookTarget = bug.position
             let reachableBugPos = bounds.clamped(bug.position, inset: legSafeMargin)
             let bugDist = position.distance(to: reachableBugPos)
-            // Jumping Spider / Radioactive Origin / Suit Spider can leap directly onto a bug!
+            // Jumping Spider, Radioactive Origin, and Suit Spider can leap directly onto a bug.
             if profile.canHop && bugDist > 42 && bugDist < 140 {
                 launchLeap(to: reachableBugPos, reduceMotion: reduceMotion)
                 break
@@ -962,9 +962,9 @@ public struct SpiderAgent: Sendable {
                     if settings.species == .orbWeaver {
                         web.addCachedCocoon(near: bug.position)
                     }
-                    // Special bug rewards!
+                    // Special bug rewards.
                     if bug.kind == .goldenBeetle {
-                        // Golden Beetle instantly repairs up to 3 torn strands with a shimmer!
+                        // Golden Beetle repairs up to 3 torn strands with a shimmer.
                         for _ in 0..<3 {
                             if let torn = web.nextStrandToRepair() {
                                 web.repairStrand(torn)
@@ -972,7 +972,7 @@ public struct SpiderAgent: Sendable {
                             }
                         }
                     } else if bug.kind == .glitchBug && !reduceMotion {
-                        // Celebratory hop on catching a software glitch bug!
+                        // Hop after catching a software glitch bug.
                         hopVelocity = 135.0
                     }
                     activity = .perched
@@ -993,7 +993,7 @@ public struct SpiderAgent: Sendable {
         eyeSquint = Math2D.lerp(eyeSquint, desiredSquint, t: min(1.0, dt * 7.0))
         headTilt = Math2D.lerp(headTilt, desiredHeadTilt, t: min(1.0, dt * 6.0))
 
-        // Keep spider body AND all 8 legs strictly inside the overlay window AND clear of any MacBook camera notch!
+        // Keep the spider body and all 8 legs inside the overlay window and clear of the MacBook camera notch.
         if !allowOutOfBounds {
             position = bounds.clamped(position, inset: legSafeMargin)
             if let notch = web.notchRect, notch.minY < bounds.maxY - 2.0 {
@@ -1004,7 +1004,7 @@ public struct SpiderAgent: Sendable {
             }
         }
 
-        // Only apply spider weight to the web while moving so perched spiders allow WebSystem to enter true physics sleep!
+        // Apply spider weight to the web only while moving so perched spiders let WebSystem enter physics sleep.
         if hopOffset == 0 && !allowOutOfBounds && velocity.lengthSquared > 1.0 {
             web.applyWeight(at: position, radius: 30 * settings.sizeScale, forceY: -100 * settings.sizeScale, dt: dt)
         }
@@ -1029,11 +1029,11 @@ public struct SpiderAgent: Sendable {
         web: WebSystem,
         reduceMotion: Bool
     ) {
-        // Mix per-spider personalitySeed + agentIndex so 3 spiders of the same species pick genuinely different quirks & targets!
+        // Mix per-spider personalitySeed and agentIndex so 3 spiders of the same species pick different quirks and targets.
         let roll = abs(sin(breathPhase * 7.31 + personalitySeed * 5.73 + Double(position.x) * 0.03 + Double(position.y) * 0.02))
         let cooldownJitter = 0.85 + 0.32 * abs(cos(personalitySeed * 3.1 + breathPhase))
 
-        // Distinct AI personality per species!
+        // Distinct AI personality per species.
         switch settings.species {
         case .orbWeaver:
             // Patient architect: stays near its own zone, grooms, inspects silk, or peeks from menu bar
@@ -1054,7 +1054,7 @@ public struct SpiderAgent: Sendable {
             idleTimer = 0
 
         case .jumpingSpider:
-            // Restless, curious explorer: loves leaping & roaming across the ENTIRE territory!
+            // Restless, curious explorer: leaps and roams across the whole territory.
             let targetX = bounds.minX + 52 + (bounds.width - 104) * abs(sin(breathPhase * 4.7 + personalitySeed * 3.9 + roll * 5.0))
             let targetY = bounds.minY + 52 + (bounds.height - 104) * (0.20 + 0.60 * abs(cos(breathPhase * 3.1 + personalitySeed * 2.7)))
             let dest = Vec2(x: targetX, y: targetY)
@@ -1101,7 +1101,7 @@ public struct SpiderAgent: Sendable {
             idleTimer = 0
 
         case .suitSpider:
-            // Acrobat patrol: swings & web-zips across wide spans, leaps across short gaps!
+            // Acrobat patrol: swings and web-zips across wide spans, leaps across short gaps.
             if !web.patrolWaypoints.isEmpty {
                 let idx = (Int(roll * 100.0) + agentIndex * 2) % web.patrolWaypoints.count
                 let wp = web.patrolWaypoints[idx]
@@ -1135,7 +1135,7 @@ public struct SpiderAgent: Sendable {
         heading = Math2D.normalizeAngle(heading + step)
     }
 
-    /// Butter-smooth, zero-jitter locomotion: smoothly turns toward destination and accelerates with damped velocity.
+    /// Locomotion that turns toward the destination and accelerates with damped velocity.
     @discardableResult
     private mutating func moveSmooth(
         to target: Vec2,
@@ -1163,7 +1163,7 @@ public struct SpiderAgent: Sendable {
             spawnInkRipple(reduceMotion: reduceMotion)
         }
 
-        // Slow smoothly when turning sharply or arriving near target (zero jitter!)
+        // Slow down when turning sharply or arriving near the target.
         let alignFactor = Math2D.clamp(1.0 - (angleError / 1.65), min: 0.18, max: 1.0)
         let arrivalFactor = Math2D.clamp(dist / 22.0, min: 0.25, max: 1.0)
         let desiredVel = dir * (effectiveSpeed * speedFactor * alignFactor * arrivalFactor)

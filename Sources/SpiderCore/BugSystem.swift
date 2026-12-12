@@ -115,7 +115,7 @@ public struct BugSystem: Sendable {
             }
         }
 
-        // Spawn across the ENTIRE given territory (any edge: bottom, left, right, or across full width!)
+        // Spawn across the given territory (any edge: bottom, left, right, or across the full width).
         let targetPoint: Vec2
         if !waypoints.isEmpty {
             let idx = Int(nextRandomUnit() * Double(waypoints.count)) % waypoints.count
@@ -195,7 +195,7 @@ public struct BugSystem: Sendable {
     public mutating func endDrag(id: Int, web: inout WebSystem) -> WebVibrationEvent? {
         guard let idx = bugs.firstIndex(where: { $0.id == id }) else { return nil }
         let pos = bugs[idx].position
-        // If dropped onto the web, snag it immediately and pluck the silk so spiders rush over!
+        // If dropped onto the web, snag it immediately and pluck the silk so spiders come over.
         if let snagNode = web.findSnagNode(near: pos, radius: 28.0) {
             bugs[idx].state = .trapped(nodeIndex: snagNode)
             bugs[idx].velocity = .zero
@@ -302,7 +302,7 @@ public struct BugSystem: Sendable {
                     y: sin(bugs[i].wanderPhase * 2.3)
                 ) * jitterMul
 
-                // Dragonflies dart & briefly hover mid-air!
+                // Dragonflies dart and briefly hover mid-air.
                 var speed: Double
                 switch bugs[i].kind {
                 case .gnat: speed = 68
@@ -319,7 +319,7 @@ public struct BugSystem: Sendable {
                 case .glitchBug: speed = 74
                 }
 
-                // Special Glitch Bug occasionally micro-teleports a few pixels!
+                // Glitch Bug occasionally micro-teleports a few pixels.
                 if bugs[i].kind == .glitchBug && nextRandomUnit() < 0.035 {
                     bugs[i].position = bounds.clamped(
                         bugs[i].position + Vec2(x: (nextRandomUnit() - 0.5) * 28, y: (nextRandomUnit() - 0.5) * 20),

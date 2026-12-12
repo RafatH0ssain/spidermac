@@ -87,7 +87,7 @@ enum SpiderRenderer {
             drawFireflyLure(at: sim.cursorPosition, time: sim.elapsedTime, in: ctx)
         }
 
-        // 5. Render companion spiders (Colony Mode) + primary spider (supporting built-in & custom presets!)
+        // 5. Render companion spiders (Colony Mode) and the primary spider (built-in and custom presets).
         for companion in sim.companions {
             let customPreset = companion.customId.flatMap { CustomSpiderPreset.resolve(id: $0, in: sim.settings.customSpiders) }
             drawSpider(
@@ -156,7 +156,7 @@ enum SpiderRenderer {
 
         let baseColor = silkBaseColor(for: sim, isDarkMode: isDarkMode)
 
-        // Batch calm strands by kind into 3 CoreGraphics draw calls (5x+ faster than stroking 150 paths individually!)
+        // Batch calm strands by kind into 3 CoreGraphics draw calls (5x+ faster than stroking 150 paths individually).
         let anchorAlpha = CGFloat(Math2D.clamp(opacity * 0.68, min: 0.08, max: 0.92))
         let spokeAlpha = CGFloat(Math2D.clamp(opacity * 0.58, min: 0.08, max: 0.90))
         let spiralAlpha = CGFloat(Math2D.clamp(opacity * 0.44, min: 0.08, max: 0.85))
@@ -324,7 +324,7 @@ enum SpiderRenderer {
             ctx.strokePath()
         }
 
-        // Subtle dew glints batched into a single path (extra morning dew between 5am and 10am, cached 60s!)
+        // Subtle dew glints batched into a single path (extra morning dew between 5am and 10am, cached 60s).
         if opacity > 0.35 && sim.settings.species != .inkMinimal {
             let isMorning = MainActor.assumeIsolated { isMorningHour() }
             let dewPath = CGMutablePath()
@@ -400,7 +400,7 @@ enum SpiderRenderer {
             }
         }
 
-        // Window-edge silk tethers (stretch & snap dynamically when user moves active app windows!)
+        // Window-edge silk tethers (stretch and snap dynamically when the user moves active app windows).
         if !web.windowTethers.isEmpty {
             let tetherPath = CGMutablePath()
             for tether in web.windowTethers where tether.webNodeIndex < web.nodes.count {
@@ -558,7 +558,7 @@ enum SpiderRenderer {
                 ctx.fill(CGRect(x: -2.8, y: 1.0, width: 5.6, height: 1.5))
 
             case .glitchBug:
-                // Special neon cyan/magenta software glitch bug!
+                // Neon cyan and magenta software glitch bug.
                 let jitterX = CGFloat(sin(sim.elapsedTime * 38.0 + Double(bug.id)) * 1.4)
                 ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.16, blue: 0.62, alpha: 0.75))
                 ctx.fill(CGRect(x: -3.2 + jitterX, y: -2.6, width: 5.4, height: 5.2))
@@ -893,7 +893,7 @@ enum SpiderRenderer {
             ))
         }
 
-        // Radioactive Origin pulsing bio-halo (tinted to custom accent color if custom!)
+        // Radioactive Origin pulsing bio-halo (tinted to the custom accent color if custom).
         if species == .radioactiveOrigin {
             let basePulse = 0.16 + 0.08 * sin(elapsedTime * 4.0) + spider.bioPulse * 0.26
             let haloR = CGFloat((17.0 + spider.bioPulse * 9.0) * scale)
@@ -903,7 +903,7 @@ enum SpiderRenderer {
             ctx.fillEllipse(in: CGRect(x: bodyPos.x - haloR, y: bodyPos.y - haloR, width: haloR * 2, height: haloR * 2))
         }
 
-        // 1. Batch all 8 anatomically accurate 3-segment legs into 5 draw calls (down from ~40!)
+        // 1. Batch all 8 three-segment legs into 5 draw calls (down from ~40).
         if drawLegs {
             let shadowPath = CGMutablePath()
             let femurPath = CGMutablePath()
@@ -1043,7 +1043,7 @@ enum SpiderRenderer {
         ctx.setLineWidth(0.85 * s)
         ctx.strokeEllipse(in: abdRect)
 
-        // Back marking clipped cleanly to abdomen
+        // Back marking clipped to the abdomen.
         ctx.saveGState()
         ctx.addEllipse(in: abdRect)
         ctx.clip()
@@ -1237,7 +1237,7 @@ enum SpiderRenderer {
         ctx.restoreGState()
         ctx.restoreGState()
 
-        // Wide square-ish salticid head (tilts curiously when watching cursor!)
+        // Wide square-ish salticid head (tilts when watching the cursor).
         ctx.saveGState()
         ctx.rotate(by: headTilt)
         let headRect = CGRect(x: -4.2 * s, y: -7.4 * s, width: 12.2 * s, height: 14.8 * s)
@@ -1311,7 +1311,7 @@ enum SpiderRenderer {
         ctx.fillPath()
         ctx.restoreGState()
 
-        // Clean cephalothorax oval separated by crisp negative space
+        // Cephalothorax oval separated by negative space.
         ctx.fillEllipse(in: CGRect(x: -3.2 * s, y: -4.4 * s, width: 9.8 * s, height: 8.8 * s))
     }
 
@@ -1418,7 +1418,7 @@ enum SpiderRenderer {
         ctx.setStrokeColor(CGColor(srgbRed: 0.06, green: 0.06, blue: 0.08, alpha: 0.92))
         ctx.strokeEllipse(in: cephRect)
 
-        // Dynamic Spider-Man white eye lenses (squint when stalking/hunting, widen when startled!)
+        // Dynamic Spider-Man white eye lenses (squint when stalking or hunting, widen when startled).
         let lensSpread = (1.0 - squint * 0.35)
         for side in [-1.0, 1.0] {
             let sd = CGFloat(side)

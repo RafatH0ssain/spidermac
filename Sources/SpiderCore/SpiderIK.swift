@@ -80,7 +80,7 @@ public struct SpiderIK: Sendable {
     }
 
     /// Pure bilateral 3-segment arachnid leg solver (hip -> knee -> ankle -> foot).
-    /// Mirror-symmetric across the spine so legs NEVER twist into a rotational pinwheel when turning!
+    /// Mirror-symmetric across the spine so legs do not twist into a pinwheel when turning.
     public static func solveThreeSegmentLeg(
         hip: Vec2,
         foot: Vec2,
@@ -100,7 +100,7 @@ public struct SpiderIK: Sendable {
         let kneeOffset = forwardDir * (archForward * 0.65) + sideDir * (archOutward * (0.55 + liftAmount * 0.16))
         let knee = hip + delta * (0.42 * fold) + kneeOffset
 
-        // Ankle continues smoothly along knee -> foot with subtle outward taper (strictly bilateral!)
+        // Ankle continues smoothly along knee -> foot with subtle outward taper (strictly bilateral).
         let ankle = Vec2.lerp(knee, foot, t: 0.58) + sideDir * (archOutward * 0.14)
         return (knee, ankle)
     }
@@ -184,7 +184,7 @@ public struct SpiderIK: Sendable {
 
         let speed = velocity.length
         let baseThreshold = 7.8 * species.profile.legScale * sizeScale
-        // During turns, step feet cleanly at a tighter threshold so they never twist behind the body
+        // During turns, step feet at a tighter threshold so they do not twist behind the body.
         let stepThreshold = angularSpeed > 1.2 ? baseThreshold * 0.50 : (speed < 3.0 ? baseThreshold * 0.65 : baseThreshold)
         let stepDuration = Math2D.clamp(0.11 - speed * 0.00018, min: 0.058, max: 0.125)
 
@@ -279,7 +279,7 @@ public struct SpiderIK: Sendable {
                 legs[i].worldFoot = Vec2.lerp(legs[i].stepStart, legs[i].stepTarget, t: p)
                 legs[i].liftAmount = sin(legs[i].stepProgress * .pi)
             } else {
-                // Fast-path skip: if web & spider are calm and planted foot is already close to idealWorld, skip expensive Bézier strand scans!
+                // Fast-path skip: if the web and spider are calm and the planted foot is already close to idealWorld, skip Bézier strand scans.
                 let rawDriftSq = legs[i].worldFoot.distanceSquared(to: idealWorld)
                 if webHasMotion || rawDriftSq > stepThreshold * stepThreshold {
                     if webHasMotion, let web, let grip = web.nearestPointOnActiveStrand(
@@ -324,7 +324,7 @@ public struct SpiderIK: Sendable {
                 }
             }
 
-            // Guarantee foot stays on its proper bilateral side & within reach (prevents any crossing during sharp turns!)
+            // Keep each foot on its proper bilateral side and within reach to prevent crossing during sharp turns.
             let footLocal = (legs[i].worldFoot - bodyPosition).rotated(by: -heading)
             if footLocal.y * leg.side < 3.0 * sizeScale {
                 legs[i].worldFoot = Vec2.lerp(legs[i].worldFoot, idealWorld, t: 0.65)

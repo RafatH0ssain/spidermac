@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 import SpiderCore
 
 /// Lazily creates and manages the dedicated macOS Spider Studio designer window.
-/// Releases view hierarchy on close so background RAM footprint stays zero when unused.
+/// Releases the view hierarchy on close so the window uses no background memory when unused.
 @MainActor
 final class SpiderStudioWindowController: NSObject, NSWindowDelegate {
     private var window: NSWindow?
@@ -48,7 +48,7 @@ final class SpiderStudioWindowController: NSObject, NSWindowDelegate {
     }
 }
 
-// MARK: - Live CoreGraphics Preview View (pixel-identical to desktop rendering!)
+// MARK: - Live CoreGraphics Preview View (pixel-identical to desktop rendering)
 
 private struct LiveSpiderPreviewCanvas: NSViewRepresentable {
     let preset: CustomSpiderPreset
@@ -274,7 +274,7 @@ private struct SpiderStudioView: View {
             if let first = viewModel.settings.customSpiders.first {
                 selectPreset(first)
             } else {
-                // Keep an unsaved draft until the user edits or clicks Spawn so opening Studio never pollutes saved presets!
+                // Keep an unsaved draft until the user edits or clicks Spawn so opening Studio does not change saved presets.
                 selectedId = nil
                 draft = .starterTemplate()
                 appearanceTab = .procedural

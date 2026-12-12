@@ -5,14 +5,14 @@ public struct WorldSimulation: Sendable {
     /// Optional overlay-local MacBook camera notch rectangle (nil on external / non-notch displays).
     public var notchRect: Rect2? = nil
     public var settings: SpiderSettings
-    /// Runtime-only accessibility flag (never persisted) mirroring the macOS Reduce Motion setting.
+    /// Runtime-only accessibility flag that is not persisted, mirroring the macOS Reduce Motion setting.
     public var reduceMotion: Bool = false
     public var stats: SpiderStats
     public var web: WebSystem
     public var spider: SpiderAgent
     /// Optional custom preset ID if the primary spider is a user-created custom spider.
     public var primaryCustomId: UUID? = nil
-    /// Optional companion spiders (for Colony Mode: 2 or 3 spiders sharing the same canopy!)
+    /// Optional companion spiders (for Colony Mode: 2 or 3 spiders sharing the same canopy).
     public var companions: [(agent: SpiderAgent, species: SpiderSpecies, customId: UUID?)] = []
     public var bugs: BugSystem
 
@@ -123,7 +123,7 @@ public struct WorldSimulation: Sendable {
     private func perchForSpider(index: Int, total: Int) -> Vec2 {
         let inset = min(min(bounds.width, bounds.height) * 0.22, 48.0 * max(0.7, settings.sizeScale))
         if web.patrolWaypoints.count >= total && total > 1 {
-            // Spread spiders evenly across distinct canopy arches starting from the home corner!
+            // Spread spiders evenly across distinct canopy arches starting from the home corner.
             let step = Double(web.patrolWaypoints.count - 1) / Double(total - 1)
             let rawIdx = min(web.patrolWaypoints.count - 1, Int(round(Double(index) * step)))
             let wpIdx = settings.homeCorner.isLeft ? rawIdx : (web.patrolWaypoints.count - 1 - rawIdx)
@@ -133,7 +133,7 @@ public struct WorldSimulation: Sendable {
             }
         }
         if index == 0 { return bounds.clamped(web.hubPosition, inset: inset) }
-        // In compact Corner mode, fan companions out cleanly along the inward quadrant so all 3 are distinct!
+        // In compact Corner mode, fan companions out along the inward quadrant so all 3 stay distinct.
         let inward = settings.homeCorner.inwardDiagonal.angle
         let spreadAngle = inward + (index % 2 == 1 ? -0.78 : 0.78) + Double(index / 2) * 0.25
         let radius = (88.0 + Double(index - 1) * 26.0) * max(0.75, settings.sizeScale)
@@ -141,7 +141,7 @@ public struct WorldSimulation: Sendable {
         return bounds.clamped(web.hubPosition + offset, inset: inset)
     }
 
-    /// Hard post-step pairwise collision solver: guarantees colony spiders can NEVER stack into 1 spider!
+    /// Post-step pairwise collision solver that keeps colony spiders from stacking into one.
     private mutating func resolveSpiderCollisions() {
         guard !companions.isEmpty else { return }
         let minDist = 48.0 * max(0.7, settings.sizeScale)
@@ -164,7 +164,7 @@ public struct WorldSimulation: Sendable {
             a = bounds.clamped(a - dir * half, inset: legSafeMargin)
             b = bounds.clamped(b + dir * half, inset: legSafeMargin)
 
-            // If one spider hit a screen edge/corner, push the other spider the remaining distance so they never compress!
+            // If one spider hits a screen edge or corner, push the other the remaining distance so they stay separated.
             let newDiff = b - a
             let newD = newDiff.length
             if newD < minDist {
@@ -206,7 +206,7 @@ public struct WorldSimulation: Sendable {
             }
         }
 
-        // Shift cached IK leg coordinates by the exact collision delta (preserves posture & avoids redundant full-web IK pass!)
+        // Shift cached IK leg coordinates by the collision delta to preserve posture and avoid a redundant full-web IK pass.
         let primaryDelta = spider.position - origPrimary
         if primaryDelta.lengthSquared > 1e-4 {
             spider.ik.shiftAllPositions(by: primaryDelta)
@@ -249,7 +249,7 @@ public struct WorldSimulation: Sendable {
                 syncCompanions()
             }
             if scaleChanged {
-                // Rescale IK smoothly in place without wiping the web (makes pinch-to-resize & size slider butter-smooth!)
+                // Rescale IK in place without rebuilding the web for pinch-to-resize and the size slider.
                 spider.ik.reset(
                     bodyPosition: spider.position,
                     heading: spider.heading,
@@ -318,7 +318,7 @@ public struct WorldSimulation: Sendable {
         bugs.spawnBug(in: bounds, corner: settings.homeCorner, webHub: web.hubPosition, waypoints: web.patrolWaypoints, kind: kind, reduceMotion: reduceMotion)
     }
 
-    /// Translates all world coordinates when the overlay window temporarily expands or shrinks (e.g. full-screen Option-drag!).
+    /// Translates all world coordinates when the overlay window temporarily expands or shrinks (e.g. full-screen Option-drag).
     public mutating func shiftOrigin(by delta: Vec2, newBounds: Rect2) {
         bounds = newBounds
         if let n = notchRect {
@@ -607,7 +607,7 @@ public struct WorldSimulation: Sendable {
         if case .weaving(let id, _, _) = spider.activity { claimedStrands.insert(id) }
         if case .hunting(let bugId, _) = spider.activity { claimedBugIds.insert(bugId) }
 
-        // Step companion spiders with distinct perches, claimed strands/bugs, and personal-space separation!
+        // Step companion spiders with distinct perches, claimed strands and bugs, and personal-space separation.
         for i in companions.indices {
             var compSettings = settings
             compSettings.species = companions[i].species
@@ -640,10 +640,10 @@ public struct WorldSimulation: Sendable {
             if case .hunting(let bugId, _) = companions[i].agent.activity { claimedBugIds.insert(bugId) }
         }
 
-        // Hard pairwise separation guarantee so 2 or 3 spiders NEVER merge into 1!
+        // Pairwise separation keeps 2 or 3 spiders from merging into one.
         resolveSpiderCollisions()
 
-        // Growth & Molting: every 8 bugs caught (by primary or companions) leaves a translucent shed molt!
+        // Growth and molting: every 8 bugs caught (by primary or companions) leaves a translucent shed molt.
         if stats.bugsCaught / 8 > prevBugsCaught / 8 {
             stats.molts += 1
             web.addShedMolt(at: spider.position, heading: spider.heading)

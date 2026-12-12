@@ -251,7 +251,7 @@ public enum TerritorySpan: String, CaseIterable, Identifiable, Codable, Sendable
 
 public struct SpiderSettings: Equatable, Codable, Sendable {
     public var species: SpiderSpecies
-    /// Explicit roster of spawned spiders (1–3 spiders, user can pick any combination of built-in species!)
+    /// Explicit roster of spawned spiders (1–3 spiders, user can pick any combination of built-in species).
     public var activeSpecies: [SpiderSpecies]
     /// User-created custom spiders saved locally (procedural colors/markings/legs or custom PNG sprite).
     public var customSpiders: [CustomSpiderPreset]

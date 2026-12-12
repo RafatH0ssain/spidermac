@@ -31,7 +31,7 @@ final class OverlayWindow: NSWindow {
 }
 
 final class SpiderCanvasView: NSView {
-    /// Zero-copy render callback so AppDelegate remains sole owner of WorldSimulation (no Swift CoW buffer copying!).
+    /// Render callback that uses the simulation directly so AppDelegate remains sole owner of WorldSimulation and no Swift CoW buffer copy is made.
     var renderSimulation: ((CGContext, CGRect, Bool) -> Void)?
     var hitTestSpider: ((Vec2) -> Bool)?
 
@@ -108,7 +108,7 @@ final class SpiderCanvasView: NSView {
 
     // MARK: - Native MacBook Trackpad Gestures
 
-    /// 2-Finger Trackpad Drag: behaves identically to Option-drag (grabs spider or bug, drags smoothly, releases on lift!).
+    /// 2-Finger Trackpad Drag: behaves like Option-drag (grabs a spider or bug, drags smoothly, releases on lift).
     override func scrollWheel(with event: NSEvent) {
         // Only respond to real trackpad precise gestures; ignore momentum coasting after finger lift
         guard event.hasPreciseScrollingDeltas, event.momentumPhase.isEmpty else {
@@ -145,18 +145,18 @@ final class SpiderCanvasView: NSView {
         }
     }
 
-    /// 2-Finger Pinch: smoothly resizes the spider live!
+    /// 2-Finger Pinch: resizes the spider live.
     override func magnify(with event: NSEvent) {
         onPinchMagnify?(Double(event.magnification))
     }
 
-    /// 2-Finger Twist: spins the spider playfully!
+    /// 2-Finger Twist: spins the spider.
     override func rotate(with event: NSEvent) {
         let local = convert(event.locationInWindow, from: nil)
         onTwistRotate?(Double(event.rotation), Vec2(x: Double(local.x), y: Double(local.y)))
     }
 
-    /// 2-Finger Double-Tap: triggers a playful leap or species quirk!
+    /// 2-Finger Double-Tap: triggers a leap or species quirk.
     override func smartMagnify(with event: NSEvent) {
         let local = convert(event.locationInWindow, from: nil)
         onTrackpadDoubleTap?(Vec2(x: Double(local.x), y: Double(local.y)))
