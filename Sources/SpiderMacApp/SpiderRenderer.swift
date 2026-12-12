@@ -55,7 +55,38 @@ enum SpiderRenderer {
         }
 
         // 1. Organic catenary curved web + stabilimentum + cached cocoons
+        renderWeb(simulation: sim, in: ctx, isDarkMode: isDarkMode)
+
+        renderLive(simulation: sim, in: ctx, isDarkMode: isDarkMode)
+    }
+
+    @MainActor static func renderWeb(
+        simulation sim: WorldSimulation,
+        in ctx: CGContext,
+        isDarkMode: Bool
+    ) {
+        ctx.saveGState()
+        ctx.setAllowsAntialiasing(true)
+        ctx.setShouldAntialias(true)
+        ctx.setLineCap(.round)
+        ctx.setLineJoin(.round)
         drawWeb(sim: sim, in: ctx, isDarkMode: isDarkMode)
+        ctx.restoreGState()
+    }
+
+    @MainActor static func renderLive(
+        simulation sim: WorldSimulation,
+        in ctx: CGContext,
+        isDarkMode: Bool
+    ) {
+        ctx.saveGState()
+        ctx.setAllowsAntialiasing(true)
+        ctx.setShouldAntialias(true)
+        ctx.setLineCap(.round)
+        ctx.setLineJoin(.round)
+
+        // Actively vibrating/glowing silk remains above the rasterized calm web.
+        drawLiveWeb(sim: sim, in: ctx, isDarkMode: isDarkMode)
 
         // 2. Live silk dragline & travel thread for primary + companion spiders
         if let anchor = sim.spider.draglineAnchor {
@@ -114,6 +145,110 @@ enum SpiderRenderer {
         ctx.restoreGState()
     }
 
+    struct WebSnapshot {
+        private var nodePositions: [Vec2] = []
+        private var staticStrands: [Bool] = []
+        private var tetherPoints: [Vec2] = []
+        private var cocoonPositions: [Vec2] = []
+        private var moltPositions: [Vec2] = []
+        private var nodeCount = -1
+        private var strandCount = -1
+        private var cocoonCount = -1
+        private var moltCount = -1
+        private var tetherCount = -1
+        private var webOpacity = -1.0
+        private var silkTint: SilkTint?
+        private var species: SpiderSpecies?
+        private var homeCorner: HomeCorner?
+        private var darkMode = false
+        private var size = CGSize.zero
+        private var scale: CGFloat = 0
+        private var lastRasterTime: CFTimeInterval = 0
+
+        mutating func needsRedraw(
+            sim: WorldSimulation,
+            isDarkMode: Bool,
+            size: CGSize,
+            scale: CGFloat,
+            now: CFTimeInterval
+        ) -> Bool {
+            let web = sim.web
+            var redraw = nodeCount < 0 || nodeCount != web.nodes.count || strandCount != web.strands.count
+            redraw = redraw || cocoonCount != web.cachedCocoons.count || moltCount != web.shedMolts.count || tetherCount != web.windowTethers.count
+            redraw = redraw || webOpacity != sim.settings.webOpacity || silkTint != sim.settings.silkTint
+            redraw = redraw || species != sim.settings.species || homeCorner != sim.settings.homeCorner
+            redraw = redraw || darkMode != isDarkMode || self.size != size || self.scale != scale
+
+            if !redraw {
+                for (index, node) in web.nodes.enumerated() {
+                    if node.position.distanceSquared(to: nodePositions[index]) > 0.25 * 0.25 {
+                        redraw = true
+                        break
+                    }
+                }
+            }
+            if !redraw {
+                for (index, strand) in web.strands.enumerated() {
+                    let isStatic = strand.isActive && !(strand.glow > 0.05 || abs(strand.vibrationAmp) > 0.25)
+                    if staticStrands[index] != isStatic {
+                        redraw = true
+                        break
+                    }
+                }
+            }
+            if !redraw {
+                for (index, tether) in web.windowTethers.enumerated() where tether.windowPoint.distanceSquared(to: tetherPoints[index]) > 0.25 * 0.25 {
+                    _ = index
+                    redraw = true
+                    break
+                }
+            }
+            if !redraw {
+                for (index, cocoon) in web.cachedCocoons.enumerated() where cocoon.position != cocoonPositions[index] {
+                    _ = index
+                    redraw = true
+                    break
+                }
+            }
+            if !redraw {
+                for (index, molt) in web.shedMolts.enumerated() where molt.position != moltPositions[index] {
+                    _ = index
+                    redraw = true
+                    break
+                }
+            }
+            if !redraw && ((!web.cachedCocoons.isEmpty || !web.shedMolts.isEmpty) && now - lastRasterTime >= 0.5) {
+                redraw = true
+            }
+            if !redraw && web.isUniformCanopy && now - lastRasterTime >= 1.0 / 6.0 {
+                redraw = true
+            }
+
+            guard redraw else { return false }
+            nodePositions = web.nodes.map(\.position)
+            staticStrands = web.strands.map { strand in
+                strand.isActive && !(strand.glow > 0.05 || abs(strand.vibrationAmp) > 0.25)
+            }
+            tetherPoints = web.windowTethers.map(\.windowPoint)
+            cocoonPositions = web.cachedCocoons.map(\.position)
+            moltPositions = web.shedMolts.map(\.position)
+            nodeCount = web.nodes.count
+            strandCount = web.strands.count
+            cocoonCount = web.cachedCocoons.count
+            moltCount = web.shedMolts.count
+            tetherCount = web.windowTethers.count
+            webOpacity = sim.settings.webOpacity
+            silkTint = sim.settings.silkTint
+            species = sim.settings.species
+            homeCorner = sim.settings.homeCorner
+            darkMode = isDarkMode
+            self.size = size
+            self.scale = scale
+            lastRasterTime = now
+            return true
+        }
+    }
+
     @MainActor private static var cachedMorningCheckTime: CFAbsoluteTime = 0
     @MainActor private static var cachedIsMorning: Bool = false
 
@@ -168,13 +303,11 @@ enum SpiderRenderer {
         let spiralPath = CGMutablePath()
         let spiralBeadPath = CGMutablePath()
         let bridgePath = CGMutablePath()
-        var glowingIndices: [Int] = []
 
         for i in web.strands.indices {
             let strand = web.strands[i]
             guard strand.isActive else { continue }
             if strand.glow > 0.05 || abs(strand.vibrationAmp) > 0.25 {
-                glowingIndices.append(i)
                 continue
             }
             let a = web.nodes[strand.a].position
@@ -207,7 +340,6 @@ enum SpiderRenderer {
         if !anchorPath.isEmpty {
             ctx.setStrokeColor(CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: anchorAlpha))
             ctx.setLineWidth(1.1)
-            ctx.addPath(anchorPath)
             ctx.saveGState()
             ctx.setStrokeColor(silkHaloColor)
             ctx.setAlpha(anchorAlpha * 0.26)
@@ -268,38 +400,6 @@ enum SpiderRenderer {
             ctx.setStrokeColor(CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: spokeAlpha * 0.9))
             ctx.setLineWidth(0.95)
             ctx.addPath(bridgePath)
-            ctx.strokePath()
-        }
-
-        // Draw only actively vibrating/glowing strands individually for crisp pluck highlights
-        for idx in glowingIndices {
-            let strand = web.strands[idx]
-            let a = web.nodes[strand.a].position
-            let b = web.nodes[strand.b].position
-            let ctrl = web.controlPoint(for: strand)
-            let vibBoost = min(0.42, abs(strand.vibrationAmp) * 0.16)
-            let glowBoost = strand.glow * 0.42 + vibBoost
-            let alpha = CGFloat(Math2D.clamp(
-                opacity * (strand.kind == .spiral ? 0.44 : 0.65) + glowBoost,
-                min: 0.08,
-                max: 0.96
-            ))
-            let width = strand.kind == .anchor ? 1.1 : (strand.kind == .spoke ? spokeWidth : spiralWidth)
-            ctx.setStrokeColor(CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: alpha))
-            ctx.setLineWidth(width)
-            let strandPath = CGMutablePath()
-            strandPath.move(to: CGPoint(x: a.x, y: a.y))
-            strandPath.addQuadCurve(to: CGPoint(x: b.x, y: b.y), control: CGPoint(x: ctrl.x, y: ctrl.y))
-            ctx.saveGState()
-            ctx.setStrokeColor(silkHaloColor)
-            ctx.setAlpha(alpha * 0.26)
-            ctx.setLineWidth(width + 0.55)
-            ctx.addPath(strandPath)
-            ctx.strokePath()
-            ctx.restoreGState()
-            ctx.setStrokeColor(CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: alpha))
-            ctx.setLineWidth(width)
-            ctx.addPath(strandPath)
             ctx.strokePath()
         }
 
@@ -426,7 +526,44 @@ enum SpiderRenderer {
             }
         }
 
-        // Dangling severed silk threads
+    }
+
+    private static func drawLiveWeb(sim: WorldSimulation, in ctx: CGContext, isDarkMode: Bool) {
+        let web = sim.web
+        let opacity = sim.settings.webOpacity
+        guard opacity > 0.01 else { return }
+        let baseColor = silkBaseColor(for: sim, isDarkMode: isDarkMode)
+        let spokeWidth: CGFloat = 0.85
+        let spiralWidth = spokeWidth * 0.70
+
+        for strand in web.strands where strand.isActive && (strand.glow > 0.05 || abs(strand.vibrationAmp) > 0.25) {
+            let a = web.nodes[strand.a].position
+            let b = web.nodes[strand.b].position
+            let ctrl = web.controlPoint(for: strand)
+            let vibBoost = min(0.42, abs(strand.vibrationAmp) * 0.16)
+            let glowBoost = strand.glow * 0.42 + vibBoost
+            let alpha = CGFloat(Math2D.clamp(
+                opacity * (strand.kind == .spiral ? 0.44 : 0.65) + glowBoost,
+                min: 0.08,
+                max: 0.96
+            ))
+            let width = strand.kind == .anchor ? 1.1 : (strand.kind == .spoke ? spokeWidth : spiralWidth)
+            let strandPath = CGMutablePath()
+            strandPath.move(to: CGPoint(x: a.x, y: a.y))
+            strandPath.addQuadCurve(to: CGPoint(x: b.x, y: b.y), control: CGPoint(x: ctrl.x, y: ctrl.y))
+            ctx.saveGState()
+            ctx.setStrokeColor(silkHaloColor)
+            ctx.setAlpha(alpha * 0.26)
+            ctx.setLineWidth(width + 0.55)
+            ctx.addPath(strandPath)
+            ctx.strokePath()
+            ctx.restoreGState()
+            ctx.setStrokeColor(CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: alpha))
+            ctx.setLineWidth(width)
+            ctx.addPath(strandPath)
+            ctx.strokePath()
+        }
+
         for thread in web.danglingThreads {
             guard thread.anchorNode < web.nodes.count else { continue }
             let anchor = web.nodes[thread.anchorNode].position

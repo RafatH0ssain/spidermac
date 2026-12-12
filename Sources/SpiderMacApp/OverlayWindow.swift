@@ -31,9 +31,13 @@ final class OverlayWindow: NSWindow {
 }
 
 final class SpiderCanvasView: NSView {
-    /// Render callback that uses the simulation directly so AppDelegate remains sole owner of WorldSimulation and no Swift CoW buffer copy is made.
-    var renderSimulation: ((CGContext, CGRect, Bool) -> Void)?
+    /// Render callbacks use the simulation directly so AppDelegate remains sole owner of WorldSimulation.
+    var renderWeb: ((CGContext, CGRect, Bool) -> Void)?
+    var renderLive: ((CGContext, CGRect, Bool) -> Void)? {
+        didSet { liveView.render = renderLive }
+    }
     var hitTestSpider: ((Vec2) -> Bool)?
+    private var liveView: SpiderLiveView!
 
     var onDragBegan: ((Vec2) -> Void)?
     var onDragMoved: ((Vec2) -> Void)?
@@ -53,6 +57,9 @@ final class SpiderCanvasView: NSView {
         self.wantsLayer = true
         self.layerContentsRedrawPolicy = .onSetNeedsDisplay
         self.layer?.drawsAsynchronously = true
+        self.liveView = SpiderLiveView(frame: bounds)
+        self.liveView.autoresizingMask = [.width, .height]
+        addSubview(liveView)
     }
 
     @available(*, unavailable)
@@ -68,7 +75,17 @@ final class SpiderCanvasView: NSView {
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
-        needsDisplay = true
+        refreshAll()
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        refreshAll()
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        refreshAll()
     }
 
     func cancelActiveDrag() {
@@ -79,7 +96,26 @@ final class SpiderCanvasView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         ctx.clear(dirtyRect)
-        renderSimulation?(ctx, bounds, isDarkAppearance)
+        renderWeb?(ctx, bounds, isDarkAppearance)
+    }
+
+    func refreshAll() {
+        needsDisplay = true
+        liveView.needsDisplay = true
+    }
+
+    func refreshWeb() {
+        needsDisplay = true
+    }
+
+    func refreshLive() {
+        liveView.needsDisplay = true
+    }
+
+    func setCalmOpacity(_ opacity: CGFloat) {
+        if abs(alphaValue - opacity) > 0.005 {
+            alphaValue = opacity
+        }
     }
 
     // MARK: - Option-Drag (Mouse)
@@ -160,5 +196,32 @@ final class SpiderCanvasView: NSView {
     override func smartMagnify(with event: NSEvent) {
         let local = convert(event.locationInWindow, from: nil)
         onTrackpadDoubleTap?(Vec2(x: Double(local.x), y: Double(local.y)))
+    }
+}
+
+private final class SpiderLiveView: NSView {
+    var render: ((CGContext, CGRect, Bool) -> Void)?
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layerContentsRedrawPolicy = .onSetNeedsDisplay
+        layer?.drawsAsynchronously = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override var isOpaque: Bool { false }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        ctx.clear(dirtyRect)
+        let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        render?(ctx, bounds, isDark)
     }
 }
