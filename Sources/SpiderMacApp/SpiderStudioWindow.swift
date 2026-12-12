@@ -32,7 +32,7 @@ final class SpiderStudioWindowController: NSObject, NSWindowDelegate {
         win.title = "Spider Studio"
         win.styleMask = [.titled, .closable, .miniaturizable]
         win.titlebarAppearsTransparent = false
-        win.setContentSize(NSSize(width: 640, height: 470))
+        win.setContentSize(NSSize(width: 640, height: 440))
         win.center()
         win.isReleasedWhenClosed = false
         win.delegate = self
@@ -73,6 +73,9 @@ private final class LivePreviewNSView: NSView {
     var darkBackdrop: Bool = true
     private var timer: Timer?
     private var phase: Double = 0
+    private var previewAgent: SpiderAgent?
+    private var agentSpecies: SpiderSpecies?
+    private var agentSize: CGSize = .zero
     private var windowObservers: [NSObjectProtocol] = []
 
     override var isOpaque: Bool { true }
@@ -102,6 +105,7 @@ private final class LivePreviewNSView: NSView {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.phase += 1.0 / 24.0
+                self.advanceAgent(dt: 1.0 / 24.0)
                 self.needsDisplay = true
             }
         }
@@ -123,13 +127,118 @@ private final class LivePreviewNSView: NSView {
         ctx.setFillColor(bg)
         ctx.fill(bounds)
 
+        resetAgentIfNeeded()
+        guard var previewAgent else { return }
+
         SpiderRenderer.renderCustomPreview(
             preset: preset,
+            agent: &previewAgent,
             in: ctx,
             size: bounds.size,
             phase: phase,
             isDarkMode: darkBackdrop
         )
+        self.previewAgent = previewAgent
+    }
+
+    private func resetAgentIfNeeded() {
+        let hub = Vec2(x: Double(bounds.width * 0.5), y: Double(bounds.height * 0.42))
+        if previewAgent == nil || agentSpecies != preset.behaviorSpecies || agentSize != bounds.size {
+            var agent = SpiderAgent(position: hub, heading: .pi * 0.5, agentIndex: 0)
+            agent.ik.reset(bodyPosition: hub, heading: .pi * 0.5, species: preset.behaviorSpecies, sizeScale: 3.0)
+            previewAgent = agent
+            agentSpecies = preset.behaviorSpecies
+            agentSize = bounds.size
+        }
+    }
+
+    private func advanceAgent(dt: Double) {
+        resetAgentIfNeeded()
+        guard var agent = previewAgent else { return }
+        let hub = Vec2(x: Double(bounds.width * 0.5), y: Double(bounds.height * 0.42))
+        let loop = phase.truncatingRemainder(dividingBy: 9.0)
+        let reducedMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let walking = loop < 3.5 && !reducedMotion
+        // One full lap of an ellipse that passes through the hub, so walking starts and ends there (no teleport).
+        let omega = 2.0 * .pi / 3.5
+        let angle = loop * omega
+        let position = walking ? hub + Vec2(x: 18.0 * sin(angle), y: 8.0 * (cos(angle) - 1.0)) : hub
+        let velocity = walking ? Vec2(x: 18.0 * omega * cos(angle), y: -8.0 * omega * sin(angle)) : .zero
+        let heading = walking ? .pi * 0.5 + 0.35 * sin(angle) : .pi * 0.5
+        let posture: LimbPosture = loop >= 6.0 && loop < 8.0 ? .grooming : .normal
+        agent.position = position
+        agent.heading = heading
+        agent.abdomenAngle = heading
+        agent.breathPhase = phase * 2.2
+        agent.lookTarget = position + Vec2.fromAngle(heading + sin(phase * 1.1) * 0.35, length: 60)
+        agent.ik.update(bodyPosition: position, heading: heading, velocity: velocity,
+                        species: preset.behaviorSpecies, sizeScale: 3.0, posture: posture,
+                        web: nil, dt: dt)
+        previewAgent = agent
+    }
+}
+
+@MainActor private final class ColorPanelCoordinator: NSObject {
+    private var activeBinding: Binding<SpiderCore.RGBColor>?
+    private var onChange: (() -> Void)?
+
+    /// Stop routing color-panel changes (preset switched or Studio closed).
+    func detach() {
+        guard activeBinding != nil else { return }
+        activeBinding = nil
+        onChange = nil
+        NSColorPanel.shared.setTarget(nil)
+        NSColorPanel.shared.setAction(nil)
+    }
+
+    func show(binding: Binding<SpiderCore.RGBColor>, onChange: @escaping () -> Void) {
+        activeBinding = binding
+        self.onChange = onChange
+        let panel = NSColorPanel.shared
+        panel.showsAlpha = false
+        let rgb = binding.wrappedValue
+        panel.color = NSColor(srgbRed: CGFloat(rgb.r), green: CGFloat(rgb.g), blue: CGFloat(rgb.b), alpha: 1)
+        panel.setTarget(self)
+        panel.setAction(#selector(colorChanged(_:)))
+        panel.makeKeyAndOrderFront(nil)
+    }
+
+    @objc private func colorChanged(_ sender: NSColorPanel) {
+        guard let ns = sender.color.usingColorSpace(.sRGB), let activeBinding else { return }
+        activeBinding.wrappedValue = SpiderCore.RGBColor(
+            r: Double(ns.redComponent), g: Double(ns.greenComponent), b: Double(ns.blueComponent)
+        )
+        onChange?()
+    }
+}
+
+private struct ColorSwatchButton: View {
+    let label: String
+    @Binding var rgb: SpiderCore.RGBColor
+    let coordinator: ColorPanelCoordinator
+    let onChange: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button {
+            coordinator.show(binding: $rgb, onChange: onChange)
+        } label: {
+            VStack(spacing: 3) {
+                Circle()
+                    .fill(Color(red: rgb.r, green: rgb.g, blue: rgb.b))
+                    .frame(width: 26, height: 26)
+                    .overlay(Circle().stroke(Color.primary.opacity(0.25), lineWidth: 1))
+                    .overlay(Circle().stroke(Color.accentColor, lineWidth: 2).padding(-3).opacity(hovering ? 1 : 0))
+                Text(label)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help(rgb.hexString)
+        .accessibilityLabel("\(label) color")
+        .frame(maxWidth: .infinity)
     }
 }
 
@@ -150,6 +259,7 @@ private struct SpiderStudioView: View {
     @State private var statusBanner: String? = nil
     @State private var nameCommitPending = false
     @State private var colorCommitScheduled = false
+    @State private var colorPanelCoordinator = ColorPanelCoordinator()
     @FocusState private var nameFocused: Bool
 
     var body: some View {
@@ -158,7 +268,8 @@ private struct SpiderStudioView: View {
             Divider()
             editorPane
         }
-        .frame(width: 640, height: 470)
+        .frame(width: 640, height: 440)
+        .onDisappear { colorPanelCoordinator.detach() }
         .onAppear {
             if let first = viewModel.settings.customSpiders.first {
                 selectPreset(first)
@@ -203,10 +314,9 @@ private struct SpiderStudioView: View {
                             selectPreset(preset)
                         } label: {
                             HStack(spacing: 8) {
-                                Circle()
-                                    .fill(Color(red: preset.accentColor.r, green: preset.accentColor.g, blue: preset.accentColor.b))
-                                    .overlay(Circle().stroke(Color(red: preset.bodyColor.r, green: preset.bodyColor.g, blue: preset.bodyColor.b), lineWidth: 2.5))
-                                    .frame(width: 12, height: 12)
+                                SpiderMiniIcon(species: preset.behaviorSpecies, custom: preset)
+                                    .equatable()
+                                    .frame(width: 22, height: 22)
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(preset.name)
                                         .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
@@ -271,9 +381,9 @@ private struct SpiderStudioView: View {
                     darkPreview.toggle()
                 } label: {
                     Image(systemName: darkPreview ? "sun.max" : "moon")
-                        .font(.system(size: 11, weight: .medium))
-                        .frame(width: 24, height: 24)
-                        .background(.ultraThinMaterial, in: Circle())
+                        .font(.system(size: 13, weight: .medium))
+                        .frame(width: 28, height: 28)
+                        .background(.regularMaterial, in: Circle())
                 }
                 .buttonStyle(.plain)
                 .padding(8)
@@ -355,15 +465,14 @@ private struct SpiderStudioView: View {
 
             // Footer actions
             HStack(spacing: 8) {
-                Button("Copy JSON") {
-                    copyJSONToClipboard()
+                Menu {
+                    Button("Copy JSON") { copyJSONToClipboard() }
+                    Button("Export to File…") { exportToFile() }
+                } label: {
+                    Label("Share", systemImage: "square.and.arrow.up")
                 }
-                .controlSize(.small)
-
-                Button("Export…") {
-                    exportToFile()
-                }
-                .controlSize(.small)
+                .menuStyle(.borderlessButton)
+                .fixedSize()
 
                 if let statusBanner {
                     Text(statusBanner)
@@ -381,8 +490,8 @@ private struct SpiderStudioView: View {
                         Image(systemName: "trash")
                     }
                     .controlSize(.small)
-                    .help("Delete custom spider")
-                    .accessibilityLabel("Delete custom spider")
+                    .help("Delete spider")
+                    .accessibilityLabel("Delete spider")
                 }
 
                 Button("Spawn on Desktop") {
@@ -392,6 +501,7 @@ private struct SpiderStudioView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
+                .keyboardShortcut(.defaultAction)
             }
         }
         .padding(14)
@@ -462,6 +572,33 @@ private struct SpiderStudioView: View {
                     .controlSize(.small)
                 }
             }
+
+            VStack(alignment: .leading, spacing: 5) {
+                Text("Start from")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                HStack(spacing: 5) {
+                    ForEach(SpiderSpecies.allCases) { species in
+                        Button {
+                            applyStartFrom(species)
+                        } label: {
+                            VStack(spacing: 2) {
+                                SpiderMiniIcon(species: species)
+                                    .equatable()
+                                    .frame(width: 20, height: 20)
+                                Text(String(species.displayName.split(separator: " ").first ?? "Spider"))
+                                    .font(.system(size: 10))
+                                    .lineLimit(1)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 4)
+                            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
+                        }
+                        .buttonStyle(.plain)
+                        .help("Start from \(species.displayName)")
+                    }
+                }
+            }
         }
     }
 
@@ -504,27 +641,27 @@ private struct SpiderStudioView: View {
     }
 
     private func colorSwatch(_ label: String, rgb: Binding<SpiderCore.RGBColor>) -> some View {
-        VStack(spacing: 3) {
-            ColorPicker("", selection: Binding(
-                get: { Color(red: rgb.wrappedValue.r, green: rgb.wrappedValue.g, blue: rgb.wrappedValue.b) },
-                set: { newColor in
-                    if let ns = NSColor(newColor).usingColorSpace(.sRGB) {
-                        rgb.wrappedValue = SpiderCore.RGBColor(r: Double(ns.redComponent), g: Double(ns.greenComponent), b: Double(ns.blueComponent))
-                        scheduleColorCommit()
-                    }
-                }
-            ), supportsOpacity: false)
-            .labelsHidden()
-            Text(label)
-                .font(.system(size: 10))
-                .foregroundStyle(.secondary)
+        ColorSwatchButton(label: label, rgb: rgb, coordinator: colorPanelCoordinator, onChange: scheduleColorCommit)
+    }
+
+    private func applyStartFrom(_ species: SpiderSpecies) {
+        if let source = CustomSpiderPreset.curatedAlternates(for: species).first {
+            draft.bodyColor = source.bodyColor
+            draft.abdomenColor = source.abdomenColor
+            draft.legColor = source.legColor
+            draft.accentColor = source.accentColor
+            draft.eyeColor = source.eyeColor
+            draft.marking = source.marking
+            draft.legSilhouette = source.legSilhouette
         }
-        .frame(maxWidth: .infinity)
+        draft.behaviorSpecies = species
+        commitDraft()
     }
 
     // MARK: - Actions
 
     private func selectPreset(_ preset: CustomSpiderPreset) {
+        colorPanelCoordinator.detach()
         if nameCommitPending {
             commitDraft()
             nameCommitPending = false
@@ -535,6 +672,7 @@ private struct SpiderStudioView: View {
     }
 
     private func createNewSpider() {
+        colorPanelCoordinator.detach()
         var next = CustomSpiderPreset.starterTemplate()
         let count = viewModel.settings.customSpiders.count
         if count > 0 {
@@ -559,6 +697,7 @@ private struct SpiderStudioView: View {
     }
 
     private func deleteSelected() {
+        colorPanelCoordinator.detach()
         guard let id = selectedId else { return }
         viewModel.deleteCustomSpider(id: id)
         if let first = viewModel.settings.customSpiders.first {

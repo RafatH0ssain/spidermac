@@ -700,6 +700,12 @@ enum SpiderRenderer {
 
     @MainActor private static var spriteCache: [UUID: (data: Data, image: CGImage)] = [:]
     @MainActor private static var failedSpriteDecodes: [UUID: Int] = [:]
+    private struct WebBackdropKey: Hashable {
+        let width: Int
+        let height: Int
+        let dark: Bool
+    }
+    @MainActor private static var webBackdropCache: [WebBackdropKey: CGImage] = [:]
 
     @MainActor private static func cachedSpriteImage(for preset: CustomSpiderPreset) -> CGImage? {
         guard let data = preset.spritePNGData, !data.isEmpty else { return nil }
@@ -758,6 +764,7 @@ enum SpiderRenderer {
     /// Renders a live animated preview of a CustomSpiderPreset for the Spider Studio designer window.
     @MainActor static func renderCustomPreview(
         preset: CustomSpiderPreset,
+        agent: inout SpiderAgent,
         in ctx: CGContext,
         size: CGSize,
         phase: Double,
@@ -769,46 +776,90 @@ enum SpiderRenderer {
         ctx.setLineCap(.round)
         ctx.setLineJoin(.round)
 
-        // Subtle decorative corner cobweb backdrop
-        let silkColor = isDarkMode
-            ? CGColor(srgbRed: 0.92, green: 0.95, blue: 1.0, alpha: 0.16)
-            : CGColor(srgbRed: 0.18, green: 0.22, blue: 0.28, alpha: 0.16)
-        ctx.setStrokeColor(silkColor)
-        ctx.setLineWidth(0.9)
-        let center = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
-        for i in 0..<8 {
-            let ang = CGFloat(i) * (.pi * 0.25)
-            ctx.beginPath()
-            ctx.move(to: center)
-            ctx.addLine(to: CGPoint(x: center.x + cos(ang) * size.width * 0.6, y: center.y + sin(ang) * size.height * 0.6))
-            ctx.strokePath()
+        if let backdrop = cachedWebBackdrop(size: size, isDarkMode: isDarkMode, ctx: ctx) {
+            ctx.draw(backdrop, in: CGRect(origin: .zero, size: size))
         }
-        for r in [24.0, 48.0, 74.0] as [CGFloat] {
-            ctx.strokeEllipse(in: CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2))
-        }
-
-        let heading = .pi * 0.5 + sin(phase * 0.7) * 0.16
-        let pos = Vec2(x: Double(center.x), y: Double(center.y))
-        var previewAgent = SpiderAgent(position: pos, heading: heading, agentIndex: 0)
-        previewAgent.breathPhase = phase * 2.2
-        previewAgent.abdomenAngle = heading - sin(phase * 0.7) * 0.08
-        previewAgent.lookTarget = pos + Vec2.fromAngle(heading + sin(phase * 1.1) * 0.35, length: 60)
-        previewAgent.ik.reset(
-            bodyPosition: pos,
-            heading: heading,
-            species: preset.behaviorSpecies,
-            sizeScale: 1.85
-        )
         drawSpider(
-            agent: previewAgent,
+            agent: agent,
             species: preset.behaviorSpecies,
             custom: preset,
-            scale: 1.85,
+            scale: 3.0,
             elapsedTime: phase,
             in: ctx,
             isDarkMode: isDarkMode
         )
         ctx.restoreGState()
+    }
+
+    @MainActor private static func cachedWebBackdrop(size: CGSize, isDarkMode: Bool, ctx: CGContext) -> CGImage? {
+        let pixelScale = max(1, abs(ctx.userSpaceToDeviceSpaceTransform.a))
+        let width = max(1, Int((size.width * pixelScale).rounded(.up)))
+        let height = max(1, Int((size.height * pixelScale).rounded(.up)))
+        let key = WebBackdropKey(width: width, height: height, dark: isDarkMode)
+        if let cached = webBackdropCache[key] { return cached }
+        if webBackdropCache.count >= 4 { webBackdropCache.removeAll() }
+        guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
+              let imageContext = CGContext(
+                data: nil, width: width, height: height, bitsPerComponent: 8,
+                bytesPerRow: 0, space: colorSpace,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+              ) else { return nil }
+        imageContext.scaleBy(x: pixelScale, y: pixelScale)
+        imageContext.setLineCap(.round)
+
+        let hub = CGPoint(x: size.width * 0.5, y: size.height * 0.42)
+        let spoke = isDarkMode
+            ? CGColor(srgbRed: 0.92, green: 0.95, blue: 1.0, alpha: 0.30)
+            : CGColor(srgbRed: 0.18, green: 0.22, blue: 0.28, alpha: 0.30)
+        let spiral = isDarkMode
+            ? CGColor(srgbRed: 0.92, green: 0.95, blue: 1.0, alpha: 0.22)
+            : CGColor(srgbRed: 0.18, green: 0.22, blue: 0.28, alpha: 0.22)
+        let halo = isDarkMode
+            ? CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.30 * 0.26)
+            : CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.30 * 0.5)
+
+        func stroke(_ path: CGPath, color: CGColor, width: CGFloat, haloColor: CGColor) {
+            imageContext.addPath(path)
+            imageContext.setStrokeColor(haloColor)
+            imageContext.setLineWidth(width + 0.55)
+            imageContext.strokePath()
+            imageContext.addPath(path)
+            imageContext.setStrokeColor(color)
+            imageContext.setLineWidth(width)
+            imageContext.strokePath()
+        }
+
+        for i in 0..<12 {
+            let angle = CGFloat(i) * (.pi * 2.0 / 12.0)
+            let dx = cos(angle)
+            let dy = sin(angle)
+            let tx = dx == 0 ? CGFloat.greatestFiniteMagnitude : (dx > 0 ? size.width - hub.x : -hub.x) / dx
+            let ty = dy == 0 ? CGFloat.greatestFiniteMagnitude : (dy > 0 ? size.height - hub.y : -hub.y) / dy
+            let end = CGPoint(x: hub.x + dx * min(tx, ty), y: hub.y + dy * min(tx, ty))
+            let path = CGMutablePath()
+            path.move(to: hub)
+            path.addLine(to: end)
+            stroke(path, color: spoke, width: 0.9, haloColor: halo)
+        }
+
+        let spiralPath = CGMutablePath()
+        let maxRadius = size.height * 0.46
+        let turns = 7.0
+        let step = 0.12
+        for index in 0...Int(turns * 2.0 * .pi / step) {
+            let theta = CGFloat(index) * step
+            let radius = min(maxRadius, 14.0 + (maxRadius - 14.0) * theta / CGFloat(turns * 2.0 * .pi))
+            let point = CGPoint(x: hub.x + cos(theta) * radius, y: hub.y + sin(theta) * radius)
+            if index == 0 { spiralPath.move(to: point) } else { spiralPath.addLine(to: point) }
+        }
+        let spiralHalo = isDarkMode
+            ? CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.22 * 0.26)
+            : CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.22 * 0.5)
+        stroke(spiralPath, color: spiral, width: 0.65, haloColor: spiralHalo)
+
+        guard let image = imageContext.makeImage() else { return nil }
+        webBackdropCache[key] = image
+        return image
     }
 
     @MainActor private static func drawSpider(
