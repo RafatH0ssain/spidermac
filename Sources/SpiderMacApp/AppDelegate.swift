@@ -9,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var studioController: SpiderStudioWindowController?
     private var overlayWindow: OverlayWindow?
     private var canvasView: SpiderCanvasView?
+    private var webSnapshot = SpiderRenderer.WebSnapshot()
     private var pendingSaveWorkItem: DispatchWorkItem?
 
     private var simulation: WorldSimulation!
@@ -237,7 +238,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             }
             self.updateOverlayVisibility()
             self.updateTimerCadence()
-            self.canvasView?.needsDisplay = true
+            self.canvasView?.refreshAll()
         }
 
         viewModel.onOpenStudio = { [weak self] in
@@ -250,14 +251,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             guard let self else { return }
             _ = self.simulation.spawnBug(kind: kind)
             self.updateTimerCadence()
-            self.canvasView?.needsDisplay = true
+            self.canvasView?.refreshAll()
         }
 
         viewModel.onSetWebFill = { [weak self] fraction in
             guard let self else { return }
             self.simulation.setWebFill(fraction)
             self.updateTimerCadence()
-            self.canvasView?.needsDisplay = true
+            self.canvasView?.refreshAll()
         }
 
         viewModel.onQuit = {
@@ -271,9 +272,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         canvas.autoresizingMask = [.width, .height]
 
         // Closures use the simulation directly without copying, so AppDelegate stays the sole owner of WorldSimulation.
-        canvas.renderSimulation = { [weak self] ctx, _, isDark in
+        canvas.renderWeb = { [weak self] ctx, _, isDark in
             guard let self, !self.simulation.settings.isHidden else { return }
-            SpiderRenderer.render(
+            SpiderRenderer.renderWeb(
+                simulation: self.simulation,
+                in: ctx,
+                isDarkMode: isDark
+            )
+        }
+        canvas.renderLive = { [weak self] ctx, _, isDark in
+            guard let self, !self.simulation.settings.isHidden else { return }
+            SpiderRenderer.renderLive(
                 simulation: self.simulation,
                 in: ctx,
                 isDarkMode: isDark
@@ -318,7 +327,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 self.simulation.beginInteractiveDrag(at: pt)
             }
             self.updateTimerCadence()
-            self.canvasView?.needsDisplay = true
+            self.canvasView?.refreshAll()
         }
 
         canvas.onDragMoved = { [weak self] _ in
@@ -329,7 +338,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 y: Double(globalPt.y - window.frame.origin.y)
             )
             self.simulation.updateInteractiveDrag(to: localPt)
-            self.canvasView?.needsDisplay = true
+            self.canvasView?.refreshAll()
         }
 
         canvas.onDragDelta = { [weak self] delta in
@@ -337,7 +346,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             let currentPos = self.simulation.activeDraggedPosition
             let next = self.simulation.bounds.clamped(currentPos + delta, inset: 12)
             self.simulation.updateInteractiveDrag(to: next)
-            self.canvasView?.needsDisplay = true
+            self.canvasView?.refreshAll()
         }
 
         canvas.onPinchMagnify = { [weak self] mag in
@@ -351,7 +360,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             let radians = degrees * .pi / 180.0
             self.simulation.rotateSpider(by: radians * 1.4, near: pt)
             self.updateTimerCadence()
-            self.canvasView?.needsDisplay = true
+            self.canvasView?.refreshAll()
         }
 
         canvas.onTrackpadDoubleTap = { [weak self] pt in
@@ -361,7 +370,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             }
             self.simulation.triggerPlayfulReaction(near: pt)
             self.updateTimerCadence()
-            self.canvasView?.needsDisplay = true
+            self.canvasView?.refreshAll()
         }
 
         canvas.onDragEnded = { [weak self] in
@@ -411,7 +420,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 }
             }
             self.updateTimerCadence()
-            self.canvasView?.needsDisplay = true
+            self.canvasView?.refreshAll()
         }
 
         window.contentView = canvas
@@ -419,6 +428,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
         self.overlayWindow = window
         self.canvasView = canvas
+        canvas.setCalmOpacity(CGFloat(simulation.spider.calmOpacity))
+        _ = webSnapshot.needsRedraw(
+            sim: simulation,
+            isDarkMode: canvas.isDarkAppearance,
+            size: canvas.bounds.size,
+            scale: window.backingScaleFactor,
+            now: CACurrentMediaTime()
+        )
+        canvas.refreshAll()
         updateOverlayVisibility()
     }
 
@@ -431,7 +449,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             guard let self else { return }
             _ = self.simulation.spawnBug()
             self.updateTimerCadence()
-            self.canvasView?.needsDisplay = true
+            self.canvasView?.refreshAll()
         }
         systemBridge.registerGlobalHotkeys()
         viewModel.unavailableHotkeys = systemBridge.unavailableHotkeys
@@ -561,7 +579,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 guard let self else { return }
                 self.simulation.reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
                 self.updateTimerCadence()
-                self.canvasView?.needsDisplay = true
+                self.canvasView?.refreshAll()
             }
         }
         observerTokens.append(motionObs)
@@ -579,7 +597,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let notch = computeNotchRect(in: frame, territorySpan: simulation.settings.territorySpan)
         simulation.resize(bounds: Rect2(x: 0, y: 0, width: Double(frame.width), height: Double(frame.height)), notchRect: notch)
         updateOverlayVisibility()
-        canvasView?.needsDisplay = true
+        canvasView?.refreshAll()
     }
 
     @objc private func togglePopover(_ sender: AnyObject?) {
@@ -730,7 +748,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                     newBounds: Rect2(x: 0, y: 0, width: Double(targetFrame.width), height: Double(targetFrame.height))
                 )
             }
-            canvasView?.needsDisplay = true
+            canvasView?.setCalmOpacity(CGFloat(simulation.spider.calmOpacity))
+            canvasView?.refreshLive()
+            if let canvasView,
+               webSnapshot.needsRedraw(
+                   sim: simulation,
+                   isDarkMode: canvasView.isDarkAppearance,
+                   size: canvasView.bounds.size,
+                   scale: canvasView.window?.backingScaleFactor ?? 1,
+                   now: now
+               ) {
+                canvasView.refreshWeb()
+            }
         } else {
             // Idle sleep: no redraws; screen-share polling still calls CGWindowList every 2 seconds when enabled.
             simulation.advanceIdleTime(dt: rawDt)
