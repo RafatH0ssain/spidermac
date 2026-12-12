@@ -111,12 +111,6 @@ final class SpiderCanvasView: NSView {
         liveView.needsDisplay = true
     }
 
-    func setCalmOpacity(_ opacity: CGFloat) {
-        if abs(alphaValue - opacity) > 0.005 {
-            alphaValue = opacity
-        }
-    }
-
     // MARK: - Option-drag
 
     override func mouseDown(with event: NSEvent) {

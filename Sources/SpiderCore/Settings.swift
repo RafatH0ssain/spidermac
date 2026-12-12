@@ -23,7 +23,7 @@ public enum SpiderSpecies: String, CaseIterable, Identifiable, Codable, Sendable
         switch self {
         case .orbWeaver: return "Midnight Cross • shakes web & caches prey"
         case .jumpingSpider: return "Nocturne Emerald • roams, tilts head & hops"
-        case .inkMinimal: return "Sumi-e Brush • calm glides, dims while working"
+        case .inkMinimal: return "Sumi-e Brush • calm glides, long rests"
         case .radioactiveOrigin: return "2002 Lab • rappels & shoots venom at threats"
         case .suitSpider: return "Classic Suit • web-zips, swings & squints"
         }
@@ -50,8 +50,7 @@ public enum SpiderSpecies: String, CaseIterable, Identifiable, Codable, Sendable
                 catenarySag: 0.11,
                 shootsVenom: false,
                 canWebZip: false,
-                canRappel: false,
-                autoDimsOnWork: false
+                canRappel: false
             )
         case .jumpingSpider:
             return SpeciesProfile(
@@ -72,8 +71,7 @@ public enum SpiderSpecies: String, CaseIterable, Identifiable, Codable, Sendable
                 catenarySag: 0.16,
                 shootsVenom: false,
                 canWebZip: false,
-                canRappel: false,
-                autoDimsOnWork: false
+                canRappel: false
             )
         case .inkMinimal:
             return SpeciesProfile(
@@ -94,8 +92,7 @@ public enum SpiderSpecies: String, CaseIterable, Identifiable, Codable, Sendable
                 catenarySag: 0.08,
                 shootsVenom: false,
                 canWebZip: false,
-                canRappel: false,
-                autoDimsOnWork: true
+                canRappel: false
             )
         case .radioactiveOrigin:
             return SpeciesProfile(
@@ -116,8 +113,7 @@ public enum SpiderSpecies: String, CaseIterable, Identifiable, Codable, Sendable
                 catenarySag: 0.10,
                 shootsVenom: true,
                 canWebZip: false,
-                canRappel: true,
-                autoDimsOnWork: false
+                canRappel: true
             )
         case .suitSpider:
             return SpeciesProfile(
@@ -138,8 +134,7 @@ public enum SpiderSpecies: String, CaseIterable, Identifiable, Codable, Sendable
                 catenarySag: 0.18,
                 shootsVenom: false,
                 canWebZip: true,
-                canRappel: false,
-                autoDimsOnWork: false
+                canRappel: false
             )
         }
     }
@@ -164,7 +159,6 @@ public struct SpeciesProfile: Equatable, Sendable {
     public let shootsVenom: Bool
     public let canWebZip: Bool
     public let canRappel: Bool
-    public let autoDimsOnWork: Bool
 }
 
 public enum HomeCorner: String, CaseIterable, Identifiable, Codable, Sendable {

@@ -428,7 +428,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
         self.overlayWindow = window
         self.canvasView = canvas
-        canvas.setCalmOpacity(CGFloat(simulation.spider.calmOpacity))
         _ = webSnapshot.needsRedraw(
             sim: simulation,
             isDarkMode: canvas.isDarkAppearance,
@@ -748,7 +747,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                     newBounds: Rect2(x: 0, y: 0, width: Double(targetFrame.width), height: Double(targetFrame.height))
                 )
             }
-            canvasView?.setCalmOpacity(CGFloat(simulation.spider.calmOpacity))
             canvasView?.refreshLive()
             if let canvasView,
                webSnapshot.needsRedraw(

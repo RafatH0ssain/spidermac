@@ -50,9 +50,6 @@ enum SpiderRenderer {
         ctx.setLineJoin(.round)
 
         // Ink Minimal fades a little when calm.
-        if sim.spider.calmOpacity < 0.99 {
-            ctx.setAlpha(CGFloat(sim.spider.calmOpacity))
-        }
 
         renderWeb(simulation: sim, in: ctx, isDarkMode: isDarkMode)
 

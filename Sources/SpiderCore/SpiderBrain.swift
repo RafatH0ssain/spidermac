@@ -12,7 +12,6 @@ public struct SpiderAgent: Sendable {
     public var abdomenAngle: Double = 0
     public var headTilt: Double = 0
     public var eyeSquint: Double = 0
-    public var calmOpacity: Double = 1.0
     public var lookTarget: Vec2
     public var activity: SpiderActivity = .perched
     public var ik: SpiderIK = SpiderIK()
@@ -310,13 +309,6 @@ public struct SpiderAgent: Sendable {
 
         stepVenom(dt: dt)
         stepInkRipples(dt: dt)
-
-        if profile.autoDimsOnWork {
-            let targetOpacity = cursorSpeed > 320 ? 0.22 : 1.0
-            calmOpacity = Math2D.lerp(calmOpacity, targetOpacity, t: min(1.0, dt * 3.5))
-        } else {
-            calmOpacity = 1.0
-        }
 
         if hopOffset > 0 || hopVelocity > 0 {
             if case .leaping = activity {
