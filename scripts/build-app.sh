@@ -71,6 +71,9 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
 </plist>
 EOF
 
+# Drop debug symbols, which carry local build paths.
+strip -S -x "$APP_BUNDLE/Contents/MacOS/spidermac"
+
 # Ad-hoc signature, enough to run it on the Mac that built it
 codesign --force --sign - "$APP_BUNDLE"
 
