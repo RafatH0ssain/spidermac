@@ -32,7 +32,7 @@ final class SpiderStudioWindowController: NSObject, NSWindowDelegate {
         win.title = "Spider Studio"
         win.styleMask = [.titled, .closable, .miniaturizable]
         win.titlebarAppearsTransparent = false
-        win.setContentSize(NSSize(width: 640, height: 440))
+        win.setContentSize(NSSize(width: 640, height: 470))
         win.center()
         win.isReleasedWhenClosed = false
         win.delegate = self
@@ -142,10 +142,10 @@ private final class LivePreviewNSView: NSView {
     }
 
     private func resetAgentIfNeeded() {
-        let hub = Vec2(x: Double(bounds.width * 0.5), y: Double(bounds.height * 0.42))
+        let hub = Vec2(x: Double(bounds.width * 0.5), y: Double(bounds.height * 0.56))
         if previewAgent == nil || agentSpecies != preset.behaviorSpecies || agentSize != bounds.size {
             var agent = SpiderAgent(position: hub, heading: .pi * 0.5, agentIndex: 0)
-            agent.ik.reset(bodyPosition: hub, heading: .pi * 0.5, species: preset.behaviorSpecies, sizeScale: 3.0)
+            agent.ik.reset(bodyPosition: hub, heading: .pi * 0.5, species: preset.behaviorSpecies, sizeScale: 2.6)
             previewAgent = agent
             agentSpecies = preset.behaviorSpecies
             agentSize = bounds.size
@@ -155,7 +155,7 @@ private final class LivePreviewNSView: NSView {
     private func advanceAgent(dt: Double) {
         resetAgentIfNeeded()
         guard var agent = previewAgent else { return }
-        let hub = Vec2(x: Double(bounds.width * 0.5), y: Double(bounds.height * 0.42))
+        let hub = Vec2(x: Double(bounds.width * 0.5), y: Double(bounds.height * 0.56))
         let loop = phase.truncatingRemainder(dividingBy: 9.0)
         let reducedMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let walking = loop < 3.5 && !reducedMotion
@@ -172,7 +172,7 @@ private final class LivePreviewNSView: NSView {
         agent.breathPhase = phase * 2.2
         agent.lookTarget = position + Vec2.fromAngle(heading + sin(phase * 1.1) * 0.35, length: 60)
         agent.ik.update(bodyPosition: position, heading: heading, velocity: velocity,
-                        species: preset.behaviorSpecies, sizeScale: 3.0, posture: posture,
+                        species: preset.behaviorSpecies, sizeScale: 2.6, posture: posture,
                         web: nil, dt: dt)
         previewAgent = agent
     }
@@ -268,7 +268,7 @@ private struct SpiderStudioView: View {
             Divider()
             editorPane
         }
-        .frame(width: 640, height: 440)
+        .frame(width: 640, height: 470)
         .onDisappear { colorPanelCoordinator.detach() }
         .onAppear {
             if let first = viewModel.settings.customSpiders.first {
@@ -370,7 +370,7 @@ private struct SpiderStudioView: View {
             // Live Preview Stage
             ZStack(alignment: .topTrailing) {
                 LiveSpiderPreviewCanvas(preset: draft, darkBackdrop: darkPreview)
-                    .frame(height: 156)
+                    .frame(height: 128)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: 10, style: .continuous)

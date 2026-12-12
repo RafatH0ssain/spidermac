@@ -638,8 +638,10 @@ struct MenuPopoverView: View {
             ), range: 0.15...1.0)
 
             GridRow {
-                webLabel("Window-Edge Silk")
                 HStack {
+                    Text("Window-Edge Silk")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
                     Spacer()
                     Toggle("", isOn: Binding(
                         get: { viewModel.settings.windowEdgeWebbing },
@@ -650,6 +652,7 @@ struct MenuPopoverView: View {
                     .controlSize(.mini)
                 }
                 .frame(maxWidth: .infinity)
+                .gridCellColumns(2)
             }
         }
     }

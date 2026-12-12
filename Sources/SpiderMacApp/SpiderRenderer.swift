@@ -783,7 +783,7 @@ enum SpiderRenderer {
             agent: agent,
             species: preset.behaviorSpecies,
             custom: preset,
-            scale: 3.0,
+            scale: 2.6,
             elapsedTime: phase,
             in: ctx,
             isDarkMode: isDarkMode
@@ -807,7 +807,7 @@ enum SpiderRenderer {
         imageContext.scaleBy(x: pixelScale, y: pixelScale)
         imageContext.setLineCap(.round)
 
-        let hub = CGPoint(x: size.width * 0.5, y: size.height * 0.42)
+        let hub = CGPoint(x: size.width * 0.5, y: size.height * 0.56)
         let spoke = isDarkMode
             ? CGColor(srgbRed: 0.92, green: 0.95, blue: 1.0, alpha: 0.30)
             : CGColor(srgbRed: 0.18, green: 0.22, blue: 0.28, alpha: 0.30)
@@ -843,12 +843,13 @@ enum SpiderRenderer {
         }
 
         let spiralPath = CGMutablePath()
-        let maxRadius = size.height * 0.46
-        let turns = 7.0
-        let step = 0.12
-        for index in 0...Int(turns * 2.0 * .pi / step) {
-            let theta = CGFloat(index) * step
-            let radius = min(maxRadius, 14.0 + (maxRadius - 14.0) * theta / CGFloat(turns * 2.0 * .pi))
+        // Sample only at spoke angles so the spiral is straight chords between spokes, like a real orb web.
+        let maxRadius = size.height * 0.78
+        let turns = 9.0
+        let step = 2.0 * Double.pi / 12.0
+        for index in 0...Int((turns * 2.0 * .pi / step).rounded()) {
+            let theta = CGFloat(index) * CGFloat(step)
+            let radius = min(maxRadius, 20.0 + (maxRadius - 20.0) * theta / CGFloat(turns * 2.0 * .pi))
             let point = CGPoint(x: hub.x + cos(theta) * radius, y: hub.y + sin(theta) * radius)
             if index == 0 { spiralPath.move(to: point) } else { spiralPath.addLine(to: point) }
         }
