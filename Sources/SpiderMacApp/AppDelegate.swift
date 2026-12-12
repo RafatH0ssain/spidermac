@@ -434,6 +434,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             self.canvasView?.needsDisplay = true
         }
         systemBridge.registerGlobalHotkeys()
+        viewModel.unavailableHotkeys = systemBridge.unavailableHotkeys
     }
 
     /// Passive global trackpad gesture monitor so 2-finger drag, pinch, twist & double-tap work over spiders/bugs

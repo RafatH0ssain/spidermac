@@ -5,6 +5,8 @@ import SpiderCore
 final class SpiderAppViewModel: ObservableObject {
     @Published var settings: SpiderSettings
     @Published var stats: SpiderStats
+    /// Global shortcuts another app already owns (filled after hotkey registration).
+    @Published var unavailableHotkeys: [String] = []
 
     var onSettingsChanged: ((SpiderSettings) -> Void)?
     var onSpawnBug: ((BugKind?) -> Void)?
@@ -681,7 +683,7 @@ struct MenuPopoverView: View {
 }
 
 /// Custom crisp 20×20 vector spider icon tailored to each of the 5 species (and custom palettes!).
-private struct SpiderMiniIcon: View, Equatable {
+struct SpiderMiniIcon: View, Equatable {
     let species: SpiderSpecies
     var custom: CustomSpiderPreset? = nil
     @Environment(\.colorScheme) private var colorScheme
