@@ -962,11 +962,13 @@ enum SpiderRenderer {
             ctx.strokePath()
 
             if let jc = ls.jointColor, !jointPath.isEmpty {
-                let components = jc.components ?? [0, 0, 0, 1]
-                let red = components.count > 2 ? components[0] : components[0]
-                let green = components.count > 2 ? components[1] : components[0]
-                let blue = components.count > 2 ? components[2] : components[0]
-                let alpha = components.count > 3 ? components[3] : 1.0
+                // Gray colors have [white, alpha]; RGB colors have [r, g, b, a].
+                let components = jc.components ?? []
+                let gray = components.first ?? 0
+                let red = components.count > 2 ? components[0] : gray
+                let green = components.count > 2 ? components[1] : gray
+                let blue = components.count > 2 ? components[2] : gray
+                let alpha = components.count > 3 ? components[3] : (components.count == 2 ? components[1] : 1.0)
                 ctx.setFillColor(CGColor(
                     srgbRed: red * 0.82 + 0.18,
                     green: green * 0.82 + 0.18,

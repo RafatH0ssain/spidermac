@@ -117,19 +117,6 @@ final class MacOSSystemBridge {
 
     // MARK: - Notch & Active Window Anchor Detection
 
-    /// Returns the horizontal notch span in overlay-local coordinates if the screen has a MacBook camera notch.
-    static func notchAnchorSpan(for screen: NSScreen, inWindowFrame winFrame: NSRect) -> (minX: Double, maxX: Double)? {
-        guard let leftArea = screen.auxiliaryTopLeftArea,
-              let rightArea = screen.auxiliaryTopRightArea,
-              rightArea.minX > leftArea.maxX else {
-            return nil
-        }
-        let minX = Double(leftArea.maxX - winFrame.origin.x)
-        let maxX = Double(rightArea.minX - winFrame.origin.x)
-        guard maxX > minX + 20, maxX > 0, minX < Double(winFrame.width) else { return nil }
-        return (max(0, minX), min(Double(winFrame.width), maxX))
-    }
-
     /// Returns the top edge segment of the frontmost app's main window (in overlay-local coords) if it overlaps the overlay.
     static func frontmostWindowTopEdge(inWindowFrame winFrame: NSRect) -> (minX: Double, maxX: Double, y: Double)? {
         guard let frontApp = NSWorkspace.shared.frontmostApplication,
@@ -181,7 +168,7 @@ final class MacOSSystemBridge {
         for info in infoList {
             guard let ownerName = info[kCGWindowOwnerName as String] as? String else { continue }
             let layer = (info[kCGWindowLayer as String] as? Int) ?? 0
-            // macOS ScreenSharing / ControlCenter purple capture indicator or Zoom/Meet floating share toolbar
+            // macOS Screen Sharing agents, then the Zoom and Teams sharing windows below
             if ownerName == "ScreenSharingAgent" || ownerName == "screensharingd" {
                 return true
             }

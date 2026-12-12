@@ -312,15 +312,6 @@ public struct WorldSimulation: Sendable {
         syncCompanions()
     }
 
-    public mutating func clearWeb() {
-        web.clearAllStrands()
-        spider.activity = .perched
-        spider.draglineAnchor = nil
-        for i in companions.indices {
-            companions[i].agent.activity = .perched
-            companions[i].agent.draglineAnchor = nil
-        }
-    }
 
     @discardableResult
     public mutating func spawnBug(kind: BugKind? = nil) -> DesktopBug {

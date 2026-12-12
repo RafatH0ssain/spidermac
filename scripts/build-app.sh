@@ -8,12 +8,9 @@ DIST_DIR="$ROOT_DIR/dist"
 APP_BUNDLE="$DIST_DIR/$APP_NAME.app"
 VERSION="$(cat "$ROOT_DIR/VERSION")"
 
-export CLANG_MODULE_CACHE_PATH="${CLANG_MODULE_CACHE_PATH:-/tmp/spidermac-module-cache}"
-export TMPDIR="${TMPDIR:-/tmp}"
-
 echo "Building release binary..."
-swift build -c release ${SWIFTPM_FLAGS:-} --package-path "$ROOT_DIR" --cache-path /tmp/spidermac-swiftpm-cache
-BIN_DIR="$(swift build -c release ${SWIFTPM_FLAGS:-} --package-path "$ROOT_DIR" --cache-path /tmp/spidermac-swiftpm-cache --show-bin-path)"
+swift build -c release ${SWIFTPM_FLAGS:-} --package-path "$ROOT_DIR"
+BIN_DIR="$(swift build -c release ${SWIFTPM_FLAGS:-} --package-path "$ROOT_DIR" --show-bin-path)"
 BIN_PATH="$BIN_DIR/spidermac"
 if [[ ! -f "$BIN_PATH" ]]; then
   echo "Error: release binary not found at $BIN_PATH" >&2
@@ -57,7 +54,7 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
   <key>CFBundleName</key>
   <string>$APP_NAME</string>
   <key>CFBundleDisplayName</key>
-  <string>spidermac</string>
+  <string>SpiderMac</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>

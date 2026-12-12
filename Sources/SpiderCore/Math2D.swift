@@ -171,12 +171,6 @@ public enum Math2D {
         return (p.distanceSquared(to: closest), closest, t)
     }
 
-    /// Shortest distance from point `p` to line segment `a`-`b`, plus closest point on segment.
-    public static func pointToSegmentDistance(point p: Vec2, a: Vec2, b: Vec2) -> (distance: Double, closest: Vec2, t: Double) {
-        let res = pointToSegmentDistanceSquared(point: p, a: a, b: b)
-        return (sqrt(res.distanceSquared), res.closest, res.t)
-    }
-
     /// Returns true if segments p1-p2 and q1-q2 intersect.
     public static func segmentsIntersect(_ p1: Vec2, _ p2: Vec2, _ q1: Vec2, _ q2: Vec2) -> Bool {
         let r = p2 - p1

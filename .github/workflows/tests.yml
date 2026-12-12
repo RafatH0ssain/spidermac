@@ -17,3 +17,4 @@ jobs:
       - uses: actions/checkout@v4
       - run: swift build
       - run: swift test
+      - run: ./scripts/build-app.sh

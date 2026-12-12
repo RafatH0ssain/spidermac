@@ -714,7 +714,13 @@ private struct SpiderStudioView: View {
         panel.allowedContentTypes = [.png, .jpeg, .webP, .tiff]
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
-        if panel.runModal() == .OK, let url = panel.url, let img = NSImage(contentsOf: url) {
+        if panel.runModal() == .OK, let url = panel.url {
+            // Refuse huge files before decoding them on the main thread.
+            let bytes = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            guard bytes <= 20_000_000, let img = NSImage(contentsOf: url) else {
+                flashStatus("Image is too large or unreadable")
+                return
+            }
             if let png = downscaledPNGData(from: img, maxDimension: 160) {
                 draft.spritePNGData = png
                 commitDraft()

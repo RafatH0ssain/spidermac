@@ -17,3 +17,13 @@ private/
 *.xcworkspace/
 xcuserdata/
 DerivedData/
+*.dSYM/
+
+# Editors, agents and secrets
+.vscode/
+.idea/
+.claude/
+.opencode/
+*.swp
+.env
+.env.*
