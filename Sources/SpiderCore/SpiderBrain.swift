@@ -58,6 +58,7 @@ public struct SpiderAgent: Sendable {
     private var repairDelay: Double = 0
     private var venomCooldown: Double = 0
     private var quirkCooldown: Double = 3.5
+    private var socialCooldown: Double = 6.0
     private var shakeCooldown: Double = 0
     private var gentleHoverTimer: Double = 0
     private var rippleCooldown: Double = 0
@@ -423,6 +424,7 @@ public struct SpiderAgent: Sendable {
         }
         venomCooldown = max(0, venomCooldown - dt)
         quirkCooldown = max(0, quirkCooldown - dt)
+        socialCooldown = max(0, socialCooldown - dt)
         shakeCooldown = max(0, shakeCooldown - dt)
         rippleCooldown = max(0, rippleCooldown - dt)
         bioPulse = max(0, bioPulse - dt * 1.8)
@@ -530,17 +532,25 @@ public struct SpiderAgent: Sendable {
             gentleHoverTimer = max(0, gentleHoverTimer - dt * 2.0)
         }
 
-        // Keep spiders from piling up.
-        let minSeparation = 62.0 * max(0.7, settings.sizeScale)
+        // Keep spiders from piling up; curve around each other smoothly instead of ramming head-on.
+        let minSeparation = 46.0 * max(0.5, settings.sizeScale)
+        let isTaskFocused: Bool
+        switch activity {
+        case .weaving, .hunting, .pouncing, .feeding: isTaskFocused = true
+        default: isTaskFocused = false
+        }
         if !otherSpiders.isEmpty {
             var push = Vec2.zero
+            let isMovingNow = velocity.lengthSquared > 16.0
             for other in otherSpiders {
                 let diff = position - other
                 let d = diff.length
                 if d < minSeparation {
-                    let dir = d > 0.5 ? (diff / d) : Vec2.fromAngle(breathPhase * 3.1 + Double(other.x))
+                    let dir = d > 0.5 ? (diff / d) : Vec2.fromAngle(breathPhase * 3.1 + Double(agentIndex) * 2.1 + Double(other.x))
                     let strength = (minSeparation - d) / minSeparation
-                    push += dir * (strength * 145.0)
+                    // Add a subtle right-hand tangential sidestep while moving so passing spiders curve around each other.
+                    let evade = isMovingNow ? (dir + dir.perpendicular() * 0.48).normalized : dir
+                    push += evade * (strength * (isTaskFocused ? 42.0 : 115.0))
                 }
             }
             if push.lengthSquared > 1.0 {
@@ -685,11 +695,64 @@ public struct SpiderAgent: Sendable {
             webZipLineEnd = nil
             velocity = Vec2.lerp(velocity, .zero, t: min(1.0, dt * 10.0))
 
-            // Territorial species drift back to their own perch.
-            if (settings.species == .orbWeaver || settings.species == .inkMinimal) && position.distance(to: myPerch) > 48.0 && idleTimer > 1.8 {
+            // Territorial species drift back to their own perch (unless a colony-mate is resting there).
+            if (settings.species == .orbWeaver || settings.species == .inkMinimal),
+               position.distance(to: myPerch) > 48.0,
+               !isSpotOccupied(myPerch, by: otherSpiders, radius: minSeparation * 0.9),
+               idleTimer > 1.8 {
                 activity = .roaming(target: myPerch)
                 idleTimer = 0
                 break
+            }
+
+            // Colony social moments: greet, signal, or yield when a neighbor is nearby.
+            if !otherSpiders.isEmpty && !isLureActive,
+               let nearestNeighbor = otherSpiders.min(by: { $0.distanceSquared(to: position) < $1.distanceSquared(to: position) }) {
+                let neighborDist = position.distance(to: nearestNeighbor)
+                if neighborDist < minSeparation * 1.65 && socialCooldown <= 0 && idleTimer > 0.5 {
+                    socialCooldown = 11.0 + 6.0 * abs(sin(personalitySeed * 4.1 + breathPhase))
+                    let toNeighbor = (nearestNeighbor - position).angle
+                    turnToward(toNeighbor, maxRate: 10.0, dt: dt)
+                    lookTarget = nearestNeighbor
+                    switch settings.species {
+                    case .jumpingSpider:
+                        activity = .waving(timer: 1.05)
+                        idleTimer = 0
+                    case .suitSpider:
+                        if suitVariant == .classic {
+                            activity = .waving(timer: 0.95)
+                            idleTimer = 0
+                        } else {
+                            desiredFangs = 0.85
+                            if neighborDist < minSeparation * 1.15,
+                               let freeSpot = pickFreeWaypoint(from: web.patrolWaypoints, preferredIndex: agentIndex, others: otherSpiders, clearance: minSeparation * 1.25, bounds: bounds, inset: legSafeMargin) {
+                                activity = .roaming(target: freeSpot)
+                                idleTimer = 0
+                            }
+                        }
+                    case .orbWeaver:
+                        if let nodeIdx = web.nodes.min(by: { $0.position.distanceSquared(to: position) < $1.position.distanceSquared(to: position) })?.id {
+                            web.pluckNode(nodeIdx, impulse: Vec2(x: 0.9, y: -0.9))
+                        }
+                        desiredHeadTilt = 0.16
+                    case .radioactiveOrigin:
+                        bioPulse = max(bioPulse, 0.65)
+                        desiredHeadTilt = -0.14
+                    case .inkMinimal:
+                        spawnInkRipple()
+                    case .mossback:
+                        desiredFangs = 0.75
+                        if teleportsInsteadOfJumping && !reduceMotion && neighborDist < minSeparation * 1.15,
+                           let freeSpot = pickFreeWaypoint(from: web.patrolWaypoints, preferredIndex: agentIndex + 2, others: otherSpiders, clearance: minSeparation * 1.3, bounds: bounds, inset: legSafeMargin),
+                           position.distance(to: freeSpot) >= 24.0 {
+                            launchLeap(to: freeSpot, reduceMotion: reduceMotion)
+                            idleTimer = 0
+                        }
+                    }
+                    if case .waving = activity { break }
+                    if case .leaping = activity { break }
+                    if case .roaming = activity { break }
+                }
             }
 
             let awarenessRadius = max(web.webRadius * 1.5, 220)
@@ -711,6 +774,10 @@ public struct SpiderAgent: Sendable {
                     activity = .stalking(target: cursor, hopCooldown: 0.7)
                     idleTimer = 0
                 }
+            } else if let nearestNeighbor = otherSpiders.min(by: { $0.distanceSquared(to: position) < $1.distanceSquared(to: position) }),
+                      position.distance(to: nearestNeighbor) < 260 {
+                lookTarget = nearestNeighbor
+                turnToward((nearestNeighbor - position).angle, maxRate: 2.2, dt: dt)
             } else {
                 lookTarget = position + Vec2.fromAngle(heading, length: 50)
             }
@@ -726,12 +793,12 @@ public struct SpiderAgent: Sendable {
                 activity = .weaving(strandId: nextTorn, isRepair: true, phase: .movingToStart)
                 idleTimer = 0
             } else if !weavePriority && quirkCooldown <= 0 && idleTimer > 1.6 * perchedTimingFactor {
-                triggerIdleQuirk(bounds: bounds, cursor: cursor, myPerch: myPerch, settings: settings, web: web, reduceMotion: reduceMotion)
+                triggerIdleQuirk(bounds: bounds, cursor: cursor, myPerch: myPerch, otherSpiders: otherSpiders, minSeparation: minSeparation, settings: settings, web: web, reduceMotion: reduceMotion)
             } else if let nextUnbuilt = web.nextStrandToBuild(excluding: claimedStrands), idleTimer > 0.8 * perchedTimingFactor {
                 activity = .weaving(strandId: nextUnbuilt, isRepair: false, phase: .movingToStart)
                 idleTimer = 0
             } else if quirkCooldown <= 0 && idleTimer > 2.4 * perchedTimingFactor {
-                triggerIdleQuirk(bounds: bounds, cursor: cursor, myPerch: myPerch, settings: settings, web: web, reduceMotion: reduceMotion)
+                triggerIdleQuirk(bounds: bounds, cursor: cursor, myPerch: myPerch, otherSpiders: otherSpiders, minSeparation: minSeparation, settings: settings, web: web, reduceMotion: reduceMotion)
             }
 
         case .leaping(let start, let target, var progress, let duration, let arcHeight):
@@ -1021,9 +1088,10 @@ public struct SpiderAgent: Sendable {
             let safeTarget = bounds.clamped(target, inset: legSafeMargin)
             lookTarget = safeTarget
             let dist = moveSmooth(to: safeTarget, speed: profile.walkSpeed * strideBurst(dt: dt, species: settings.species), dt: dt, species: settings.species, reduceMotion: reduceMotion)
-            if dist < 10.0 {
+            let yieldedToNeighbor = dist < minSeparation * 1.4 && isSpotOccupied(safeTarget, by: otherSpiders, radius: minSeparation * 0.9)
+            if dist < 10.0 || yieldedToNeighbor {
                 velocity = .zero
-                activity = settings.species == .mossback ? .perched : .grooming(timer: 1.8)
+                activity = (settings.species == .mossback || yieldedToNeighbor) ? .perched : .grooming(timer: 1.8)
                 idleTimer = 0
                 quirkCooldown = 5.5
             }
@@ -1035,9 +1103,10 @@ public struct SpiderAgent: Sendable {
             let safeTarget = bounds.clamped(target, inset: legSafeMargin)
             lookTarget = safeTarget
             let dist = moveSmooth(to: safeTarget, speed: profile.walkSpeed * 0.85 * strideBurst(dt: dt, species: settings.species), dt: dt, species: settings.species, reduceMotion: reduceMotion)
-            if dist < 10.0 {
+            let yieldedToNeighbor = dist < minSeparation * 1.4 && isSpotOccupied(safeTarget, by: otherSpiders, radius: minSeparation * 0.9)
+            if dist < 10.0 || yieldedToNeighbor {
                 velocity = .zero
-                activity = settings.species == .mossback ? .perched : .grooming(timer: 1.6)
+                activity = (settings.species == .mossback || yieldedToNeighbor) ? .perched : .grooming(timer: 1.6)
                 idleTimer = 0
                 quirkCooldown = 6.0
             }
@@ -1133,8 +1202,9 @@ public struct SpiderAgent: Sendable {
             case .returning:
                 lookTarget = returnPoint
                 let dist = moveSmooth(to: returnPoint, speed: profile.walkSpeed * 1.2, dt: dt, species: settings.species, reduceMotion: reduceMotion)
-                if dist < 4.0 {
-                    position = returnPoint
+                let yielded = dist < minSeparation * 1.4 && isSpotOccupied(returnPoint, by: otherSpiders, radius: minSeparation * 0.9)
+                if dist < 4.0 || yielded {
+                    if !yielded { position = returnPoint }
                     velocity = .zero
                     climbFinished = true
                 }
@@ -1161,7 +1231,8 @@ public struct SpiderAgent: Sendable {
             limbPosture = .threadClimbing
             lookTarget = safeTarget
             let dist = moveSmooth(to: safeTarget, speed: profile.sprintSpeed * 1.45, dt: dt, species: settings.species, reduceMotion: reduceMotion)
-            if dist < 10.0 {
+            let yielded = dist < minSeparation * 1.4 && isSpotOccupied(safeTarget, by: otherSpiders, radius: minSeparation * 0.9)
+            if dist < 10.0 || yielded {
                 webZipLineEnd = nil
                 activity = .perched
                 idleTimer = 0
@@ -1272,7 +1343,7 @@ public struct SpiderAgent: Sendable {
             lookTarget = target
             timer -= dt
             let dist = moveSmooth(to: target, speed: profile.sprintSpeed * 0.85, dt: dt, species: settings.species, reduceMotion: reduceMotion)
-            if dist < 15.0 {
+            if dist < 15.0 || (dist < minSeparation * 1.4 && isSpotOccupied(target, by: otherSpiders, radius: minSeparation * 0.9)) {
                 velocity = .zero
                 turnToward((cursor - position).angle, maxRate: 6.0, dt: dt)
                 if distToCursor < 52 && cursorSpeed > 180 {
@@ -1780,16 +1851,59 @@ public struct SpiderAgent: Sendable {
         )
     }
 
+    private func isSpotOccupied(_ spot: Vec2, by others: [Vec2], radius: Double) -> Bool {
+        let rSq = radius * radius
+        return others.contains { $0.distanceSquared(to: spot) < rSq }
+    }
+
+    private func pickFreeWaypoint(
+        from waypoints: [Vec2],
+        preferredIndex: Int,
+        others: [Vec2],
+        clearance: Double,
+        bounds: Rect2,
+        inset: Double
+    ) -> Vec2? {
+        guard !waypoints.isEmpty else { return nil }
+        let count = waypoints.count
+        for offset in 0..<count {
+            let idx = (preferredIndex + offset) % count
+            let cand = bounds.clamped(waypoints[idx], inset: inset)
+            if !isSpotOccupied(cand, by: others, radius: clearance) {
+                return cand
+            }
+        }
+        return nil
+    }
+
     private mutating func triggerIdleQuirk(
         bounds: Rect2,
         cursor: Vec2,
         myPerch: Vec2,
+        otherSpiders: [Vec2],
+        minSeparation: Double,
         settings: SpiderSettings,
         web: WebSystem,
         reduceMotion: Bool
     ) {
         // Mix in the index so spiders of one species choose differently.
         let roll = abs(sin(breathPhase * 7.31 + personalitySeed * 5.73 + Double(position.x) * 0.03 + Double(position.y) * 0.02))
+        let safeInset = min(min(bounds.width, bounds.height) * 0.22, 14.0 * max(0.5, settings.sizeScale))
+
+        // Curious colony-mates occasionally visit a distant neighbor at a polite flanking offset.
+        if !otherSpiders.isEmpty && (settings.species == .jumpingSpider || settings.species == .suitSpider) && roll > 0.76 {
+            if let friend = otherSpiders.max(by: { $0.distanceSquared(to: position) < $1.distanceSquared(to: position) }),
+               position.distance(to: friend) > minSeparation * 2.2 {
+                let approachAngle = (position - friend).angle + (agentIndex % 2 == 0 ? 0.55 : -0.55)
+                let visitSpot = bounds.clamped(friend + Vec2.fromAngle(approachAngle, length: minSeparation * 1.25), inset: safeInset)
+                if !isSpotOccupied(visitSpot, by: otherSpiders, radius: minSeparation * 0.85) {
+                    activity = .roaming(target: visitSpot)
+                    idleTimer = 0
+                    quirkCooldown = 4.8 * perchedTimingFactor
+                    return
+                }
+            }
+        }
 
         switch settings.species {
         case .orbWeaver:

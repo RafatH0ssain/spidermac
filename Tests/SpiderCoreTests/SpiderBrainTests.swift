@@ -1049,4 +1049,35 @@ final class SpiderBrainTests: XCTestCase {
         }
         XCTAssertTrue(slowSim.bugs.bugs.isEmpty, "No bug should spawn in 3.5s when ambientBugInterval is 60s")
     }
+
+    func testTwoSpidersHeadingToSameSpotYieldWithoutDeadlock() {
+        var settings = SpiderSettings(
+            species: .orbWeaver,
+            homeCorner: .topRight,
+            ambientBugsEnabled: false
+        )
+        settings.activeRoster = [.builtIn(.orbWeaver), .builtIn(.jumpingSpider)]
+        var sim = WorldSimulation(
+            bounds: Rect2(x: 0, y: 0, width: 400, height: 400),
+            settings: settings,
+            prebuildWebFraction: 1.0
+        )
+        let contestedSpot = Vec2(x: 200, y: 200)
+        sim.spider.position = Vec2(x: 130, y: 200)
+        sim.companions[0].agent.position = Vec2(x: 270, y: 200)
+        sim.spider.activity = .roaming(target: contestedSpot)
+        sim.companions[0].agent.activity = .roaming(target: contestedSpot)
+
+        for _ in 0..<240 {
+            sim.step(dt: 1.0 / 60.0)
+        }
+
+        let primaryStillRoaming: Bool
+        if case .roaming(let t) = sim.spider.activity, t == contestedSpot { primaryStillRoaming = true } else { primaryStillRoaming = false }
+        let companionStillRoaming: Bool
+        if case .roaming(let t) = sim.companions[0].agent.activity, t == contestedSpot { companionStillRoaming = true } else { companionStillRoaming = false }
+
+        XCTAssertFalse(primaryStillRoaming && companionStillRoaming, "Both spiders should not remain deadlocked roaming toward the exact same spot")
+        XCTAssertGreaterThan(sim.spider.position.distance(to: sim.companions[0].agent.position), 20.0)
+    }
 }
