@@ -87,6 +87,21 @@ final class SpiderAppViewModel: ObservableObject {
         }
     }
 
+    func setSlot(_ slot: SpiderSlot, at index: Int) {
+        let sp = slot.resolvedSpecies(in: settings.customSpiders)
+        preferredSlotBySpecies[sp] = slot
+        update { s in
+            if s.activeRoster.indices.contains(index) {
+                s.activeRoster[index] = slot
+            } else if s.activeRoster.count < 3 {
+                s.activeRoster.append(slot)
+            } else {
+                s.activeRoster[s.activeRoster.count - 1] = slot
+            }
+            self.syncRosterFields(&s)
+        }
+    }
+
     func removeSlot(at index: Int) {
         guard settings.activeRoster.count > 1, settings.activeRoster.indices.contains(index) else { return }
         update { s in

@@ -30,7 +30,7 @@ final class SpiderStudioWindowController: NSObject, NSWindowDelegate {
         win.title = "Spider Studio"
         win.styleMask = [.titled, .closable, .miniaturizable]
         win.titlebarAppearsTransparent = false
-        win.setContentSize(NSSize(width: 640, height: 470))
+        win.setContentSize(NSSize(width: 660, height: 448))
         win.center()
         win.isReleasedWhenClosed = false
         win.delegate = self
@@ -269,11 +269,11 @@ private struct SpiderStudioView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            sidebar
+            leftRail
             Divider()
-            editorPane
+            inspectorPane
         }
-        .frame(width: 640, height: 470)
+        .frame(width: 660, height: 448)
         .onDisappear { colorPanelCoordinator.detach() }
         .onAppear {
             if let first = viewModel.settings.customSpiders.first {
@@ -287,163 +287,190 @@ private struct SpiderStudioView: View {
         }
     }
 
-    // MARK: - Sidebar
+    // MARK: - Left Rail (Live Preview + Saved Spiders)
 
-    private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("Custom Spiders")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Button {
-                    createNewSpider()
-                } label: {
-                    Image(systemName: "plus")
-                        .font(.system(size: 11, weight: .semibold))
-                        .frame(width: 22, height: 22)
-                        .background(RoundedRectangle(cornerRadius: 5).fill(Color.primary.opacity(0.08)))
-                }
-                .buttonStyle(.plain)
-                .help("Create new custom spider")
-                .accessibilityLabel("Create new custom spider")
-            }
-            .padding(.horizontal, 12)
-            .padding(.top, 12)
-
-            ScrollView {
-                VStack(spacing: 3) {
-                    ForEach(viewModel.settings.customSpiders) { preset in
-                        let isSelected = preset.id == selectedId
-                        Button {
-                            selectPreset(preset)
-                        } label: {
-                            HStack(spacing: 8) {
-                                SpiderMiniIcon(species: preset.behaviorSpecies, custom: preset)
-                                    .equatable()
-                                    .frame(width: 22, height: 22)
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(preset.name)
-                                        .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
-                                        .lineLimit(1)
-                                    Text(preset.behaviorSpecies.displayName)
-                                        .font(.system(size: 10))
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
-                                }
-                                Spacer()
-                            }
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 6)
-                            .background(
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .fill(isSelected ? Color.accentColor.opacity(0.16) : Color.clear)
-                            )
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal, 8)
-            }
-
-            Divider()
-
-            HStack(spacing: 6) {
-                Button("Import JSON") {
-                    importFromFile()
-                }
-                .controlSize(.small)
-
-                Button("Paste") {
-                    importFromClipboard()
-                }
-                .controlSize(.small)
-                .help("Import spider preset JSON from clipboard")
-            }
-            .padding(.horizontal, 10)
-            .padding(.bottom, 10)
-        }
-        .frame(width: 180)
-        .background(Color(nsColor: .controlBackgroundColor).opacity(0.55))
-    }
-
-    // MARK: - Editor
-
-    private var editorPane: some View {
+    private var leftRail: some View {
         VStack(alignment: .leading, spacing: 12) {
-            ZStack(alignment: .topTrailing) {
+            ZStack {
                 LiveSpiderPreviewCanvas(preset: draft, darkBackdrop: darkPreview)
-                    .frame(height: 128)
+                    .frame(height: 196)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
                             .stroke(Color.primary.opacity(0.10), lineWidth: 1)
                     )
 
-                Button {
-                    darkPreview.toggle()
-                } label: {
-                    Image(systemName: darkPreview ? "sun.max" : "moon")
-                        .font(.system(size: 13, weight: .medium))
-                        .frame(width: 28, height: 28)
-                        .background(.regularMaterial, in: Circle())
+                VStack {
+                    HStack {
+                        Spacer()
+                        Button {
+                            darkPreview.toggle()
+                        } label: {
+                            Text(darkPreview ? "Dark" : "Light")
+                                .font(.system(size: 10, weight: .medium))
+                                .padding(.horizontal, 8)
+                                .frame(height: 20)
+                                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                        .help("Toggle Light / Dark preview backdrop")
+                    }
+                    Spacer()
+                    HStack {
+                        Text("\(draft.name.isEmpty ? "Untitled" : draft.name) • \(draft.behaviorSpecies.displayName)")
+                            .font(.system(size: 10))
+                            .foregroundStyle(darkPreview ? Color.white.opacity(0.65) : Color.black.opacity(0.60))
+                            .lineLimit(1)
+                        Spacer()
+                    }
                 }
-                .buttonStyle(.plain)
                 .padding(8)
-                .help("Toggle Light / Dark preview backdrop")
-                .accessibilityLabel("Toggle Light / Dark preview backdrop")
+            }
+            .frame(height: 196)
+
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("Saved Spiders")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Menu("Import") {
+                        Button("Import JSON File…") { importFromFile() }
+                        Button("Paste JSON") { importFromClipboard() }
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.tertiary)
+                    .fixedSize()
+
+                    Menu("Export") {
+                        Button("Copy JSON") { copyJSONToClipboard() }
+                        Button("Export to File…") { exportToFile() }
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.tertiary)
+                    .fixedSize()
+                }
+
+                ScrollView {
+                    VStack(spacing: 4) {
+                        ForEach(viewModel.settings.customSpiders) { preset in
+                            let isSelected = preset.id == selectedId
+                            Button {
+                                selectPreset(preset)
+                            } label: {
+                                HStack(spacing: 8) {
+                                    SpiderMiniIcon(species: preset.behaviorSpecies, custom: preset)
+                                        .equatable()
+                                        .frame(width: 20, height: 20)
+                                    Text(preset.name)
+                                        .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
+                                        .lineLimit(1)
+                                    Spacer()
+                                }
+                                .padding(.horizontal, 8)
+                                .frame(height: 30)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                        .fill(Color.primary.opacity(isSelected ? 0.12 : 0.04))
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                        .stroke(isSelected ? Color.accentColor.opacity(0.75) : Color.clear, lineWidth: 1)
+                                )
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+
+                        Button {
+                            createNewSpider()
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "plus")
+                                    .font(.system(size: 10, weight: .semibold))
+                                Text("New Spider")
+                                    .font(.system(size: 11.5, weight: .medium))
+                            }
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 28)
+                            .background(
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .fill(Color.primary.opacity(0.03))
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .strokeBorder(Color.primary.opacity(0.16), style: StrokeStyle(lineWidth: 0.9, dash: [3, 3]))
+                            )
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .frame(width: 244)
+        .background(Color(nsColor: .controlBackgroundColor).opacity(0.45))
+    }
+
+    // MARK: - Right Inspector (Strictly Aligned 72pt Labels)
+
+    private var inspectorPane: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Text("Name")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 68, alignment: .leading)
+                TextField("Spider name", text: Binding(
+                    get: { draft.name },
+                    set: { val in
+                        guard draft.name != val else { return }
+                        draft.name = val
+                        nameCommitPending = true
+                    }
+                ))
+                .textFieldStyle(.roundedBorder)
+                .controlSize(.small)
+                .focused($nameFocused)
+                .onSubmit {
+                    if nameCommitPending {
+                        commitDraft()
+                        nameCommitPending = false
+                    }
+                }
+                .onChange(of: nameFocused) { _, focused in
+                    if !focused && nameCommitPending {
+                        commitDraft()
+                        nameCommitPending = false
+                    }
+                }
             }
 
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Name")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                    TextField("Spider name", text: Binding(
-                        get: { draft.name },
-                        set: { val in
-                            guard draft.name != val else { return }
-                            draft.name = val
-                            nameCommitPending = true
-                        }
-                    ))
-                    .textFieldStyle(.roundedBorder)
-                    .controlSize(.small)
-                    .focused($nameFocused)
-                    .onSubmit {
-                        if nameCommitPending {
-                            commitDraft()
-                            nameCommitPending = false
-                        }
+            HStack(spacing: 8) {
+                Text("Behavior")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 68, alignment: .leading)
+                Picker("", selection: Binding(
+                    get: { draft.behaviorSpecies },
+                    set: { sp in
+                        draft.behaviorSpecies = sp
+                        commitDraft()
                     }
-                    .onChange(of: nameFocused) { _, focused in
-                        if !focused && nameCommitPending {
-                            commitDraft()
-                            nameCommitPending = false
-                        }
+                )) {
+                    ForEach(SpiderSpecies.allCases) { sp in
+                        Text(sp.displayName).tag(sp)
                     }
                 }
-
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Behavior & Ability")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                    Picker("", selection: Binding(
-                        get: { draft.behaviorSpecies },
-                        set: { sp in
-                            draft.behaviorSpecies = sp
-                            commitDraft()
-                        }
-                    )) {
-                        ForEach(SpiderSpecies.allCases) { sp in
-                            Text(sp.displayName).tag(sp)
-                        }
-                    }
-                    .labelsHidden()
-                    .controlSize(.small)
-                }
-                .frame(width: 175)
+                .labelsHidden()
+                .controlSize(.small)
+                .frame(maxWidth: .infinity)
             }
 
             Picker("", selection: $appearanceTab) {
@@ -466,14 +493,23 @@ private struct SpiderStudioView: View {
             Divider()
 
             HStack(spacing: 8) {
-                Menu {
-                    Button("Copy JSON") { copyJSONToClipboard() }
-                    Button("Export to File…") { exportToFile() }
-                } label: {
-                    Label("Share", systemImage: "square.and.arrow.up")
+                if let sel = selectedId, viewModel.settings.customSpiders.contains(where: { $0.id == sel }) {
+                    Button {
+                        deleteSelected()
+                    } label: {
+                        Text("Delete")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(.red)
+                            .padding(.horizontal, 12)
+                            .frame(height: 26)
+                            .background(
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .fill(Color.red.opacity(0.14))
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .help("Delete spider")
                 }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
 
                 if let statusBanner {
                     Text(statusBanner)
@@ -484,28 +520,31 @@ private struct SpiderStudioView: View {
 
                 Spacer()
 
-                if let sel = selectedId, viewModel.settings.customSpiders.contains(where: { $0.id == sel }) {
-                    Button(role: .destructive) {
-                        deleteSelected()
-                    } label: {
-                        Image(systemName: "trash")
-                    }
-                    .controlSize(.small)
-                    .help("Delete spider")
-                    .accessibilityLabel("Delete spider")
-                }
-
-                Button("Spawn on Desktop") {
+                Button {
                     commitDraft()
-                    viewModel.selectSlot(.custom(draft.id))
-                    flashStatus("Spawned \(draft.name)")
+                    if viewModel.settings.activeRoster.count < 3 && !viewModel.settings.activeRoster.contains(.custom(draft.id)) {
+                        viewModel.setSlot(.custom(draft.id), at: viewModel.settings.activeRoster.count)
+                    } else {
+                        viewModel.selectSlot(.custom(draft.id))
+                    }
+                    flashStatus("Added \(draft.name)")
+                } label: {
+                    Text("Add to Colony")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
+                        .frame(height: 26)
+                        .background(
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .fill(Color.accentColor)
+                        )
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
+                .buttonStyle(.plain)
                 .keyboardShortcut(.defaultAction)
             }
         }
         .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     private var proceduralControls: some View {
@@ -531,69 +570,104 @@ private struct SpiderStudioView: View {
                 .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.06)))
             }
 
-            HStack(spacing: 12) {
-                colorSwatch("Body", rgb: Binding(get: { draft.bodyColor }, set: { draft.bodyColor = $0 }))
-                colorSwatch("Abdomen", rgb: Binding(get: { draft.abdomenColor }, set: { draft.abdomenColor = $0 }))
-                colorSwatch("Legs", rgb: Binding(get: { draft.legColor }, set: { draft.legColor = $0 }))
-                colorSwatch("Accent", rgb: Binding(get: { draft.accentColor }, set: { draft.accentColor = $0 }))
-                colorSwatch("Eyes", rgb: Binding(get: { draft.eyeColor }, set: { draft.eyeColor = $0 }))
-            }
-
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Back Marking")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                    Picker("", selection: Binding(
-                        get: { draft.marking },
-                        set: { m in draft.marking = m; commitDraft() }
-                    )) {
-                        ForEach(CustomMarking.allCases) { m in
-                            Text(m.displayName).tag(m)
-                        }
-                    }
-                    .labelsHidden()
-                    .controlSize(.small)
-                }
-
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Leg Style")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                    Picker("", selection: Binding(
-                        get: { draft.legSilhouette },
-                        set: { s in draft.legSilhouette = s; commitDraft() }
-                    )) {
-                        ForEach(CustomLegSilhouette.allCases) { s in
-                            Text(s.displayName).tag(s)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .controlSize(.small)
-                }
-            }
-
-            VStack(alignment: .leading, spacing: 5) {
-                Text("Start from")
-                    .font(.system(size: 11, weight: .semibold))
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Colors")
+                    .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(.secondary)
+
+                HStack(spacing: 8) {
+                    colorSwatch("Body", rgb: Binding(get: { draft.bodyColor }, set: { draft.bodyColor = $0 }))
+                        .frame(maxWidth: .infinity)
+                    colorSwatch("Abdomen", rgb: Binding(get: { draft.abdomenColor }, set: { draft.abdomenColor = $0 }))
+                        .frame(maxWidth: .infinity)
+                    colorSwatch("Legs", rgb: Binding(get: { draft.legColor }, set: { draft.legColor = $0 }))
+                        .frame(maxWidth: .infinity)
+                    colorSwatch("Accent", rgb: Binding(get: { draft.accentColor }, set: { draft.accentColor = $0 }))
+                        .frame(maxWidth: .infinity)
+                    colorSwatch("Eyes", rgb: Binding(get: { draft.eyeColor }, set: { draft.eyeColor = $0 }))
+                        .frame(maxWidth: .infinity)
+                }
+            }
+
+            HStack(alignment: .top, spacing: 8) {
+                Text("Marking")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 68, alignment: .leading)
+                    .padding(.top, 3)
+
+                let cols = [GridItem(.flexible(), spacing: 5), GridItem(.flexible(), spacing: 5), GridItem(.flexible(), spacing: 5)]
+                LazyVGrid(columns: cols, spacing: 5) {
+                    ForEach(CustomMarking.allCases) { m in
+                        let selected = draft.marking == m
+                        Button {
+                            draft.marking = m
+                            commitDraft()
+                        } label: {
+                            Text(m.displayName)
+                                .font(.system(size: 10.5, weight: selected ? .semibold : .regular))
+                                .foregroundStyle(selected ? .white : .primary)
+                                .lineLimit(1)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 22)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                        .fill(selected ? Color.accentColor : Color.primary.opacity(0.07))
+                                )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            HStack(spacing: 8) {
+                Text("Legs")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 68, alignment: .leading)
+
                 HStack(spacing: 5) {
+                    ForEach(CustomLegSilhouette.allCases) { s in
+                        let selected = draft.legSilhouette == s
+                        Button {
+                            draft.legSilhouette = s
+                            commitDraft()
+                        } label: {
+                            Text(s.displayName)
+                                .font(.system(size: 11, weight: selected ? .semibold : .regular))
+                                .foregroundStyle(selected ? .white : .primary)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 22)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                        .fill(selected ? Color.accentColor : Color.primary.opacity(0.07))
+                                )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            HStack(spacing: 8) {
+                Text("Start from")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 68, alignment: .leading)
+
+                HStack(spacing: 4) {
                     ForEach(SpiderSpecies.allCases) { species in
                         Button {
                             applyStartFrom(species)
                         } label: {
-                            VStack(spacing: 2) {
-                                SpiderMiniIcon(species: species)
-                                    .equatable()
-                                    .frame(width: 20, height: 20)
-                                Text(String(species.displayName.split(separator: " ").first ?? "Spider"))
-                                    .font(.system(size: 10))
-                                    .lineLimit(1)
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 4)
-                            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
+                            SpiderMiniIcon(species: species)
+                                .equatable()
+                                .frame(width: 18, height: 18)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 26)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                        .fill(Color.primary.opacity(0.06))
+                                )
                         }
                         .buttonStyle(.plain)
                         .help("Start from \(species.displayName)")
