@@ -95,6 +95,7 @@ public struct WorldSimulation: Sendable {
             primaryCustomId = nil
         }
         spider.teleportsInsteadOfJumping = (primaryCustomId == CustomSpiderPreset.enderBlockyID)
+        spider.spitsBlockyVenom = (primaryCustomId == CustomSpiderPreset.caveBlockyID)
         spider.suitVariant = Self.suitVariant(for: primaryCustomId)
 
         let desiredCompanions: [(species: SpiderSpecies, customId: UUID?)] = resolvedSlots.dropFirst().map { slot in
@@ -119,6 +120,7 @@ public struct WorldSimulation: Sendable {
             let h = Math2D.normalizeAngle(settings.homeCorner.inwardDiagonal.angle + Double(idx) * 0.85)
             var agent = SpiderAgent(position: wp, heading: h, agentIndex: idx)
             agent.teleportsInsteadOfJumping = (entry.customId == CustomSpiderPreset.enderBlockyID)
+            agent.spitsBlockyVenom = (entry.customId == CustomSpiderPreset.caveBlockyID)
             agent.suitVariant = Self.suitVariant(for: entry.customId)
             agent.ik.reset(
                 bodyPosition: wp,

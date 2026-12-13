@@ -287,7 +287,7 @@ public struct CustomSpiderPreset: Equatable, Identifiable, Codable, Sendable {
             legSilhouette: .slender
         ),
         CustomSpiderPreset(
-            id: UUID(uuidString: "10000000-0000-0000-0000-000000000601")!,
+            id: CustomSpiderPreset.caveBlockyID,
             name: "Cave",
             behaviorSpecies: .mossback,
             bodyColor: RGBColor(r: 0.11, g: 0.33, b: 0.39),
@@ -314,6 +314,7 @@ public struct CustomSpiderPreset: Equatable, Identifiable, Codable, Sendable {
 
     public static let symbioteSuitID = UUID(uuidString: "10000000-0000-0000-0000-000000000501")!
     public static let stealthCrimsonSuitID = UUID(uuidString: "10000000-0000-0000-0000-000000000502")!
+    public static let caveBlockyID = UUID(uuidString: "10000000-0000-0000-0000-000000000601")!
     public static let enderBlockyID = UUID(uuidString: "10000000-0000-0000-0000-000000000602")!
 
     public static func resolve(id: UUID, in userPresets: [CustomSpiderPreset]) -> CustomSpiderPreset? {

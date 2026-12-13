@@ -30,6 +30,8 @@ public struct SpiderAgent: Sendable {
     public var bioPulse: Double = 0
     /// When true (Ender Blocky), vanishes and reappears with purple particles instead of jumping.
     public var teleportsInsteadOfJumping: Bool = false
+    /// When true (Cave Blocky), spits Minecraft-style pixelated poison droplets at threats.
+    public var spitsBlockyVenom: Bool = false
     /// Distinguishes Classic Suit, Symbiote Black, and Stealth Crimson behaviors.
     public var suitVariant: SuitVariant = .classic
     /// 1.0 = fully visible, ~0.12 = Stealth Crimson active camouflage.
@@ -362,6 +364,11 @@ public struct SpiderAgent: Sendable {
                 let blinkAngle = heading + .pi * 0.65 + sin(breathPhase * 3.7) * 0.9
                 let dest = bounds.clamped(position + Vec2.fromAngle(blinkAngle, length: 95), inset: 48)
                 launchLeap(to: dest, reduceMotion: reduceMotion)
+            } else if spitsBlockyVenom {
+                var dummyStats = SpiderStats()
+                let ahead = bounds.clamped(position + Vec2.fromAngle(heading, length: 120), inset: 32)
+                fireVenom(at: ahead, stats: &dummyStats)
+                fangSpread = 1.0
             } else {
                 web.shakeWebDefense(intensity: 2.0)
                 headTurnTimer = 0.12
@@ -576,8 +583,8 @@ public struct SpiderAgent: Sendable {
             activity = .pendulumSwing(anchor: swingAnchor, ropeLength: rope, timer: 1.4)
         }
 
-        // Radioactive Origin spits when the cursor gets close or tears the web.
-        if !reduceMotion && !isLureActive && profile.shootsVenom && venomCooldown <= 0 {
+        // Radioactive Origin and Cave Blocky spit venom when the cursor gets close or tears the web.
+        if !reduceMotion && !isLureActive && (profile.shootsVenom || spitsBlockyVenom) && venomCooldown <= 0 {
             let toreWeb = vibrations.contains(where: { $0.source == .tear })
             let threateningWeb = distCursorToHub < web.webRadius * 0.65 && cursorSpeed > 180
             if toreWeb || threateningWeb {

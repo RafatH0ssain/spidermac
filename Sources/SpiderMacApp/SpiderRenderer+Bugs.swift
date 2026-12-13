@@ -435,6 +435,10 @@ extension SpiderRenderer {
     }
 
     static func drawVenom(agent: SpiderAgent, in ctx: CGContext) {
+        if agent.spitsBlockyVenom {
+            drawBlockyVenom(agent: agent, in: ctx)
+            return
+        }
         for proj in agent.venomProjectiles {
             let p = proj.position
             let tail = p - proj.velocity.normalized * 8.0
@@ -459,6 +463,64 @@ extension SpiderRenderer {
             ctx.setFillColor(CGColor(srgbRed: 0.42, green: 1.0, blue: 0.64, alpha: CGFloat(0.75 * alpha)))
             ctx.fillEllipse(in: CGRect(x: splat.position.x - r, y: splat.position.y - r, width: r * 2.0, height: r * 2.0))
         }
+    }
+
+    /// Minecraft-style pixelated poison cubes and stepped pixel splatters for Cave Blocky.
+    private static func drawBlockyVenom(agent: SpiderAgent, in ctx: CGContext) {
+        guard !agent.venomProjectiles.isEmpty || !agent.venomSplatters.isEmpty else { return }
+        ctx.saveGState()
+        ctx.setShouldAntialias(false)
+
+        let darkRim = CGColor(srgbRed: 0.12, green: 0.30, blue: 0.08, alpha: 0.96)
+        let poisonMid = CGColor(srgbRed: 0.34, green: 0.72, blue: 0.20, alpha: 0.98)
+        let poisonBright = CGColor(srgbRed: 0.64, green: 0.96, blue: 0.30, alpha: 0.98)
+
+        for proj in agent.venomProjectiles {
+            let p = proj.position
+            let dir = proj.velocity.normalized
+            // Pixel trail blocks behind the poison cube.
+            for step in [1, 2] {
+                let tp = p - dir * Double(step * 6)
+                let sz: CGFloat = step == 1 ? 3.5 : 2.5
+                ctx.setFillColor(CGColor(srgbRed: 0.36, green: 0.78, blue: 0.22, alpha: step == 1 ? 0.72 : 0.45))
+                ctx.fill(CGRect(x: CGFloat(tp.x) - sz * 0.5, y: CGFloat(tp.y) - sz * 0.5, width: sz, height: sz))
+            }
+
+            // Main 6x6 Minecraft poison cube with 1px dark rim and bright top-left highlight pixel.
+            let x = CGFloat(p.x).rounded()
+            let y = CGFloat(p.y).rounded()
+            ctx.setFillColor(darkRim)
+            ctx.fill(CGRect(x: x - 4.0, y: y - 4.0, width: 8.0, height: 8.0))
+            ctx.setFillColor(poisonMid)
+            ctx.fill(CGRect(x: x - 3.0, y: y - 3.0, width: 6.0, height: 6.0))
+            ctx.setFillColor(poisonBright)
+            ctx.fill(CGRect(x: x - 2.0, y: y, width: 2.5, height: 2.5))
+        }
+
+        for splat in agent.venomSplatters {
+            let a = CGFloat(Math2D.clamp(splat.life / max(0.01, splat.maxLife), min: 0, max: 1))
+            let cell = max(2.2, CGFloat(splat.radius) * 0.48)
+            let cx = CGFloat(splat.position.x).rounded()
+            let cy = CGFloat(splat.position.y).rounded()
+
+            // Stepped pixel cross puddle + tiny floating poison particle pixel.
+            ctx.setFillColor(CGColor(srgbRed: 0.14, green: 0.36, blue: 0.10, alpha: 0.78 * a))
+            ctx.fill(CGRect(x: cx - cell * 1.5, y: cy - cell * 0.5, width: cell * 3.0, height: cell))
+            ctx.fill(CGRect(x: cx - cell * 0.5, y: cy - cell * 1.5, width: cell, height: cell * 3.0))
+
+            ctx.setFillColor(CGColor(srgbRed: 0.38, green: 0.78, blue: 0.22, alpha: 0.90 * a))
+            ctx.fill(CGRect(x: cx - cell, y: cy - cell, width: cell * 2.0, height: cell * 2.0))
+
+            ctx.setFillColor(CGColor(srgbRed: 0.68, green: 0.98, blue: 0.34, alpha: 0.92 * a))
+            ctx.fill(CGRect(x: cx - cell * 0.5, y: cy, width: cell * 0.85, height: cell * 0.85))
+
+            // Rising potion-bubble pixel drifting slightly upward as it fades.
+            let rise = (1.0 - a) * 9.0
+            ctx.setFillColor(CGColor(srgbRed: 0.56, green: 0.94, blue: 0.28, alpha: 0.80 * a))
+            ctx.fill(CGRect(x: cx + cell * 0.8, y: cy + cell + rise, width: cell * 0.75, height: cell * 0.75))
+        }
+
+        ctx.restoreGState()
     }
 
     @MainActor static func drawFireflyLure(at pt: Vec2, time: Double, in ctx: CGContext) {
