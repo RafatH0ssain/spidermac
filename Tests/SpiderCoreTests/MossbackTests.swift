@@ -247,4 +247,37 @@ final class MossbackTests: XCTestCase {
         XCTAssertEqual(sim.spider.position.distance(to: target), 0, accuracy: 0.5)
         XCTAssertFalse(sim.spider.isVanished)
     }
+
+    func testEnderBlockyAndOrbWeaverCatchCornerPreyWithoutStalling() {
+        var enderSettings = SpiderSettings(
+            species: .mossback,
+            homeCorner: .topRight,
+            sizeScale: 1.5,
+            ambientBugsEnabled: false
+        )
+        enderSettings.activeRoster = [.custom(CustomSpiderPreset.enderBlockyID)]
+        var enderSim = WorldSimulation(bounds: screen, settings: enderSettings, prebuildWebFraction: 1.0)
+        let cornerBug = enderSim.spawnBug(kind: .moth)
+        enderSim.bugs.beginDrag(id: cornerBug.id, at: Vec2(x: 396, y: 396))
+        _ = enderSim.bugs.endDrag(id: cornerBug.id, web: &enderSim.web)
+        for _ in 0..<240 {
+            enderSim.step(dt: 1.0 / 60.0)
+            if enderSim.stats.bugsCaught > 0 { break }
+        }
+        XCTAssertEqual(enderSim.stats.bugsCaught, 1, "Ender Blocky should catch corner prey instead of teleport-looping")
+
+        var orbSim = WorldSimulation(
+            bounds: screen,
+            settings: SpiderSettings(species: .orbWeaver, homeCorner: .topRight, sizeScale: 1.4, ambientBugsEnabled: false),
+            prebuildWebFraction: 1.0
+        )
+        let orbBug = orbSim.spawnBug(kind: .gnat)
+        orbSim.bugs.beginDrag(id: orbBug.id, at: Vec2(x: 396, y: 396))
+        _ = orbSim.bugs.endDrag(id: orbBug.id, web: &orbSim.web)
+        for _ in 0..<600 {
+            orbSim.step(dt: 1.0 / 60.0)
+            if orbSim.stats.bugsCaught > 0 { break }
+        }
+        XCTAssertEqual(orbSim.stats.bugsCaught, 1, "Orb Weaver should catch prey trapped in the screen corner")
+    }
 }

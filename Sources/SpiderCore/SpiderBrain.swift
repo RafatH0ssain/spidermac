@@ -305,7 +305,7 @@ public struct SpiderAgent: Sendable {
 
     /// Starts an idle trip up the nearer vertical edge.
     public mutating func startWallClimb(bounds: Rect2, returnPoint: Vec2? = nil, sizeScale: Double = 1.0) {
-        let margin = min(min(bounds.width, bounds.height) * 0.22, 42.0 * max(0.5, sizeScale))
+        let margin = min(min(bounds.width, bounds.height) * 0.22, 16.0 * max(0.5, sizeScale))
         let leftDistance = abs(position.x - bounds.minX)
         let rightDistance = abs(position.x - bounds.maxX)
         let edgeX = leftDistance <= rightDistance ? bounds.minX + margin : bounds.maxX - margin
@@ -505,7 +505,7 @@ public struct SpiderAgent: Sendable {
         let effectiveCuriosity = Math2D.clamp((settings.curiosity + profile.curiosityBias) * 0.5, min: 0.05, max: 1.0)
         let fleeSpeedThreshold = Math2D.lerp(820.0, 380.0, t: profile.shynessBias * (1.15 - settings.curiosity * 0.5))
         let dangerRadius = 82.0 * settings.sizeScale
-        let legSafeMargin = min(min(bounds.width, bounds.height) * 0.22, 42.0 * max(0.5, settings.sizeScale))
+        let legSafeMargin = min(min(bounds.width, bounds.height) * 0.22, 14.0 * max(0.5, settings.sizeScale))
 
         // Only greet the cursor from a calm state.
         let canGreet: Bool
@@ -760,23 +760,32 @@ public struct SpiderAgent: Sendable {
             }
 
             if teleportsInsteadOfJumping {
+                let clampedTarget = bounds.clamped(target, inset: legSafeMargin)
                 if previousProgress < 0 {
+                    if clampedTarget.distance(to: start) < 18.0 {
+                        hopOffset = 0
+                        velocity = .zero
+                        activity = .perched
+                        idleTimer = 0
+                        quirkCooldown = 4.5
+                        break
+                    }
                     spawnEnderBurst(at: start, scale: settings.sizeScale)
                 }
                 hopOffset = 0
                 velocity = .zero
                 if progress >= 1.0 {
-                    position = target
-                    heading = (target - start).lengthSquared > 1 ? (target - start).angle : heading
+                    position = clampedTarget
+                    heading = (clampedTarget - start).lengthSquared > 1 ? (clampedTarget - start).angle : heading
                     abdomenAngle = heading
                     ik.reset(bodyPosition: position, heading: heading, species: settings.species, sizeScale: settings.sizeScale, web: web)
                     displayPose = nil
-                    spawnEnderBurst(at: target, scale: settings.sizeScale)
+                    spawnEnderBurst(at: clampedTarget, scale: settings.sizeScale)
                     activity = .perched
                     idleTimer = 0
                     quirkCooldown = 4.5
                 } else {
-                    activity = .leaping(start: start, target: target, progress: progress, duration: duration, arcHeight: arcHeight)
+                    activity = .leaping(start: start, target: clampedTarget, progress: progress, duration: duration, arcHeight: arcHeight)
                 }
                 break
             }
@@ -828,12 +837,13 @@ public struct SpiderAgent: Sendable {
             }
 
             if teleportsInsteadOfJumping && !reduceMotion {
-                if previousProgress < 0 {
+                let isShortStrike = start.distance(to: target) < 20.0
+                if !isShortStrike && previousProgress < 0 {
                     spawnEnderBurst(at: start, scale: settings.sizeScale)
                 }
                 hopOffset = 0
                 velocity = .zero
-                if progress < 1.0 {
+                if !isShortStrike && progress < 1.0 {
                     activity = .pouncing(bugId: bugId, start: start, target: target, progress: progress, duration: duration, arcHeight: arcHeight, hitCount: hitCount)
                     break
                 }
@@ -844,7 +854,9 @@ public struct SpiderAgent: Sendable {
                 }
                 ik.reset(bodyPosition: position, heading: heading, species: settings.species, sizeScale: settings.sizeScale, web: web)
                 displayPose = nil
-                spawnEnderBurst(at: target, scale: settings.sizeScale)
+                if !isShortStrike {
+                    spawnEnderBurst(at: target, scale: settings.sizeScale)
+                }
             } else {
                 limbPosture = reduceMotion ? .normal : .leaping
                 ik.leapProgress = progress
@@ -862,7 +874,8 @@ public struct SpiderAgent: Sendable {
             hopOffset = 0
             velocity = .zero
             let hitReach = max(36.0, Self.mouthReach(species: settings.species, scale: settings.sizeScale) + 14.0)
-            guard position.distance(to: bug.position) <= hitReach else {
+            let clampedBugPos = bounds.clamped(bug.position, inset: legSafeMargin)
+            guard position.distance(to: bug.position) <= hitReach || position.distance(to: clampedBugPos) <= hitReach else {
                 activity = .hunting(bugId: bugId, wrapProgress: 0)
                 break
             }
@@ -1633,12 +1646,13 @@ public struct SpiderAgent: Sendable {
         case .homing(var rest, let legs):
             draglineAnchor = nil
             webZipLineEnd = nil
-            lookTarget = myPerch
-            let homeward = myPerch - position
+            let reachablePerch = bounds.clamped(myPerch, inset: legSafeMargin)
+            lookTarget = reachablePerch
+            let homeward = reachablePerch - position
             let distance = homeward.length
             if distance < 80 {
                 isHeadingHome = false
-                activity = .roaming(target: myPerch)
+                activity = .roaming(target: reachablePerch)
                 break
             }
             // Carry on from the throw for a moment, then line up.
@@ -1653,7 +1667,7 @@ public struct SpiderAgent: Sendable {
             homingLegs = legs + 1
             velocity = .zero
             if reduceMotion {
-                activity = .roaming(target: myPerch)
+                activity = .roaming(target: reachablePerch)
                 break
             }
             // Pull itself along a thread, then jump, a little off the straight line each time.
@@ -1662,6 +1676,11 @@ public struct SpiderAgent: Sendable {
             let drift = reach < distance ? sin(personalitySeed * 5.0 + Double(legs) * 2.1) * 34.0 : 0
             let direction = homeward / distance
             let target = bounds.clamped(position + direction * reach + direction.perpendicular() * drift, inset: legSafeMargin)
+            if position.distance(to: target) <= 18.0 {
+                isHeadingHome = false
+                activity = .roaming(target: reachablePerch)
+                break
+            }
             if pulling {
                 activity = .webZipping(target: target)
             } else {
@@ -1841,13 +1860,14 @@ public struct SpiderAgent: Sendable {
         case .mossback:
             // Ender Blocky occasionally vanishes and reappears across the web like an Enderman.
             if teleportsInsteadOfJumping && !reduceMotion && roll < 0.48 {
+                let margin = min(min(bounds.width, bounds.height) * 0.22, 14.0 * max(0.5, settings.sizeScale))
                 let dest: Vec2
                 if !web.patrolWaypoints.isEmpty {
                     let idx = (Int(roll * 100.0) + agentIndex * 2) % web.patrolWaypoints.count
-                    dest = bounds.clamped(web.patrolWaypoints[idx], inset: 48)
+                    dest = bounds.clamped(web.patrolWaypoints[idx], inset: margin)
                 } else {
                     let angle = breathPhase * 2.3 + personalitySeed * 4.7
-                    dest = bounds.clamped(myPerch + Vec2.fromAngle(angle, length: 92.0), inset: 48)
+                    dest = bounds.clamped(myPerch + Vec2.fromAngle(angle, length: 92.0), inset: margin)
                 }
                 if position.distance(to: dest) >= 24.0 {
                     launchLeap(to: dest, reduceMotion: reduceMotion)
