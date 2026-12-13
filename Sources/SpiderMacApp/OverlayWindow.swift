@@ -111,10 +111,10 @@ final class SpiderCanvasView: NSView {
         liveView.needsDisplay = true
     }
 
-    // MARK: - Option-drag
+    // MARK: - Option / Command drag
 
     override func mouseDown(with event: NSEvent) {
-        guard event.modifierFlags.contains(.option) else { return }
+        guard event.modifierFlags.contains(.option) || event.modifierFlags.contains(.command) else { return }
         let local = convert(event.locationInWindow, from: nil)
         let pt = Vec2(x: Double(local.x), y: Double(local.y))
         if hitTestSpider?(pt) == true {

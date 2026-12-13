@@ -253,7 +253,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let window = OverlayWindow(frame: frame)
         let canvas = SpiderCanvasView(frame: NSRect(origin: .zero, size: frame.size))
         canvas.autoresizingMask = [.width, .height]
+        wireCanvasCallbacks(canvas, window: window)
 
+        window.contentView = canvas
+        window.orderFrontRegardless()
+
+        self.overlayWindow = window
+        self.canvasView = canvas
+        applyOverlayFrames(simFrame: frame, settings: simulation.settings)
+        _ = webSnapshot.needsRedraw(
+            sim: simulation,
+            isDarkMode: canvas.isDarkAppearance,
+            size: simulationFrame.size,
+            scale: window.backingScaleFactor,
+            now: CACurrentMediaTime()
+        )
+        refreshAllOverlays()
+        updateOverlayVisibility()
+    }
+
+    private func wireCanvasCallbacks(_ canvas: SpiderCanvasView, window: OverlayWindow) {
         // The closures read the simulation in place; AppDelegate is its only owner.
         canvas.renderWeb = { [weak self, weak window] ctx, _, isDark in
             guard let self, let window, !self.simulation.settings.isHidden else { return }
@@ -279,57 +298,72 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             )
             ctx.restoreGState()
         }
-        canvas.hitTestSpider = { [weak self] pt in
-            self?.simulation.isCursorOverDraggable(pt) ?? false
+        canvas.hitTestSpider = { [weak self, weak window] pt in
+            guard let self, let window else { return false }
+            let offset = self.renderOffset(for: window.frame)
+            let simPt = Vec2(x: pt.x - Double(offset.x), y: pt.y - Double(offset.y))
+            return self.simulation.isCursorOverDraggable(simPt)
         }
 
-        canvas.onDragBegan = { [weak self] pt in
-            guard let self, let window = self.overlayWindow, let screen = self.screenContainingCursor() else { return }
+        canvas.onDragBegan = { [weak self, weak window] pt in
+            guard let self, let screen = self.screenContainingCursor() else { return }
+            let simPt: Vec2
+            if let window {
+                let offset = self.renderOffset(for: window.frame)
+                simPt = Vec2(x: pt.x - Double(offset.x), y: pt.y - Double(offset.y))
+            } else {
+                simPt = self.globalToSimulation(NSEvent.mouseLocation)
+            }
             self.isDraggingSpider = true
             if self.simulation.settings.hapticsEnabled {
                 NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
             }
 
             // Cover the whole screen during a drag.
-            let oldFrame = window.frame
+            let oldSimFrame = self.simulationFrame
             if !self.isExpandedForDrag {
-                self.preDragWindowFrame = oldFrame
+                self.preDragWindowFrame = oldSimFrame
             }
-            var fullFrame = screen.visibleFrame.union(oldFrame)
+            var fullFrame = screen.visibleFrame.union(oldSimFrame)
             if self.simulation.settings.territorySpan == .allMonitors {
                 for sc in NSScreen.screens {
                     fullFrame = fullFrame.union(sc.visibleFrame)
                 }
             }
 
-            if oldFrame != fullFrame {
+            if oldSimFrame != fullFrame {
                 let delta = Vec2(
-                    x: Double(oldFrame.origin.x - fullFrame.origin.x),
-                    y: Double(oldFrame.origin.y - fullFrame.origin.y)
+                    x: Double(oldSimFrame.origin.x - fullFrame.origin.x),
+                    y: Double(oldSimFrame.origin.y - fullFrame.origin.y)
                 )
                 self.isExpandedForDrag = true
-                window.setFrame(fullFrame, display: false)
+                self.simulationFrame = fullFrame
+                if self.simulation.settings.territorySpan == .allMonitors && NSScreen.screens.count > 1 {
+                    let screens = NSScreen.screens
+                    self.overlayWindow?.setFrame(screens[0].visibleFrame, display: false)
+                    for (idx, sc) in screens.dropFirst().enumerated() where idx < self.secondaryOverlays.count {
+                        self.secondaryOverlays[idx].window.setFrame(sc.visibleFrame, display: false)
+                    }
+                } else {
+                    self.overlayWindow?.setFrame(fullFrame, display: false)
+                }
                 self.simulation.shiftOrigin(
                     by: delta,
                     newBounds: Rect2(x: 0, y: 0, width: Double(fullFrame.width), height: Double(fullFrame.height))
                 )
-                self.simulation.beginInteractiveDrag(at: pt + delta)
+                self.simulation.beginInteractiveDrag(at: simPt + delta)
             } else {
-                self.simulation.beginInteractiveDrag(at: pt)
+                self.simulation.beginInteractiveDrag(at: simPt)
             }
             self.updateTimerCadence()
-            self.canvasView?.refreshAll()
+            self.refreshAllOverlays()
         }
 
         canvas.onDragMoved = { [weak self] _ in
-            guard let self, let window = self.overlayWindow else { return }
-            let globalPt = NSEvent.mouseLocation
-            let localPt = Vec2(
-                x: Double(globalPt.x - window.frame.origin.x),
-                y: Double(globalPt.y - window.frame.origin.y)
-            )
+            guard let self else { return }
+            let localPt = self.globalToSimulation(NSEvent.mouseLocation)
             self.simulation.updateInteractiveDrag(to: localPt)
-            self.canvasView?.refreshAll()
+            self.refreshAllOverlays()
         }
 
         canvas.onDragDelta = { [weak self] delta in
@@ -337,7 +371,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             let currentPos = self.simulation.activeDraggedPosition
             let next = self.simulation.bounds.clamped(currentPos + delta, inset: 12)
             self.simulation.updateInteractiveDrag(to: next)
-            self.canvasView?.refreshAll()
+            self.refreshAllOverlays()
         }
 
         canvas.onPinchMagnify = { [weak self] mag in
@@ -346,35 +380,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             self.viewModel.update(animated: false) { $0.sizeScale = nextScale }
         }
 
-        canvas.onTwistRotate = { [weak self] degrees, pt in
+        canvas.onTwistRotate = { [weak self, weak window] degrees, pt in
             guard let self, self.simulation.settings.trackpadGesturesEnabled else { return }
+            let simPt: Vec2
+            if let window {
+                let offset = self.renderOffset(for: window.frame)
+                simPt = Vec2(x: pt.x - Double(offset.x), y: pt.y - Double(offset.y))
+            } else {
+                simPt = pt
+            }
             let radians = degrees * .pi / 180.0
-            self.simulation.rotateSpider(by: radians * 1.4, near: pt)
+            self.simulation.rotateSpider(by: radians * 1.4, near: simPt)
             self.updateTimerCadence()
-            self.canvasView?.refreshAll()
+            self.refreshAllOverlays()
         }
 
-        canvas.onTrackpadDoubleTap = { [weak self] pt in
+        canvas.onTrackpadDoubleTap = { [weak self, weak window] pt in
             guard let self, self.simulation.settings.trackpadGesturesEnabled else { return }
+            let simPt: Vec2
+            if let window {
+                let offset = self.renderOffset(for: window.frame)
+                simPt = Vec2(x: pt.x - Double(offset.x), y: pt.y - Double(offset.y))
+            } else {
+                simPt = pt
+            }
             if self.simulation.settings.hapticsEnabled {
                 NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
             }
-            self.simulation.triggerPlayfulReaction(near: pt)
+            self.simulation.triggerPlayfulReaction(near: simPt)
             self.updateTimerCadence()
-            self.canvasView?.refreshAll()
+            self.refreshAllOverlays()
         }
 
         canvas.onDragEnded = { [weak self] in
-            guard let self, let window = self.overlayWindow else { return }
+            guard let self else { return }
             self.isDraggingSpider = false
             self.isGlobalTwoFingerDragging = false
-            window.ignoresMouseEvents = true
+            self.overlayWindow?.ignoresMouseEvents = true
+            for sec in self.secondaryOverlays {
+                sec.window.ignoresMouseEvents = true
+            }
 
             let wasSpiderDrag = (self.simulation.draggedBugId == nil)
             let dropLocal = self.simulation.activeDraggedPosition
             let dropGlobal = NSPoint(
-                x: window.frame.origin.x + CGFloat(dropLocal.x),
-                y: window.frame.origin.y + CGFloat(dropLocal.y)
+                x: self.simulationFrame.origin.x + CGFloat(dropLocal.x),
+                y: self.simulationFrame.origin.y + CGFloat(dropLocal.y)
             )
             let dropScreen = NSScreen.screens.first { $0.frame.contains(dropGlobal) } ?? self.screenContainingCursor()
 
@@ -388,7 +439,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
                 self.isExpandedForDrag = false
                 self.preDragWindowFrame = nil
-                window.setFrame(newFrame, display: false)
+                for sec in self.secondaryOverlays {
+                    sec.window.orderOut(nil)
+                }
+                self.secondaryOverlays.removeAll()
+                self.simulationFrame = newFrame
+                self.overlayWindow?.setFrame(newFrame, display: false)
                 self.simulation.settleWebAtDropPoint(
                     localDrop,
                     newBounds: Rect2(x: 0, y: 0, width: Double(boxSize), height: Double(boxSize))
@@ -398,12 +454,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 // Shrink back right away after dropping a bug.
                 if !wasSpiderDrag, !self.simulation.isAnySpiderHeadingHome, self.isExpandedForDrag, let restore = self.preDragWindowFrame {
                     let delta = Vec2(
-                        x: Double(window.frame.origin.x - restore.origin.x),
-                        y: Double(window.frame.origin.y - restore.origin.y)
+                        x: Double(self.simulationFrame.origin.x - restore.origin.x),
+                        y: Double(self.simulationFrame.origin.y - restore.origin.y)
                     )
                     self.isExpandedForDrag = false
                     self.preDragWindowFrame = nil
-                    window.setFrame(restore, display: false)
+                    self.applyOverlayFrames(simFrame: restore, settings: self.simulation.settings)
                     self.simulation.shiftOrigin(
                         by: delta,
                         newBounds: Rect2(x: 0, y: 0, width: Double(restore.width), height: Double(restore.height))
@@ -411,24 +467,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 }
             }
             self.updateTimerCadence()
-            self.canvasView?.refreshAll()
+            self.refreshAllOverlays()
         }
-
-        window.contentView = canvas
-        window.orderFrontRegardless()
-
-        self.overlayWindow = window
-        self.canvasView = canvas
-        applyOverlayFrames(simFrame: frame, settings: simulation.settings)
-        _ = webSnapshot.needsRedraw(
-            sim: simulation,
-            isDarkMode: canvas.isDarkAppearance,
-            size: canvas.bounds.size,
-            scale: window.backingScaleFactor,
-            now: CACurrentMediaTime()
-        )
-        refreshAllOverlays()
-        updateOverlayVisibility()
     }
 
     private func screenBandFrame(for screen: NSScreen, settings: SpiderSettings, bandHeight: CGFloat) -> NSRect {
@@ -441,7 +481,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private func renderOffset(for windowFrame: NSRect) -> CGPoint {
         let dx = simulationFrame.minX - windowFrame.minX
         let dy: CGFloat
-        if simulation.settings.territorySpan == .allMonitors && NSScreen.screens.count > 1 {
+        if !isExpandedForDrag && simulation.settings.territorySpan == .allMonitors && NSScreen.screens.count > 1 {
             dy = simulation.settings.homeCorner.isTop ? (windowFrame.height - simulationFrame.height) : 0
         } else {
             dy = simulationFrame.minY - windowFrame.minY
@@ -450,7 +490,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     private func globalToSimulation(_ globalPt: NSPoint) -> Vec2 {
-        if simulation.settings.territorySpan == .allMonitors && NSScreen.screens.count > 1 {
+        if !isExpandedForDrag && simulation.settings.territorySpan == .allMonitors && NSScreen.screens.count > 1 {
             let sc = NSScreen.screens.first { $0.frame.contains(globalPt) }
                 ?? NSScreen.screens.first
             let localX = Double(globalPt.x - simulationFrame.minX)
@@ -488,22 +528,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                     let secWindow = OverlayWindow(frame: secFrame)
                     let secCanvas = SpiderCanvasView(frame: NSRect(origin: .zero, size: secFrame.size))
                     secCanvas.autoresizingMask = [.width, .height]
-                    secCanvas.renderWeb = { [weak self, weak secWindow] ctx, _, isDark in
-                        guard let self, let secWindow, !self.simulation.settings.isHidden else { return }
-                        let offset = self.renderOffset(for: secWindow.frame)
-                        ctx.saveGState()
-                        ctx.translateBy(x: offset.x, y: offset.y)
-                        SpiderRenderer.renderWeb(simulation: self.simulation, in: ctx, isDarkMode: isDark)
-                        ctx.restoreGState()
-                    }
-                    secCanvas.renderLive = { [weak self, weak secWindow] ctx, _, isDark in
-                        guard let self, let secWindow, !self.simulation.settings.isHidden else { return }
-                        let offset = self.renderOffset(for: secWindow.frame)
-                        ctx.saveGState()
-                        ctx.translateBy(x: offset.x, y: offset.y)
-                        SpiderRenderer.renderLive(simulation: self.simulation, in: ctx, isDarkMode: isDark)
-                        ctx.restoreGState()
-                    }
+                    wireCanvasCallbacks(secCanvas, window: secWindow)
                     secWindow.contentView = secCanvas
                     secWindow.orderFrontRegardless()
                     secondaryOverlays.append((window: secWindow, canvas: secCanvas))
@@ -573,10 +598,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
               let window = overlayWindow else { return }
 
         let mouseGlobal = NSEvent.mouseLocation
-        let pt = Vec2(
-            x: Double(mouseGlobal.x - window.frame.origin.x),
-            y: Double(mouseGlobal.y - window.frame.origin.y)
-        )
+        let pt = globalToSimulation(mouseGlobal)
+        let offset = renderOffset(for: window.frame)
+        let canvasPt = Vec2(x: pt.x + Double(offset.x), y: pt.y + Double(offset.y))
 
         switch event.type {
         case .scrollWheel:
@@ -585,7 +609,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             case .began:
                 if !isDraggingSpider && simulation.isCursorOverDraggable(pt) {
                     isGlobalTwoFingerDragging = true
-                    canvasView?.onDragBegan?(pt)
+                    canvasView?.onDragBegan?(canvasPt)
                 }
             case .changed:
                 if isGlobalTwoFingerDragging {
@@ -606,11 +630,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             }
         case .rotate:
             if simulation.isCursorOverSpider(pt) {
-                canvasView?.onTwistRotate?(Double(event.rotation), pt)
+                canvasView?.onTwistRotate?(Double(event.rotation), canvasPt)
             }
         case .smartMagnify:
             if simulation.isCursorOverSpider(pt) {
-                canvasView?.onTrackpadDoubleTap?(pt)
+                canvasView?.onTrackpadDoubleTap?(canvasPt)
             }
         default:
             break
@@ -794,17 +818,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 cancelActiveDrag()
             }
 
-            // Take the mouse only while Option is held over a spider or bug, or mid-drag.
+            // Take the mouse only while Option or Command is held over a spider or bug, or mid-drag.
             // Everything else passes through.
-            let canOptionDrag = simulation.settings.interactiveDragEnabled && flags.contains(.option)
-            let isOptionDragging = isDraggingSpider && !isGlobalTwoFingerDragging
-            if canOptionDrag || isOptionDragging {
-                let shouldCapture = isOptionDragging || simulation.isCursorOverDraggable(localPt)
-                if window.ignoresMouseEvents == shouldCapture {
-                    window.ignoresMouseEvents = !shouldCapture
+            let canModifierDrag = simulation.settings.interactiveDragEnabled && (flags.contains(.option) || flags.contains(.command))
+            let isModifierDragging = isDraggingSpider && !isGlobalTwoFingerDragging
+            let shouldCapture = isModifierDragging || (canModifierDrag && simulation.isCursorOverDraggable(localPt))
+            let allWindows: [OverlayWindow] = [window] + secondaryOverlays.map { $0.window }
+            for w in allWindows {
+                let captureThis = shouldCapture && (isModifierDragging || w.frame.contains(mouseGlobal))
+                if w.ignoresMouseEvents == captureThis {
+                    w.ignoresMouseEvents = !captureThis
                 }
-            } else if !window.ignoresMouseEvents {
-                window.ignoresMouseEvents = true
             }
         }
 
@@ -822,24 +846,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             // Shrink the overlay once every spider is back home.
             if isExpandedForDrag && !isDraggingSpider,
                let targetFrame = preDragWindowFrame,
-               let window = overlayWindow,
                simulation.allSpidersHome(in: Rect2(
-                   x: Double(targetFrame.origin.x - window.frame.origin.x),
-                   y: Double(targetFrame.origin.y - window.frame.origin.y),
+                   x: Double(targetFrame.origin.x - simulationFrame.origin.x),
+                   y: Double(targetFrame.origin.y - simulationFrame.origin.y),
                    width: Double(targetFrame.width),
                    height: Double(targetFrame.height)
                )) {
                 let delta = Vec2(
-                    x: Double(window.frame.origin.x - targetFrame.origin.x),
-                    y: Double(window.frame.origin.y - targetFrame.origin.y)
+                    x: Double(simulationFrame.origin.x - targetFrame.origin.x),
+                    y: Double(simulationFrame.origin.y - targetFrame.origin.y)
                 )
                 isExpandedForDrag = false
                 preDragWindowFrame = nil
-                window.setFrame(targetFrame, display: false)
+                applyOverlayFrames(simFrame: targetFrame, settings: simulation.settings)
                 simulation.shiftOrigin(
                     by: delta,
                     newBounds: Rect2(x: 0, y: 0, width: Double(targetFrame.width), height: Double(targetFrame.height))
                 )
+                refreshAllOverlays()
             }
             refreshLiveOverlays()
             if let canvasView,

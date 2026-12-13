@@ -736,7 +736,7 @@ struct MenuPopoverView: View {
 
             // Card 2: Input
             VStack(spacing: 4) {
-                alignedToggle("Option-Drag Dangle", isOn: Binding(
+                alignedToggle("Option / ⌘-Drag Dangle", isOn: Binding(
                     get: { viewModel.settings.interactiveDragEnabled },
                     set: { v in viewModel.update { $0.interactiveDragEnabled = v } }
                 ))
