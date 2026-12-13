@@ -300,14 +300,14 @@ public struct CustomSpiderPreset: Equatable, Identifiable, Codable, Sendable {
         ),
         CustomSpiderPreset(
             id: UUID(uuidString: "10000000-0000-0000-0000-000000000602")!,
-            name: "Verdant Relic",
+            name: "Copper",
             behaviorSpecies: .mossback,
-            bodyColor: RGBColor(r: 141.0 / 255.0, g: 139.0 / 255.0, b: 130.0 / 255.0),
-            abdomenColor: RGBColor(r: 0.32, g: 0.33, b: 0.30),
-            legColor: RGBColor(r: 0.25, g: 0.27, b: 0.24),
-            accentColor: RGBColor(r: 94.0 / 255.0, g: 130.0 / 255.0, b: 64.0 / 255.0),
-            eyeColor: RGBColor(r: 191.0 / 255.0, g: 242.0 / 255.0, b: 207.0 / 255.0),
-            marking: .chevrons,
+            bodyColor: RGBColor(r: 0.66, g: 0.36, b: 0.20),
+            abdomenColor: RGBColor(r: 0.66, g: 0.36, b: 0.20),
+            legColor: RGBColor(r: 0.49, g: 0.27, b: 0.15),
+            accentColor: RGBColor(r: 0.36, g: 0.76, b: 0.63),
+            eyeColor: RGBColor(r: 0.49, g: 1.0, b: 0.29),
+            marking: .bioSpots,
             legSilhouette: .stocky
         )
     ]
