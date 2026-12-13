@@ -4,10 +4,12 @@ import SpiderCore
 
 extension SpiderRenderer {
     static func drawBugs(sim: WorldSimulation, in ctx: CGContext) {
-        for piece in sim.bugs.debris { drawDebris(piece, in: ctx) }
+        let s = CGFloat(sim.settings.sizeScale)
+        for piece in sim.bugs.debris { drawDebris(piece, scale: s, in: ctx) }
         for bug in sim.bugs.bugs {
             ctx.saveGState()
             ctx.translateBy(x: bug.position.x, y: bug.position.y)
+            ctx.scaleBy(x: s, y: s)
             var rotation = bug.heading
             switch bug.state {
             case .wrapped:
@@ -385,10 +387,11 @@ extension SpiderRenderer {
         }
     }
 
-    private static func drawDebris(_ piece: BugDebris, in ctx: CGContext) {
+    private static func drawDebris(_ piece: BugDebris, scale: CGFloat, in ctx: CGContext) {
         let left = CGFloat(max(0, piece.life / piece.maxLife))
         ctx.saveGState()
         ctx.translateBy(x: piece.position.x, y: piece.position.y)
+        ctx.scaleBy(x: scale, y: scale)
         if piece.kind != .cube && piece.kind != .stonePuff { ctx.rotate(by: CGFloat(piece.angle)) }
         ctx.setAlpha(min(1, left * 2.5))
         switch piece.kind {
@@ -434,30 +437,31 @@ extension SpiderRenderer {
         ctx.restoreGState()
     }
 
-    static func drawVenom(agent: SpiderAgent, in ctx: CGContext) {
+    static func drawVenom(agent: SpiderAgent, scale: Double = 1.0, in ctx: CGContext) {
         if agent.spitsBlockyVenom {
-            drawBlockyVenom(agent: agent, in: ctx)
+            drawBlockyVenom(agent: agent, scale: CGFloat(scale), in: ctx)
             return
         }
+        let s = CGFloat(scale)
         for proj in agent.venomProjectiles {
             let p = proj.position
-            let tail = p - proj.velocity.normalized * 8.0
+            let tail = p - proj.velocity.normalized * (8.0 * scale)
             ctx.setStrokeColor(venomTrailColor)
-            ctx.setLineWidth(2.4)
+            ctx.setLineWidth(2.4 * s)
             ctx.beginPath()
             ctx.move(to: CGPoint(x: tail.x, y: tail.y))
             ctx.addLine(to: CGPoint(x: p.x, y: p.y))
             ctx.strokePath()
 
             ctx.setFillColor(venomGlowColor)
-            ctx.fillEllipse(in: CGRect(x: p.x - 5.5, y: p.y - 5.5, width: 11, height: 11))
+            ctx.fillEllipse(in: CGRect(x: p.x - 5.5 * s, y: p.y - 5.5 * s, width: 11 * s, height: 11 * s))
             ctx.setFillColor(venomCoreColor)
-            ctx.fillEllipse(in: CGRect(x: p.x - 2.3, y: p.y - 2.3, width: 4.6, height: 4.6))
+            ctx.fillEllipse(in: CGRect(x: p.x - 2.3 * s, y: p.y - 2.3 * s, width: 4.6 * s, height: 4.6 * s))
         }
 
         for splat in agent.venomSplatters {
             let alpha = Math2D.clamp(splat.life / splat.maxLife, min: 0, max: 1)
-            let r = CGFloat(splat.radius)
+            let r = CGFloat(splat.radius) * s
             ctx.setFillColor(CGColor(srgbRed: 0.16, green: 0.92, blue: 0.48, alpha: CGFloat(0.28 * alpha)))
             ctx.fillEllipse(in: CGRect(x: splat.position.x - r * 1.5, y: splat.position.y - r * 1.5, width: r * 3.0, height: r * 3.0))
             ctx.setFillColor(CGColor(srgbRed: 0.42, green: 1.0, blue: 0.64, alpha: CGFloat(0.75 * alpha)))
@@ -466,7 +470,7 @@ extension SpiderRenderer {
     }
 
     /// Minecraft-style pixelated poison cubes and stepped pixel splatters for Cave Blocky.
-    private static func drawBlockyVenom(agent: SpiderAgent, in ctx: CGContext) {
+    private static func drawBlockyVenom(agent: SpiderAgent, scale s: CGFloat, in ctx: CGContext) {
         guard !agent.venomProjectiles.isEmpty || !agent.venomSplatters.isEmpty else { return }
         ctx.saveGState()
         ctx.setShouldAntialias(false)
@@ -480,26 +484,26 @@ extension SpiderRenderer {
             let dir = proj.velocity.normalized
             // Pixel trail blocks behind the poison cube.
             for step in [1, 2] {
-                let tp = p - dir * Double(step * 6)
-                let sz: CGFloat = step == 1 ? 3.5 : 2.5
+                let tp = p - dir * Double(step * 6) * Double(s)
+                let sz: CGFloat = (step == 1 ? 3.5 : 2.5) * s
                 ctx.setFillColor(CGColor(srgbRed: 0.36, green: 0.78, blue: 0.22, alpha: step == 1 ? 0.72 : 0.45))
                 ctx.fill(CGRect(x: CGFloat(tp.x) - sz * 0.5, y: CGFloat(tp.y) - sz * 0.5, width: sz, height: sz))
             }
 
-            // Main 6x6 Minecraft poison cube with 1px dark rim and bright top-left highlight pixel.
+            // Main Minecraft poison cube with dark rim and bright top-left highlight pixel.
             let x = CGFloat(p.x).rounded()
             let y = CGFloat(p.y).rounded()
             ctx.setFillColor(darkRim)
-            ctx.fill(CGRect(x: x - 4.0, y: y - 4.0, width: 8.0, height: 8.0))
+            ctx.fill(CGRect(x: x - 4.0 * s, y: y - 4.0 * s, width: 8.0 * s, height: 8.0 * s))
             ctx.setFillColor(poisonMid)
-            ctx.fill(CGRect(x: x - 3.0, y: y - 3.0, width: 6.0, height: 6.0))
+            ctx.fill(CGRect(x: x - 3.0 * s, y: y - 3.0 * s, width: 6.0 * s, height: 6.0 * s))
             ctx.setFillColor(poisonBright)
-            ctx.fill(CGRect(x: x - 2.0, y: y, width: 2.5, height: 2.5))
+            ctx.fill(CGRect(x: x - 2.0 * s, y: y, width: 2.5 * s, height: 2.5 * s))
         }
 
         for splat in agent.venomSplatters {
             let a = CGFloat(Math2D.clamp(splat.life / max(0.01, splat.maxLife), min: 0, max: 1))
-            let cell = max(2.2, CGFloat(splat.radius) * 0.48)
+            let cell = max(2.2, CGFloat(splat.radius) * 0.48) * s
             let cx = CGFloat(splat.position.x).rounded()
             let cy = CGFloat(splat.position.y).rounded()
 

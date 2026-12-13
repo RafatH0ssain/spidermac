@@ -110,13 +110,13 @@ enum SpiderRenderer {
 
         let primaryCustom = sim.primaryCustomId.flatMap { CustomSpiderPreset.resolve(id: $0, in: sim.settings.customSpiders) }
 
-        drawVenom(agent: sim.spider, in: ctx)
+        drawVenom(agent: sim.spider, scale: sim.settings.sizeScale, in: ctx)
         drawInkRipples(agent: sim.spider, in: ctx, isDarkMode: isDarkMode)
         drawEnderParticles(agent: sim.spider, in: ctx)
         drawIsotopeMotes(agent: sim.spider, custom: primaryCustom, in: ctx)
         for comp in sim.companions {
             let compCustom = comp.customId.flatMap { CustomSpiderPreset.resolve(id: $0, in: sim.settings.customSpiders) }
-            drawVenom(agent: comp.agent, in: ctx)
+            drawVenom(agent: comp.agent, scale: sim.settings.sizeScale * comp.agent.scaleMultiplier, in: ctx)
             drawInkRipples(agent: comp.agent, in: ctx, isDarkMode: isDarkMode)
             drawEnderParticles(agent: comp.agent, in: ctx)
             drawIsotopeMotes(agent: comp.agent, custom: compCustom, in: ctx)
@@ -163,6 +163,7 @@ enum SpiderRenderer {
         private var moltCount = -1
         private var tetherCount = -1
         private var webOpacity = -1.0
+        private var sizeScale = -1.0
         private var silkTint: SilkTint?
         private var species: SpiderSpecies?
         private var homeCorner: HomeCorner?
@@ -181,7 +182,7 @@ enum SpiderRenderer {
             let web = sim.web
             var redraw = nodeCount < 0 || nodeCount != web.nodes.count || strandCount != web.strands.count
             redraw = redraw || cocoonCount != web.cachedCocoons.count || moltCount != web.shedMolts.count || tetherCount != web.windowTethers.count
-            redraw = redraw || webOpacity != sim.settings.webOpacity || silkTint != sim.settings.silkTint
+            redraw = redraw || webOpacity != sim.settings.webOpacity || sizeScale != sim.settings.sizeScale || silkTint != sim.settings.silkTint
             redraw = redraw || species != sim.settings.species || homeCorner != sim.settings.homeCorner
             redraw = redraw || darkMode != isDarkMode || self.size != size || self.scale != scale
 
@@ -244,6 +245,7 @@ enum SpiderRenderer {
             moltCount = web.shedMolts.count
             tetherCount = web.windowTethers.count
             webOpacity = sim.settings.webOpacity
+            sizeScale = sim.settings.sizeScale
             silkTint = sim.settings.silkTint
             species = sim.settings.species
             homeCorner = sim.settings.homeCorner

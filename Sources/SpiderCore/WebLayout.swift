@@ -10,7 +10,7 @@ extension WebSystem {
         sizeScale: Double
     ) {
         let maxAllowed = min(bounds.width, bounds.height) * 0.72
-        let radius = Math2D.clamp(profile.webRadius * (0.76 + 0.22 * sizeScale) * randRange(0.88, 1.12), min: 80, max: maxAllowed)
+        let radius = Math2D.clamp(profile.webRadius * (0.45 + 0.55 * sizeScale) * randRange(0.88, 1.12), min: 80, max: maxAllowed)
         self.webRadius = radius
 
         let cornerPt = corner.cornerPoint(in: bounds)
@@ -163,7 +163,7 @@ extension WebSystem {
         let edgeY = corner.isTop ? bounds.maxY : bounds.minY
         let sagDir: Double = corner.isTop ? -1.0 : 1.0
         let baseDepth = Math2D.clamp(
-            (profile.prefersHammock ? 98.0 : 162.0) * (0.82 + 0.18 * sizeScale),
+            (profile.prefersHammock ? 98.0 : 162.0) * (0.55 + 0.45 * sizeScale),
             min: 76,
             max: bounds.height - 58
         )

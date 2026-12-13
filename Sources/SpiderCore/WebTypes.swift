@@ -47,7 +47,7 @@ public struct WebStrand: Equatable, Sendable {
     public let id: Int
     public let a: Int
     public let b: Int
-    public let restLength: Double
+    public var restLength: Double
     public let kind: StrandKind
     public var isBuilt: Bool
     public var isTorn: Bool
@@ -114,6 +114,6 @@ public struct ShedMolt: Equatable, Sendable {
 public struct WindowTether: Equatable, Sendable {
     public let webNodeIndex: Int
     public var windowPoint: Vec2
-    public let restLength: Double
+    public var restLength: Double
     public var tension: Double
 }

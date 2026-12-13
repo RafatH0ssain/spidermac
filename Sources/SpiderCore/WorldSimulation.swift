@@ -256,7 +256,8 @@ public struct WorldSimulation: Sendable {
             synced.species != settings.species ||
             synced.territorySpan != settings.territorySpan
 
-        let scaleChanged = abs(synced.sizeScale - settings.sizeScale) > 0.005
+        let oldScale = settings.sizeScale
+        let scaleChanged = abs(synced.sizeScale - oldScale) > 0.005
         let rosterChanged =
             synced.activeSpecies != settings.activeSpecies ||
             synced.activeRoster != settings.activeRoster ||
@@ -269,7 +270,7 @@ public struct WorldSimulation: Sendable {
                 syncCompanions()
             }
             if scaleChanged {
-                // Resize the legs without rebuilding the web.
+                rescaleWebInPlace(from: oldScale, to: settings.sizeScale)
                 spider.ik.reset(
                     bodyPosition: spider.position,
                     heading: spider.heading,
@@ -287,6 +288,48 @@ public struct WorldSimulation: Sendable {
                     )
                 }
             }
+        }
+    }
+
+    /// Scales existing web nodes, waypoints, and spider positions proportionally without tearing down built strands.
+    private mutating func rescaleWebInPlace(from oldScale: Double, to newScale: Double) {
+        guard oldScale > 0.05 else { return }
+        let ratio = newScale / oldScale
+        let corner = settings.homeCorner
+        let isCanopy = settings.territorySpan != .corner
+        let anchorX = corner.isLeft ? bounds.minX : bounds.maxX
+        let anchorY = corner.isTop ? bounds.maxY : bounds.minY
+
+        func scaledPoint(_ pt: Vec2) -> Vec2 {
+            let nx = isCanopy ? pt.x : (anchorX + (pt.x - anchorX) * ratio)
+            let ny = anchorY + (pt.y - anchorY) * ratio
+            return bounds.clamped(Vec2(x: nx, y: ny), inset: 2.0)
+        }
+
+        for i in web.nodes.indices {
+            web.nodes[i].position = scaledPoint(web.nodes[i].position)
+            web.nodes[i].restPosition = scaledPoint(web.nodes[i].restPosition)
+            web.nodes[i].prevPosition = web.nodes[i].position
+        }
+        for i in web.strands.indices {
+            let a = web.nodes[web.strands[i].a].restPosition
+            let b = web.nodes[web.strands[i].b].restPosition
+            web.strands[i].restLength = max(4.0, a.distance(to: b))
+        }
+        web.retreatPosition = scaledPoint(web.retreatPosition)
+        web.webRadius = max(55.0, web.webRadius * ratio)
+        for i in web.patrolWaypoints.indices {
+            web.patrolWaypoints[i] = scaledPoint(web.patrolWaypoints[i])
+        }
+        for i in web.cachedCocoons.indices {
+            web.cachedCocoons[i].position = scaledPoint(web.cachedCocoons[i].position)
+        }
+        for i in web.shedMolts.indices {
+            web.shedMolts[i].position = scaledPoint(web.shedMolts[i].position)
+        }
+        spider.position = scaledPoint(spider.position)
+        for i in companions.indices {
+            companions[i].agent.position = scaledPoint(companions[i].agent.position)
         }
     }
 

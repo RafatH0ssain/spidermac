@@ -130,7 +130,7 @@ extension SpiderRenderer {
         let anchorAlpha = CGFloat(Math2D.clamp(opacity * 0.68, min: 0.08, max: 0.92))
         let spokeAlpha = CGFloat(Math2D.clamp(opacity * 0.58, min: 0.08, max: 0.90))
         let spiralAlpha = CGFloat(Math2D.clamp(opacity * 0.44, min: 0.08, max: 0.85))
-        let widthMult: CGFloat = silkType == .cobweb ? 1.28 : (silkType == .gossamer ? 0.86 : 1.0)
+        let widthMult: CGFloat = (silkType == .cobweb ? 1.28 : (silkType == .gossamer ? 0.86 : 1.0)) * CGFloat(sim.settings.sizeScale)
         let spokeWidth: CGFloat = 0.85 * widthMult
         let spiralWidth = spokeWidth * 0.70
 
@@ -248,18 +248,19 @@ extension SpiderRenderer {
             ctx.restoreGState()
         }
 
+        let scale = CGFloat(sim.settings.sizeScale)
         if !anchorPath.isEmpty {
             ctx.setStrokeColor(CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: anchorAlpha))
-            ctx.setLineWidth(1.1)
+            ctx.setLineWidth(1.1 * scale)
             ctx.saveGState()
             ctx.setStrokeColor(silkHaloColor)
             ctx.setAlpha(anchorAlpha * 0.26)
-            ctx.setLineWidth(2.2)
+            ctx.setLineWidth(2.2 * scale)
             ctx.addPath(anchorPath)
             ctx.strokePath()
             ctx.restoreGState()
             ctx.setStrokeColor(CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: anchorAlpha))
-            ctx.setLineWidth(1.1)
+            ctx.setLineWidth(1.1 * scale)
             ctx.addPath(anchorPath)
             ctx.strokePath()
         }
@@ -300,16 +301,16 @@ extension SpiderRenderer {
         }
         if !bridgePath.isEmpty {
             ctx.setStrokeColor(CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: spokeAlpha * 0.9))
-            ctx.setLineWidth(0.95)
+            ctx.setLineWidth(0.95 * scale)
             ctx.saveGState()
             ctx.setStrokeColor(silkHaloColor)
             ctx.setAlpha(spokeAlpha * 0.9 * 0.26)
-            ctx.setLineWidth(2.05)
+            ctx.setLineWidth(2.05 * scale)
             ctx.addPath(bridgePath)
             ctx.strokePath()
             ctx.restoreGState()
             ctx.setStrokeColor(CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: spokeAlpha * 0.9))
-            ctx.setLineWidth(0.95)
+            ctx.setLineWidth(0.95 * scale)
             ctx.addPath(bridgePath)
             ctx.strokePath()
         }
@@ -346,11 +347,11 @@ extension SpiderRenderer {
             let diag = sim.settings.homeCorner.inwardDiagonal
             let perp = diag.perpendicular()
             ctx.setStrokeColor(CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: CGFloat(opacity * 0.58)))
-            ctx.setLineWidth(1.35)
+            ctx.setLineWidth(1.35 * scale)
             ctx.beginPath()
             for i in -5...5 {
-                let along = Double(i) * 4.2
-                let zig = (i % 2 == 0 ? -3.0 : 3.0)
+                let along = Double(i) * 4.2 * sim.settings.sizeScale
+                let zig = (i % 2 == 0 ? -3.0 : 3.0) * sim.settings.sizeScale
                 let pt = hub + diag * along + perp * zig
                 if i == -5 {
                     ctx.move(to: CGPoint(x: pt.x, y: pt.y))
@@ -366,7 +367,7 @@ extension SpiderRenderer {
             let isMorning = MainActor.assumeIsolated { isMorningHour() }
             let dewPath = CGMutablePath()
             let strideStep = isMorning ? 4 : 7
-            let r: CGFloat = isMorning ? 1.55 : 1.25
+            let r: CGFloat = (isMorning ? 1.55 : 1.25) * scale
             for node in web.nodes where !node.isPinned && !node.isHub && (node.id % strideStep == 0) {
                 dewPath.addEllipse(in: CGRect(x: node.position.x - r, y: node.position.y - r, width: r * 2, height: r * 2))
             }
@@ -385,6 +386,7 @@ extension SpiderRenderer {
             ctx.saveGState()
             ctx.translateBy(x: molt.position.x, y: molt.position.y)
             ctx.rotate(by: CGFloat(molt.heading))
+            ctx.scaleBy(x: scale, y: scale)
             ctx.setStrokeColor(CGColor(srgbRed: 0.86, green: 0.88, blue: 0.92, alpha: CGFloat(alpha)))
             ctx.setLineWidth(0.9)
             ctx.strokeEllipse(in: CGRect(x: -11, y: -4.5, width: 10, height: 9))
@@ -395,7 +397,7 @@ extension SpiderRenderer {
         for cocoon in web.cachedCocoons {
             let fade = Math2D.clamp(cocoon.life / 30.0, min: 0.2, max: 1.0)
             ctx.setFillColor(CGColor(srgbRed: 0.92, green: 0.94, blue: 0.96, alpha: CGFloat(0.85 * fade * opacity)))
-            let r = CGFloat(cocoon.radius)
+            let r = CGFloat(cocoon.radius) * scale
             let cocoonRect = CGRect(x: cocoon.position.x - r, y: cocoon.position.y - r * 0.72, width: r * 2, height: r * 1.44)
             ctx.fillEllipse(in: cocoonRect)
             ctx.setStrokeColor(CGColor(srgbRed: 0.30, green: 0.33, blue: 0.38, alpha: CGFloat(0.45 * fade * opacity)))
@@ -474,7 +476,7 @@ extension SpiderRenderer {
         }
 
         let baseColor = silkBaseColor(for: sim, isDarkMode: isDarkMode)
-        let spokeWidth: CGFloat = 0.85
+        let spokeWidth: CGFloat = 0.85 * CGFloat(sim.settings.sizeScale)
         let spiralWidth = spokeWidth * 0.70
 
         for strand in web.strands where strand.isActive && (strand.glow > 0.05 || abs(strand.vibrationAmp) > 0.25) {
@@ -780,6 +782,7 @@ extension SpiderRenderer {
         }
 
         // Molts are bodies rather than silk, so retain their smooth rendering.
+        let scale = CGFloat(sim.settings.sizeScale)
         ctx.saveGState()
         ctx.setShouldAntialias(true)
         for molt in web.shedMolts {
@@ -787,6 +790,7 @@ extension SpiderRenderer {
             ctx.saveGState()
             ctx.translateBy(x: molt.position.x, y: molt.position.y)
             ctx.rotate(by: CGFloat(molt.heading))
+            ctx.scaleBy(x: scale, y: scale)
             ctx.setStrokeColor(CGColor(srgbRed: 0.86, green: 0.88, blue: 0.92, alpha: CGFloat(alpha)))
             ctx.setLineWidth(0.9)
             ctx.strokeEllipse(in: CGRect(x: -11, y: -4.5, width: 10, height: 9))
@@ -797,7 +801,7 @@ extension SpiderRenderer {
 
         for cocoon in web.cachedCocoons {
             let fade = Math2D.clamp(cocoon.life / 30.0, min: 0.2, max: 1.0)
-            let radius = cocoon.radius
+            let radius = cocoon.radius * sim.settings.sizeScale
             var bodyPath = MossbackPixelPath()
             var outlinePath = MossbackPixelPath()
             appendMossbackCocoon(
