@@ -362,13 +362,18 @@ extension SpiderRenderer {
             ctx.strokePath()
         }
 
-        // A few dew glints, more between 5 and 10 in the morning.
+        // A few dew glints on built silk intersections, more between 5 and 10 in the morning.
         if opacity > 0.35 && sim.settings.species != .inkMinimal {
+            var activeNodes = Array(repeating: false, count: web.nodes.count)
+            for strand in web.strands where strand.isActive {
+                if strand.a < activeNodes.count { activeNodes[strand.a] = true }
+                if strand.b < activeNodes.count { activeNodes[strand.b] = true }
+            }
             let isMorning = MainActor.assumeIsolated { isMorningHour() }
             let dewPath = CGMutablePath()
             let strideStep = isMorning ? 4 : 7
             let r: CGFloat = (isMorning ? 1.55 : 1.25) * scale
-            for node in web.nodes where !node.isPinned && !node.isHub && (node.id % strideStep == 0) {
+            for node in web.nodes where !node.isPinned && !node.isHub && node.id < activeNodes.count && activeNodes[node.id] && (node.id % strideStep == 0) {
                 dewPath.addEllipse(in: CGRect(x: node.position.x - r, y: node.position.y - r, width: r * 2, height: r * 2))
             }
             if !dewPath.isEmpty {
@@ -763,10 +768,15 @@ extension SpiderRenderer {
         }
 
         if opacity > 0.35 {
+            var activeNodes = Array(repeating: false, count: web.nodes.count)
+            for strand in web.strands where strand.isActive {
+                if strand.a < activeNodes.count { activeNodes[strand.a] = true }
+                if strand.b < activeNodes.count { activeNodes[strand.b] = true }
+            }
             let isMorning = MainActor.assumeIsolated { isMorningHour() }
             let strideStep = isMorning ? 4 : 7
             var dewPath = MossbackPixelPath()
-            for node in web.nodes where !node.isPinned && !node.isHub && node.id % strideStep == 0 {
+            for node in web.nodes where !node.isPinned && !node.isHub && node.id < activeNodes.count && activeNodes[node.id] && node.id % strideStep == 0 {
                 dewPath.addCell(at: node.position)
             }
             fillMossbackPixels(
