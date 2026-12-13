@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/banner.png" alt="spidermac, under a canopy web with three spiders on it" width="100%" />
+  <img src="assets/banner.gif" alt="spidermac, under a canopy web with three spiders on it" width="100%" />
 </p>
 
 [![tests](https://github.com/RafatH0ssain/spidermac/actions/workflows/tests.yml/badge.svg)](https://github.com/RafatH0ssain/spidermac/actions/workflows/tests.yml)
