@@ -26,7 +26,7 @@ public enum SpiderSpecies: String, CaseIterable, Identifiable, Codable, Sendable
         case .orbWeaver: return "Midnight Cross • shakes web & caches prey"
         case .jumpingSpider: return "Bold Velvet • roams, tilts head & hops"
         case .inkMinimal: return "Sumi-e Brush • calm glides, long rests"
-        case .radioactiveOrigin: return "2002 Lab • rappels & shoots venom at threats"
+        case .radioactiveOrigin: return "2002 Lab • rappels, glows & irradiates cursor"
         case .suitSpider: return "Classic Suit • web-zips, swings & squints"
         case .mossback: return "Living stone • climbs, pounces & smashes bugs to cubes"
         }
@@ -114,7 +114,7 @@ public enum SpiderSpecies: String, CaseIterable, Identifiable, Codable, Sendable
                 prefersHammock: false,
                 hasStabilimentum: false,
                 catenarySag: 0.10,
-                shootsVenom: true,
+                shootsVenom: false,
                 canWebZip: false,
                 canRappel: true
             )

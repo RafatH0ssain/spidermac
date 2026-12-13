@@ -37,19 +37,30 @@ final class SpiderBrainTests: XCTestCase {
         }
     }
 
-    func testRadioactiveOriginShootsVenomWhenWebThreatened() {
-        var sim = WorldSimulation(
+    func testCaveBlockyShootsVenomAndRadioactiveDoesNot() {
+        var caveSettings = SpiderSettings(species: .mossback, homeCorner: .topRight, ambientBugsEnabled: false)
+        caveSettings.activeRoster = [.custom(CustomSpiderPreset.caveBlockyID)]
+        var caveSim = WorldSimulation(bounds: screen, settings: caveSettings, prebuildWebFraction: 1.0)
+        let caveHub = caveSim.web.hubPosition
+        caveSim.updateCursor(to: caveHub + Vec2(x: -20, y: -10), dt: 1.0 / 60.0)
+        caveSim.updateCursor(to: caveHub + Vec2(x: 15, y: 10), dt: 1.0 / 60.0)
+        caveSim.step(dt: 1.0 / 60.0)
+
+        XCTAssertGreaterThan(caveSim.stats.venomShots, 0, "Cave Blocky should shoot venom when web is threatened")
+        XCTAssertFalse(caveSim.spider.venomProjectiles.isEmpty)
+
+        var radSim = WorldSimulation(
             bounds: screen,
             settings: SpiderSettings(species: .radioactiveOrigin, homeCorner: .topRight, ambientBugsEnabled: false),
             prebuildWebFraction: 1.0
         )
-        let hub = sim.web.hubPosition
-        sim.updateCursor(to: hub + Vec2(x: -20, y: -10), dt: 1.0 / 60.0)
-        sim.updateCursor(to: hub + Vec2(x: 15, y: 10), dt: 1.0 / 60.0)
-        sim.step(dt: 1.0 / 60.0)
+        let radHub = radSim.web.hubPosition
+        radSim.updateCursor(to: radHub + Vec2(x: -20, y: -10), dt: 1.0 / 60.0)
+        radSim.updateCursor(to: radHub + Vec2(x: 15, y: 10), dt: 1.0 / 60.0)
+        radSim.step(dt: 1.0 / 60.0)
 
-        XCTAssertGreaterThan(sim.stats.venomShots, 0, "Radioactive Origin should shoot venom when web is threatened")
-        XCTAssertFalse(sim.spider.venomProjectiles.isEmpty)
+        XCTAssertEqual(radSim.stats.venomShots, 0, "Radioactive Origin should not shoot venom")
+        XCTAssertTrue(radSim.spider.venomProjectiles.isEmpty)
     }
 
     func testSixSpeciesAndFourTerritorySpansAvailable() {
