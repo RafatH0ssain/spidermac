@@ -338,7 +338,8 @@ private struct SpiderStudioView: View {
                         Button("Import JSON File…") { importFromFile() }
                         Button("Paste JSON") { importFromClipboard() }
                     }
-                    .menuStyle(.borderlessButton)
+                    .menuStyle(.button)
+                    .buttonStyle(.plain)
                     .menuIndicator(.hidden)
                     .font(.system(size: 10.5))
                     .foregroundStyle(.tertiary)
@@ -348,7 +349,8 @@ private struct SpiderStudioView: View {
                         Button("Copy JSON") { copyJSONToClipboard() }
                         Button("Export to File…") { exportToFile() }
                     }
-                    .menuStyle(.borderlessButton)
+                    .menuStyle(.button)
+                    .buttonStyle(.plain)
                     .menuIndicator(.hidden)
                     .font(.system(size: 10.5))
                     .foregroundStyle(.tertiary)

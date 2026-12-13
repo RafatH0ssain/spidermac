@@ -9,7 +9,7 @@ struct MenuPopoverView: View {
     @State private var showShortcuts = false
 
     private let menuWidth: CGFloat = 324
-    private let menuHeight: CGFloat = 376
+    private let menuHeight: CGFloat = 368
 
     var body: some View {
         ZStack {
@@ -35,11 +35,12 @@ struct MenuPopoverView: View {
             colonyCard
             quickActionsRow
             webCard
-            Spacer(minLength: 0)
+            Divider()
+                .padding(.top, 2)
             footerBar
         }
         .padding(14)
-        .frame(width: menuWidth, height: menuHeight)
+        .frame(width: menuWidth, height: menuHeight, alignment: .top)
     }
 
     private var colonyCard: some View {
@@ -49,9 +50,15 @@ struct MenuPopoverView: View {
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
-                Text("Tap slot to swap")
-                    .font(.system(size: 10))
-                    .foregroundStyle(.tertiary)
+                if viewModel.stats.bugsCaught > 0 {
+                    Text("\(viewModel.stats.bugsCaught) caught")
+                        .font(.system(size: 10).monospacedDigit())
+                        .foregroundStyle(.tertiary)
+                } else {
+                    Text("Tap slot to swap")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.tertiary)
+                }
             }
 
             HStack(spacing: 7) {
@@ -153,40 +160,43 @@ struct MenuPopoverView: View {
                 } label: {
                     HStack(spacing: 5) {
                         Image(systemName: "ant")
-                            .font(.system(size: 10.5))
+                            .font(.system(size: 10.5, weight: .medium))
                         Text("Spawn Bug")
                             .font(.system(size: 11.5, weight: .medium))
-                        if viewModel.stats.bugsCaught > 0 {
-                            Text("\(viewModel.stats.bugsCaught)")
-                                .font(.system(size: 10).monospacedDigit())
-                                .foregroundStyle(.secondary)
-                        }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
 
-                Divider()
+                Rectangle()
+                    .fill(Color.primary.opacity(0.12))
                     .frame(width: 1, height: 14)
 
-                Menu {
-                    Button("Random Bug") { viewModel.onSpawnBug?(nil) }
-                    Divider()
-                    ForEach(BugKind.allCases) { kind in
-                        Button(kind.displayName) {
-                            viewModel.onSpawnBug?(kind)
-                        }
-                    }
-                } label: {
+                ZStack {
                     Image(systemName: "chevron.down")
                         .font(.system(size: 9, weight: .semibold))
-                        .frame(width: 24, height: 28)
-                        .contentShape(Rectangle())
+                        .foregroundStyle(.secondary)
+                        .frame(width: 26, height: 28)
+
+                    Menu {
+                        Button("Random Bug") { viewModel.onSpawnBug?(nil) }
+                        Divider()
+                        ForEach(BugKind.allCases) { kind in
+                            Button(kind.displayName) {
+                                viewModel.onSpawnBug?(kind)
+                            }
+                        }
+                    } label: {
+                        Color.clear
+                            .frame(width: 26, height: 28)
+                            .contentShape(Rectangle())
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .frame(width: 26, height: 28)
                 }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .frame(width: 24)
+                .frame(width: 26, height: 28)
                 .help("Pick specific bug to spawn")
                 .accessibilityLabel("Pick specific bug to spawn")
             }
@@ -202,7 +212,7 @@ struct MenuPopoverView: View {
             } label: {
                 HStack(spacing: 5) {
                     Image(systemName: "paintbrush.pointed")
-                        .font(.system(size: 10.5))
+                        .font(.system(size: 10.5, weight: .medium))
                     Text("Spider Studio")
                         .font(.system(size: 11.5, weight: .medium))
                 }
@@ -219,7 +229,7 @@ struct MenuPopoverView: View {
     }
 
     private var webCard: some View {
-        VStack(spacing: 9) {
+        VStack(spacing: 10) {
             // Header + 4 inline corner arrows
             HStack {
                 Text("Web")
@@ -234,7 +244,7 @@ struct MenuPopoverView: View {
                         } label: {
                             Image(systemName: cornerSymbol(corner))
                                 .font(.system(size: 9.5, weight: .semibold))
-                                .frame(width: 24, height: 19)
+                                .frame(width: 24, height: 20)
                                 .background(
                                     RoundedRectangle(cornerRadius: 5, style: .continuous)
                                         .fill(selected ? Color.accentColor : Color.primary.opacity(0.07))
@@ -248,43 +258,57 @@ struct MenuPopoverView: View {
                 }
             }
 
-            // Area & Silk dropdown pills (never overflow width!)
+            // Area & Silk dropdown pills — visual SwiftUI pill + transparent native Menu overlay for exact alignment.
             HStack(spacing: 8) {
-                Menu {
-                    ForEach(TerritorySpan.allCases) { span in
-                        Button {
-                            viewModel.update { $0.territorySpan = span }
-                        } label: {
-                            if viewModel.settings.territorySpan == span {
-                                Label(span.displayName, systemImage: "checkmark")
-                            } else {
-                                Text(span.displayName)
-                            }
-                        }
-                    }
-                } label: {
+                ZStack {
                     dropdownPill(label: "Area", value: shortSpanName(viewModel.settings.territorySpan))
-                }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-
-                Menu {
-                    ForEach(SilkTint.allCases) { tint in
-                        Button {
-                            viewModel.update(animated: false) { $0.silkTint = tint }
-                        } label: {
-                            if viewModel.settings.silkTint == tint {
-                                Label(tint.displayName, systemImage: "checkmark")
-                            } else {
-                                Text(tint.displayName)
+                    Menu {
+                        ForEach(TerritorySpan.allCases) { span in
+                            Button {
+                                viewModel.update { $0.territorySpan = span }
+                            } label: {
+                                if viewModel.settings.territorySpan == span {
+                                    Label(span.displayName, systemImage: "checkmark")
+                                } else {
+                                    Text(span.displayName)
+                                }
                             }
                         }
+                    } label: {
+                        Color.clear
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .contentShape(Rectangle())
                     }
-                } label: {
-                    dropdownPill(label: "Silk", value: viewModel.settings.silkTint.displayName)
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
                 }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
+                .frame(maxWidth: .infinity)
+                .frame(height: 26)
+
+                ZStack {
+                    dropdownPill(label: "Silk", value: viewModel.settings.silkTint.displayName)
+                    Menu {
+                        ForEach(SilkTint.allCases) { tint in
+                            Button {
+                                viewModel.update(animated: false) { $0.silkTint = tint }
+                            } label: {
+                                if viewModel.settings.silkTint == tint {
+                                    Label(tint.displayName, systemImage: "checkmark")
+                                } else {
+                                    Text(tint.displayName)
+                                }
+                            }
+                        }
+                    } label: {
+                        Color.clear
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .contentShape(Rectangle())
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: 26)
             }
 
             // Web Fill row
@@ -302,7 +326,7 @@ struct MenuPopoverView: View {
                             Text(label)
                                 .font(.system(size: 10.5, weight: .medium))
                                 .frame(maxWidth: .infinity)
-                                .frame(height: 21)
+                                .frame(height: 22)
                                 .background(
                                     RoundedRectangle(cornerRadius: 5, style: .continuous)
                                         .fill(Color.primary.opacity(0.07))
@@ -414,7 +438,6 @@ struct MenuPopoverView: View {
             .foregroundStyle(.secondary)
             .frame(width: 60, alignment: .trailing)
         }
-        .padding(.top, 2)
     }
 
     // MARK: - Window 2: Colony Slot Picker Popup (Draft B Visual 2×3 Grid)
@@ -579,10 +602,10 @@ struct MenuPopoverView: View {
         )
     }
 
-    // MARK: - Settings Slide-Over View (Exact Same 324×376 Frame)
+    // MARK: - Settings Slide-Over View (Exact Same 324×368 Frame, Symmetric 14pt Padding)
 
     private var settingsView: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 7) {
             ZStack {
                 HStack {
                     Button {
@@ -607,14 +630,15 @@ struct MenuPopoverView: View {
                 Text("Settings")
                     .font(.system(size: 12.5, weight: .semibold))
             }
+            .frame(height: 22)
 
             // Card 1: Behavior
-            VStack(spacing: 6) {
+            VStack(spacing: 4) {
                 HStack(spacing: 6) {
                     Text("Curiosity")
                         .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
-                        .frame(width: 56, alignment: .leading)
+                        .frame(width: 54, alignment: .leading)
                     Text("Shy")
                         .font(.system(size: 9.5))
                         .foregroundStyle(.tertiary)
@@ -627,6 +651,8 @@ struct MenuPopoverView: View {
                         .font(.system(size: 9.5))
                         .foregroundStyle(.tertiary)
                 }
+                .frame(height: 18)
+
                 alignedToggle("Ambient Bugs", isOn: Binding(
                     get: { viewModel.settings.ambientBugsEnabled },
                     set: { v in viewModel.update { $0.ambientBugsEnabled = v } }
@@ -641,11 +667,11 @@ struct MenuPopoverView: View {
                 ))
             }
             .padding(.horizontal, 10)
-            .padding(.vertical, 8)
+            .padding(.vertical, 6)
             .background(bentoCardBackground)
 
             // Card 2: Input
-            VStack(spacing: 6) {
+            VStack(spacing: 4) {
                 alignedToggle("Option-Drag Dangle", isOn: Binding(
                     get: { viewModel.settings.interactiveDragEnabled },
                     set: { v in viewModel.update { $0.interactiveDragEnabled = v } }
@@ -660,11 +686,11 @@ struct MenuPopoverView: View {
                 ))
             }
             .padding(.horizontal, 10)
-            .padding(.vertical, 8)
+            .padding(.vertical, 6)
             .background(bentoCardBackground)
 
             // Card 3: Visibility & App
-            VStack(spacing: 6) {
+            VStack(spacing: 4) {
                 alignedToggle("Auto-Hide Fullscreen", isOn: Binding(
                     get: { viewModel.settings.autoHideFullscreen },
                     set: { v in viewModel.update { $0.autoHideFullscreen = v } }
@@ -687,7 +713,7 @@ struct MenuPopoverView: View {
                 ))
             }
             .padding(.horizontal, 10)
-            .padding(.vertical, 8)
+            .padding(.vertical, 6)
             .background(bentoCardBackground)
 
             Spacer(minLength: 0)
@@ -724,7 +750,7 @@ struct MenuPopoverView: View {
             }
         }
         .padding(14)
-        .frame(width: menuWidth, height: menuHeight)
+        .frame(width: menuWidth, height: menuHeight, alignment: .top)
     }
 
     private var shortcutsPopover: some View {
@@ -810,6 +836,6 @@ struct MenuPopoverView: View {
                 .labelsHidden()
                 .controlSize(.mini)
         }
-        .frame(height: 18)
+        .frame(height: 17)
     }
 }
