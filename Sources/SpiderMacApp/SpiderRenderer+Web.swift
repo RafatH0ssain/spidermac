@@ -424,17 +424,17 @@ extension SpiderRenderer {
         }
     }
 
-    /// Lights up web strands right underneath any active Radioactive Origin spider.
+    /// Softly lights up web strands right underneath any active Radioactive Origin spider.
     private static func drawIrradiatedWebStrands(sim: WorldSimulation, in ctx: CGContext) {
         var sources: [(pos: Vec2, radius: Double, rgb: (r: CGFloat, g: CGFloat, b: CGFloat))] = []
         if sim.settings.species == .radioactiveOrigin {
             let custom = sim.primaryCustomId.flatMap { CustomSpiderPreset.resolve(id: $0, in: sim.settings.customSpiders) }
-            let r = (68.0 + sim.spider.bioPulse * 24.0) * max(0.75, sim.settings.sizeScale)
+            let r = (40.0 + sim.spider.bioPulse * 14.0) * max(0.75, sim.settings.sizeScale)
             sources.append((sim.spider.position, r, radioactiveGlowRGB(custom: custom)))
         }
         for comp in sim.companions where comp.species == .radioactiveOrigin {
             let custom = comp.customId.flatMap { CustomSpiderPreset.resolve(id: $0, in: sim.settings.customSpiders) }
-            let r = (68.0 + comp.agent.bioPulse * 24.0) * max(0.75, sim.settings.sizeScale * comp.agent.scaleMultiplier)
+            let r = (40.0 + comp.agent.bioPulse * 14.0) * max(0.75, sim.settings.sizeScale * comp.agent.scaleMultiplier)
             sources.append((comp.agent.position, r, radioactiveGlowRGB(custom: custom)))
         }
         guard !sources.isEmpty else { return }
@@ -451,7 +451,7 @@ extension SpiderRenderer {
             for src in sources {
                 let d = min(mid.distance(to: src.pos), min(a.distance(to: src.pos), b.distance(to: src.pos)))
                 if d < src.radius {
-                    let g = pow(1.0 - d / src.radius, 1.55)
+                    let g = pow(1.0 - d / src.radius, 1.75)
                     if g > bestGlow {
                         bestGlow = g
                         bestRGB = src.rgb
@@ -466,8 +466,8 @@ extension SpiderRenderer {
             path.addQuadCurve(to: CGPoint(x: b.x, y: b.y), control: CGPoint(x: ctrl.x, y: ctrl.y))
 
             let g = CGFloat(bestGlow)
-            ctx.setStrokeColor(CGColor(srgbRed: bestRGB.r, green: bestRGB.g, blue: bestRGB.b, alpha: g * 0.24))
-            ctx.setLineWidth(3.4)
+            ctx.setStrokeColor(CGColor(srgbRed: bestRGB.r, green: bestRGB.g, blue: bestRGB.b, alpha: g * 0.12))
+            ctx.setLineWidth(2.2)
             ctx.addPath(path)
             ctx.strokePath()
 
@@ -475,9 +475,9 @@ extension SpiderRenderer {
                 srgbRed: min(1.0, bestRGB.r + (1.0 - bestRGB.r) * 0.45),
                 green: min(1.0, bestRGB.g + (1.0 - bestRGB.g) * 0.45),
                 blue: min(1.0, bestRGB.b + (1.0 - bestRGB.b) * 0.45),
-                alpha: g * 0.72
+                alpha: g * 0.38
             ))
-            ctx.setLineWidth(1.05)
+            ctx.setLineWidth(0.85)
             ctx.addPath(path)
             ctx.strokePath()
         }

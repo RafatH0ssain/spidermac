@@ -457,19 +457,6 @@ extension SpiderRenderer {
         if species == .suitSpider && spider.suitVariant == .symbiote && spider.symbioteSurge > 0.05 {
             drawSymbioteSurge(agent: spider, bodyPos: bodyPos, scale: scale, elapsedTime: elapsedTime, in: ctx)
         }
-
-        if species == .radioactiveOrigin {
-            drawRadioactiveArcs(
-                agent: spider,
-                bodyPos: bodyPos,
-                legs: renderLegs,
-                hop: renderHop,
-                scale: scale,
-                custom: custom,
-                elapsedTime: elapsedTime,
-                in: ctx
-            )
-        }
     }
 
     static func drawSymbioteTendril(from start: Vec2, to end: Vec2, time: Double, in ctx: CGContext) {
@@ -560,52 +547,6 @@ extension SpiderRenderer {
             return (CGFloat(custom.accentColor.r), CGFloat(custom.accentColor.g), CGFloat(custom.accentColor.b))
         }
         return (0.16, 0.88, 1.0)
-    }
-
-    /// Intermittent jagged Cherenkov micro-arcs crackling between body and leg joints.
-    static func drawRadioactiveArcs(
-        agent: SpiderAgent,
-        bodyPos: Vec2,
-        legs: [SpiderLeg],
-        hop: Double,
-        scale: Double,
-        custom: CustomSpiderPreset?,
-        elapsedTime: Double,
-        in ctx: CGContext
-    ) {
-        guard !legs.isEmpty else { return }
-        let tick = floor(elapsedTime * 11.0)
-        let seed = sin(tick * 12.9898 + agent.personalitySeed * 78.233) * 43758.5453
-        let frac = seed - floor(seed)
-        let threshold = agent.bioPulse > 0.2 ? 0.25 : 0.62
-        guard frac > threshold else { return }
-
-        let rgb = radioactiveGlowRGB(custom: custom)
-        let arcCount = agent.bioPulse > 0.35 ? 2 : 1
-        let intensity = CGFloat(min(1.0, 0.55 + agent.bioPulse * 0.45))
-
-        ctx.saveGState()
-        ctx.setLineCap(.round)
-        ctx.setLineJoin(.round)
-
-        for k in 0..<arcCount {
-            let legIndex = (Int(tick) + k * 3 + agent.agentIndex * 2) % legs.count
-            let leg = legs[legIndex]
-            let start = bodyPos + Vec2.fromAngle(agent.heading + .pi, length: 3.5 * scale)
-            let end = Vec2(x: leg.worldKnee.x, y: leg.worldKnee.y + hop)
-            drawJaggedArc(
-                from: start,
-                to: end,
-                segments: 3,
-                jitter: 3.6 * scale,
-                seed: tick * 3.7 + Double(k) * 19.3 + agent.personalitySeed,
-                rgb: rgb,
-                alpha: intensity,
-                coreWidth: CGFloat(0.9 * scale),
-                in: ctx
-            )
-        }
-        ctx.restoreGState()
     }
 
     static func drawJaggedArc(
