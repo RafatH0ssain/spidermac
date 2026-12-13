@@ -219,6 +219,8 @@ extension WebSystem {
         var prevRightAnchorIdx: Int? = nil
         var prevArchGrid: [[Int]] = []
         var allArchColumnOrder: [[Int]] = []
+        var archRightSpokeStrands: [[Int]] = []
+        var archReusesPrevRight: [Bool] = []
 
         for a in 0..<archCount {
             let spec = archSpecs[a]
@@ -301,7 +303,9 @@ extension WebSystem {
             }
 
             var archGrid: [[Int]] = Array(repeating: [], count: spokesPerArch)
+            var rightSpokeIds: [Int] = []
             let canReusePrevEdge = !prevRightEdgeNodes.isEmpty && !spec.isNotchCradle && !(a > 0 && archSpecs[a - 1].isNotchCradle)
+            archReusesPrevRight.append(canReusePrevEdge)
 
             for s in 0..<spokesPerArch {
                 let sFrac = Double(s) / Double(spokesPerArch - 1)
@@ -373,6 +377,9 @@ extension WebSystem {
                             catenarySag: 0, isBuilt: false
                         ))
                         archStrands.append(strandId)
+                        if s == spokesPerArch - 1 {
+                            rightSpokeIds.append(strandId)
+                        }
                     }
                     prevIdx = nodeIdx
                 }
@@ -436,17 +443,27 @@ extension WebSystem {
             prevRightEdgeNodes = archGrid[spokesPerArch - 1]
             prevArchGrid = archGrid
             allArchColumnOrder.append(archStrands)
+            archRightSpokeStrands.append(rightSpokeIds)
 
             let midSpoke = spokesPerArch / 2
             let midRing = max(1, ringCount / 2)
             patrolWaypoints.append(nodes[archGrid[midSpoke][midRing]].position)
         }
 
-        // Build outward from the home corner.
+        // Build outward from the home corner; when building right-to-left, include the shared boundary spoke
+        // before the arch's cross-strands so 75% fills have no vertical seams between arches.
         let archIndices: [Int] = corner.isLeft ? Array(0..<archCount) : Array((0..<archCount).reversed())
         buildQueue.removeAll()
+        var queuedSet: Set<Int> = []
         for idx in archIndices {
-            buildQueue.append(contentsOf: allArchColumnOrder[idx])
+            if !corner.isLeft && idx > 0 && archReusesPrevRight[idx] {
+                for sid in archRightSpokeStrands[idx - 1] where queuedSet.insert(sid).inserted {
+                    buildQueue.append(sid)
+                }
+            }
+            for sid in allArchColumnOrder[idx] where queuedSet.insert(sid).inserted {
+                buildQueue.append(sid)
+            }
         }
 
         let homeWaypoint = corner.isLeft ? patrolWaypoints.first : patrolWaypoints.last

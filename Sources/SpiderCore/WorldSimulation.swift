@@ -187,12 +187,17 @@ public struct WorldSimulation: Sendable {
             }
         }
 
-        func separatePair(_ a: inout Vec2, _ b: inout Vec2, fallbackAngle: Double) -> Bool {
+        func isWeaving(_ activity: SpiderActivity) -> Bool {
+            if case .weaving = activity { return true }
+            return false
+        }
+
+        func separatePair(_ a: inout Vec2, _ b: inout Vec2, pairMinDist: Double, fallbackAngle: Double) -> Bool {
             let diff = b - a
             let d = diff.length
-            guard d < minDist else { return false }
+            guard d < pairMinDist else { return false }
             let dir = d > 0.05 ? (diff / d) : Vec2.fromAngle(fallbackAngle)
-            let deficit = minDist - d
+            let deficit = pairMinDist - d
             let half = deficit * 0.52
             a = clampSafe(a - dir * half)
             b = clampSafe(b + dir * half)
@@ -200,12 +205,12 @@ public struct WorldSimulation: Sendable {
             // If one is against an edge, slide the other inward/away so they don't compress into a wall.
             let newDiff = b - a
             let newD = newDiff.length
-            if newD < minDist {
-                let rem = minDist - newD + 1.0
+            if newD < pairMinDist {
+                let rem = pairMinDist - newD + 1.0
                 let inward = (bounds.center - a).normalized
                 let pushDir = newD > 0.05 ? ((newDiff / newD) + inward * 0.35).normalized : inward
                 let tryB = clampSafe(b + pushDir * rem)
-                if tryB.distance(to: a) >= minDist - 0.5 {
+                if tryB.distance(to: a) >= pairMinDist - 0.5 {
                     b = tryB
                 } else {
                     a = clampSafe(a - pushDir * rem)
@@ -216,11 +221,13 @@ public struct WorldSimulation: Sendable {
 
         let origPrimary = spider.position
         let origCompanions = companions.map { $0.agent.position }
+        let weaveMinDist = 18.0 * max(0.5, settings.sizeScale)
 
         for _ in 0..<4 {
             if !isExempt(spider.activity) {
                 for i in companions.indices where !isExempt(companions[i].agent.activity) {
-                    _ = separatePair(&spider.position, &companions[i].agent.position, fallbackAngle: Double(i + 1) * 2.094)
+                    let distReq = (isWeaving(spider.activity) || isWeaving(companions[i].agent.activity)) ? weaveMinDist : minDist
+                    _ = separatePair(&spider.position, &companions[i].agent.position, pairMinDist: distReq, fallbackAngle: Double(i + 1) * 2.094)
                 }
             }
             if companions.count >= 2 {
@@ -228,7 +235,8 @@ public struct WorldSimulation: Sendable {
                     for j in (i + 1)..<companions.count where !isExempt(companions[j].agent.activity) {
                         var posA = companions[i].agent.position
                         var posB = companions[j].agent.position
-                        if separatePair(&posA, &posB, fallbackAngle: Double(i + j + 1) * 1.73) {
+                        let distReq = (isWeaving(companions[i].agent.activity) || isWeaving(companions[j].agent.activity)) ? weaveMinDist : minDist
+                        if separatePair(&posA, &posB, pairMinDist: distReq, fallbackAngle: Double(i + j + 1) * 1.73) {
                             companions[i].agent.position = posA
                             companions[j].agent.position = posB
                         }
@@ -439,8 +447,9 @@ public struct WorldSimulation: Sendable {
     /// True once every spider is sitting in `territory`. Any resting outside it start for home.
     public mutating func allSpidersHome(in territory: Rect2) -> Bool {
         let total = 1 + companions.count
+        let homeRadius = max(80.0, 46.0 * max(0.5, settings.sizeScale) * 1.5)
         func isHome(_ agent: SpiderAgent, perch: Vec2) -> Bool {
-            territory.contains(agent.position) || agent.position.distance(to: perch) < 80
+            territory.contains(agent.position) || agent.position.distance(to: perch) < homeRadius
         }
         var allHome = true
         if case .perched = spider.activity, !isHome(spider, perch: perchForSpider(index: 0, total: total)) {

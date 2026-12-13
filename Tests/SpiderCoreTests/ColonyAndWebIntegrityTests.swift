@@ -133,6 +133,8 @@ final class ColonyAndWebIntegrityTests: XCTestCase {
                         web.setBuiltFraction(frac)
                         assertAllActiveStrandsSupported(web, context: "\(species) \(corner) \(span) frac=\(frac)")
                     }
+                    XCTAssertEqual(web.builtFraction, 1.0, accuracy: 0.001, "setBuiltFraction(1.0) must reach 100% for \(species) \(corner) \(span)")
+                    XCTAssertNil(web.nextStrandToBuild(), "No unbuilt strands should remain at 100% for \(species) \(corner) \(span)")
                 }
             }
         }
@@ -226,5 +228,67 @@ final class ColonyAndWebIntegrityTests: XCTestCase {
                 }
             }
         }
+    }
+
+    func testSameSpeciesHeadOnAlongTopEdgePassesWithoutLockstepCollision() {
+        for scale in [1.0, 1.5] {
+            var settings = SpiderSettings(species: .inkMinimal, homeCorner: .topRight, territorySpan: .fullTop, sizeScale: scale, ambientBugsEnabled: false)
+            settings.activeRoster = [.builtIn(.inkMinimal), .builtIn(.inkMinimal)]
+            let bounds = Rect2(x: 0, y: 0, width: 900, height: 320)
+            let margin = 14.0 * scale
+            var sim = WorldSimulation(bounds: bounds, settings: settings, prebuildWebFraction: 1.0)
+            let y = bounds.maxY - margin
+            sim.spider.position = Vec2(x: 200, y: y)
+            sim.companions[0].agent.position = Vec2(x: 700, y: y)
+            sim.spider.activity = .roaming(target: Vec2(x: 700, y: y))
+            sim.companions[0].agent.activity = .roaming(target: Vec2(x: 200, y: y))
+
+            var monitor = StuckWalkingMonitor(spiderCount: 2)
+            for _ in 0..<360 {
+                sim.step(dt: 1.0 / 60.0)
+                monitor.record(sim)
+            }
+            XCTAssertGreaterThan(sim.spider.position.x, 480, "Spider A should pass Spider B along top edge at scale \(scale)")
+            XCTAssertLessThan(sim.companions[0].agent.position.x, 420, "Spider B should pass Spider A along top edge at scale \(scale)")
+        }
+    }
+
+    func testHomingToOccupiedPerchAtMaxScaleWithReduceMotionDoesNotLivelock() {
+        var settings = SpiderSettings(species: .orbWeaver, homeCorner: .topRight, territorySpan: .corner, sizeScale: 1.5, ambientBugsEnabled: false)
+        settings.activeRoster = [.builtIn(.orbWeaver), .builtIn(.orbWeaver)]
+        var sim = WorldSimulation(bounds: Rect2(x: 0, y: 0, width: 420, height: 420), settings: settings, prebuildWebFraction: 1.0)
+        sim.reduceMotion = true
+        let perch = sim.web.hubPosition
+        sim.companions[0].agent.position = perch
+        sim.companions[0].agent.activity = .perched
+        sim.spider.position = Vec2(x: 50, y: 50)
+        sim.spider.headHome()
+
+        var monitor = StuckWalkingMonitor(spiderCount: 2)
+        for _ in 0..<720 {
+            sim.step(dt: 1.0 / 60.0)
+            monitor.record(sim)
+        }
+        XCTAssertFalse(sim.spider.isHeadingHome, "Spider homing to an occupied perch at 1.5x + reduceMotion should settle instead of livelocking")
+    }
+
+    func testInterruptingWeaveWithDropDoesNotCrashOnNewSmallerWeb() {
+        let canopyBounds = Rect2(x: 0, y: 0, width: 1200, height: 340)
+        var sim = WorldSimulation(
+            bounds: canopyBounds,
+            settings: SpiderSettings(species: .orbWeaver, homeCorner: .topRight, territorySpan: .fullTop, ambientBugsEnabled: false),
+            prebuildWebFraction: 0.0
+        )
+        // Let spider start weaving on the large canopy web.
+        for _ in 0..<90 {
+            sim.step(dt: 1.0 / 60.0)
+        }
+        // Interrupt via Stay Where Dropped on a much smaller floating web and step weaving again.
+        sim.settleWebAtDropPoint(Vec2(x: 200, y: 200), newBounds: Rect2(x: 0, y: 0, width: 400, height: 400))
+        sim.setWebFill(0.0)
+        for _ in 0..<180 {
+            sim.step(dt: 1.0 / 60.0)
+        }
+        XCTAssertGreaterThan(sim.web.builtStrandCount, 0)
     }
 }
