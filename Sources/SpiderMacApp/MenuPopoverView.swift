@@ -356,7 +356,7 @@ struct MenuPopoverView: View {
                 Slider(value: Binding(
                     get: { viewModel.settings.sizeScale },
                     set: { v in viewModel.update(animated: false) { $0.sizeScale = v } }
-                ), in: 0.7...1.5)
+                ), in: 0.5...1.5)
                 .controlSize(.mini)
                 Text(String(format: "%.1f×", viewModel.settings.sizeScale))
                     .font(.system(size: 10.5).monospacedDigit())

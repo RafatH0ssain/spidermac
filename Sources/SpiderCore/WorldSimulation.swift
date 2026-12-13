@@ -143,14 +143,14 @@ public struct WorldSimulation: Sendable {
     }
 
     private func perchForSpider(index: Int, total: Int) -> Vec2 {
-        let inset = min(min(bounds.width, bounds.height) * 0.22, 48.0 * max(0.7, settings.sizeScale))
+        let inset = min(min(bounds.width, bounds.height) * 0.22, 48.0 * max(0.5, settings.sizeScale))
         if web.patrolWaypoints.count >= total && total > 1 {
             // Spread the spiders across the canopy from the home corner.
             let step = Double(web.patrolWaypoints.count - 1) / Double(total - 1)
             let rawIdx = min(web.patrolWaypoints.count - 1, Int(round(Double(index) * step)))
             let wpIdx = settings.homeCorner.isLeft ? rawIdx : (web.patrolWaypoints.count - 1 - rawIdx)
             let candidate = bounds.clamped(web.patrolWaypoints[wpIdx], inset: inset)
-            if index == 0 || candidate.distance(to: web.hubPosition) >= 68.0 * max(0.7, settings.sizeScale) {
+            if index == 0 || candidate.distance(to: web.hubPosition) >= 68.0 * max(0.5, settings.sizeScale) {
                 return candidate
             }
         }
@@ -158,7 +158,7 @@ public struct WorldSimulation: Sendable {
         // In a corner web, fan them out into the screen.
         let inward = settings.homeCorner.inwardDiagonal.angle
         let spreadAngle = inward + (index % 2 == 1 ? -0.78 : 0.78) + Double(index / 2) * 0.25
-        let radius = (88.0 + Double(index - 1) * 26.0) * max(0.75, settings.sizeScale)
+        let radius = (88.0 + Double(index - 1) * 26.0) * max(0.5, settings.sizeScale)
         let offset = Vec2.fromAngle(spreadAngle, length: radius)
         return bounds.clamped(web.hubPosition + offset, inset: inset)
     }
@@ -166,7 +166,7 @@ public struct WorldSimulation: Sendable {
     /// Pushes overlapping spiders apart.
     private mutating func resolveSpiderCollisions() {
         guard !companions.isEmpty else { return }
-        let minDist = 48.0 * max(0.7, settings.sizeScale)
+        let minDist = 48.0 * max(0.5, settings.sizeScale)
         let legSafeMargin = min(min(bounds.width, bounds.height) * 0.22, 42.0 * max(0.5, settings.sizeScale))
 
         func isExempt(_ activity: SpiderActivity) -> Bool {

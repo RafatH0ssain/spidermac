@@ -481,7 +481,7 @@ final class SpiderBrainTests: XCTestCase {
         let high = try JSONDecoder().decode(SpiderSettings.self, from: Data(#"{"sizeScale": 9.0}"#.utf8))
         XCTAssertEqual(high.sizeScale, 1.5)
         let low = try JSONDecoder().decode(SpiderSettings.self, from: Data(#"{"sizeScale": -2.0}"#.utf8))
-        XCTAssertEqual(low.sizeScale, 0.7)
+        XCTAssertEqual(low.sizeScale, 0.5)
     }
 
     func testDecodingLegacyIsPausedKeyIsIgnored() throws {

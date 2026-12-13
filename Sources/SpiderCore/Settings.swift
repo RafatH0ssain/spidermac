@@ -336,7 +336,7 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
         }
         self.homeCorner = homeCorner
         self.territorySpan = territorySpan
-        self.sizeScale = Math2D.clamp(sizeScale, min: 0.7, max: 1.5)
+        self.sizeScale = Math2D.clamp(sizeScale, min: 0.5, max: 1.5)
         self.webOpacity = Math2D.clamp(webOpacity, min: 0.15, max: 1.0)
         self.curiosity = Math2D.clamp(curiosity, min: 0.0, max: 1.0)
         self.autoHideFullscreen = autoHideFullscreen
@@ -379,7 +379,7 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
         }
         homeCorner = try c.decodeIfPresent(HomeCorner.self, forKey: .homeCorner) ?? .topRight
         territorySpan = try c.decodeIfPresent(TerritorySpan.self, forKey: .territorySpan) ?? .corner
-        sizeScale = Math2D.clamp(try c.decodeIfPresent(Double.self, forKey: .sizeScale) ?? 1.0, min: 0.7, max: 1.5)
+        sizeScale = Math2D.clamp(try c.decodeIfPresent(Double.self, forKey: .sizeScale) ?? 1.0, min: 0.5, max: 1.5)
         webOpacity = Math2D.clamp(try c.decodeIfPresent(Double.self, forKey: .webOpacity) ?? 0.72, min: 0.15, max: 1.0)
         curiosity = Math2D.clamp(try c.decodeIfPresent(Double.self, forKey: .curiosity) ?? 0.65, min: 0.0, max: 1.0)
         autoHideFullscreen = try c.decodeIfPresent(Bool.self, forKey: .autoHideFullscreen) ?? true

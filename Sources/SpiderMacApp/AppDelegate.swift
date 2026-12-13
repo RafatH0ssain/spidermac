@@ -342,7 +342,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
         canvas.onPinchMagnify = { [weak self] mag in
             guard let self, self.simulation.settings.trackpadGesturesEnabled else { return }
-            let nextScale = Math2D.clamp(self.simulation.settings.sizeScale + mag * 0.65, min: 0.7, max: 1.5)
+            let nextScale = Math2D.clamp(self.simulation.settings.sizeScale + mag * 0.65, min: 0.5, max: 1.5)
             self.viewModel.update(animated: false) { $0.sizeScale = nextScale }
         }
 
