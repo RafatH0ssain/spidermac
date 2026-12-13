@@ -57,7 +57,7 @@ extension WebSystem {
             if s == 0 || s == spokeCount - 1 {
                 outerPos = bounds.clamped(cornerPt + dir * (radius * randRange(0.86, 1.12)), inset: 4)
             } else {
-                let organic = randRange(0.70, 1.12)
+                let organic = randRange(0.84, 1.06)
                 outerPos = bounds.clamped(hubPos + dir * (radius * 0.74 * organic), inset: 42)
             }
 
@@ -107,11 +107,9 @@ extension WebSystem {
         }
 
         buildQueue.append(contentsOf: spokeStrandIds)
-        for r in stride(from: ringCount - 1, through: 0, by: -1) {
-            buildQueue.append(contentsOf: ringStrandIds[r])
-        }
 
-        // Guy lines out to the screen edge.
+        // Guy lines out to the screen edge — build right after spokes so the frame is anchored early.
+        var guyStrandIds: [Int] = []
         if spokeCount >= 5 && ringCount >= 3 {
             let edgeY = corner.isTop ? bounds.maxY : bounds.minY
             let edgeX = corner.isLeft ? bounds.minX : bounds.maxX
@@ -128,9 +126,15 @@ extension WebSystem {
                     restLength: nodes[outerNode].position.distance(to: guyPos),
                     kind: .bridge, catenarySag: randRange(0.08, 0.16), isBuilt: false
                 ))
-                buildQueue.append(sid)
+                guyStrandIds.append(sid)
             }
+        }
+        buildQueue.append(contentsOf: guyStrandIds)
+        for r in stride(from: ringCount - 1, through: 0, by: -1) {
+            buildQueue.append(contentsOf: ringStrandIds[r])
+        }
 
+        if spokeCount >= 5 && ringCount >= 3 {
             // One or two diagonal threads in the middle rings.
             let tieCount = randUnit() < 0.5 ? 1 : 2
             for _ in 0..<tieCount {
@@ -303,10 +307,24 @@ extension WebSystem {
                 let sFrac = Double(s) / Double(spokesPerArch - 1)
                 let targetX = Math2D.lerp(leftX, rightX, t: sFrac)
                 let spokeDepth = archDepth * (0.58 + 0.44 * sin(sFrac * .pi) * randRange(0.78, 1.22))
-                let outerPos = Vec2(
-                    x: Math2D.clamp(targetX + randRange(-16, 16), min: bounds.minX + 6, max: bounds.maxX - 6),
-                    y: Math2D.clamp(localEdgeY + sagDir * spokeDepth, min: bounds.minY + 46, max: localEdgeY - 4)
-                )
+                let isFarLeftEdge = (a == 0 && s == 0)
+                let isFarRightEdge = (a == archCount - 1 && s == spokesPerArch - 1)
+                let outerX: Double
+                if isFarLeftEdge {
+                    outerX = bounds.minX + 2
+                } else if isFarRightEdge {
+                    outerX = bounds.maxX - 2
+                } else {
+                    outerX = Math2D.clamp(targetX + randRange(-14, 14), min: bounds.minX + 6, max: bounds.maxX - 6)
+                }
+                let rawOuterY = localEdgeY + sagDir * spokeDepth
+                let outerY: Double
+                if corner.isTop {
+                    outerY = Math2D.clamp(rawOuterY, min: bounds.minY + 46, max: localEdgeY - 4)
+                } else {
+                    outerY = Math2D.clamp(rawOuterY, min: localEdgeY + 4, max: bounds.maxY - 46)
+                }
+                let outerPos = Vec2(x: outerX, y: outerY)
 
                 var prevIdx = (s == 0) ? leftAnchorIdx : ((s == spokesPerArch - 1) ? rightAnchorIdx : apexIdx)
                 let spokeRoot = nodes[prevIdx].position
@@ -317,11 +335,17 @@ extension WebSystem {
                         nodeIdx = prevRightEdgeNodes[r - 1]
                     } else {
                         let t = pow(Double(r) / Double(ringCount), spokeExp)
-                        let organicShift = Vec2(x: randRange(-5.2, 5.2), y: randRange(-3.6, 3.6))
+                        let organicShift = (isFarLeftEdge || isFarRightEdge) ? Vec2.zero : Vec2(x: randRange(-5.2, 5.2), y: randRange(-3.6, 3.6))
                         let rawPos = Vec2.lerp(spokeRoot, outerPos, t: t) + organicShift
+                        let clampedY: Double
+                        if corner.isTop {
+                            clampedY = Math2D.clamp(rawPos.y, min: bounds.minY + 46, max: localEdgeY)
+                        } else {
+                            clampedY = Math2D.clamp(rawPos.y, min: localEdgeY, max: bounds.maxY - 46)
+                        }
                         var pos = Vec2(
                             x: Math2D.clamp(rawPos.x, min: bounds.minX + 2, max: bounds.maxX - 2),
-                            y: Math2D.clamp(rawPos.y, min: bounds.minY + 46, max: localEdgeY)
+                            y: clampedY
                         )
                         // Keep the jitter from moving a node behind the notch.
                         if let notch = activeNotch, pos.x > notch.minX && pos.x < notch.maxX && pos.y > notch.minY {
@@ -331,7 +355,7 @@ extension WebSystem {
                                 pos.x = (pos.x - notch.minX) < (notch.maxX - pos.x) ? notch.minX : notch.maxX
                             }
                         }
-                        let isPinned = (r == ringCount && (a == 0 && s == 0 || a == archCount - 1 && s == spokesPerArch - 1))
+                        let isPinned = (r == ringCount && (isFarLeftEdge || isFarRightEdge))
                         nodeIdx = nodes.count
                         nodes.append(WebNode(
                             id: nodeIdx, position: pos, isPinned: isPinned,
@@ -354,7 +378,8 @@ extension WebSystem {
                 }
             }
 
-            for r in 0..<ringCount {
+            // Build outer framing ring first, then inner spirals, so spoke tips never dangle unframed.
+            for r in stride(from: ringCount - 1, through: 0, by: -1) {
                 let isOuterEdge = (r == ringCount - 1)
                 for s in 0..<(spokesPerArch - 1) {
                     // Leave out a cross strand now and then.

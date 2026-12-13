@@ -90,20 +90,37 @@ public struct WebSystem: Sendable {
     }
 
     /// Sets how much of the web is built, from 0 (bare anchor) to 1,
-    /// for people who would rather not wait for the spider.
+    /// always respecting topological support so no floating/disconnected strands appear.
     public mutating func setBuiltFraction(_ fraction: Double) {
         let clamped = Math2D.clamp(fraction, min: 0, max: 1)
         let targetCount = Int(round(Double(buildQueue.count) * clamped))
-        for (i, strandId) in buildQueue.enumerated() {
-            strands[strandId].isBuilt = (i < targetCount)
+        for strandId in buildQueue {
+            strands[strandId].isBuilt = false
             strands[strandId].isTorn = false
             strands[strandId].vibrationAmp = 0
             strands[strandId].vibrationVel = 0
-            if i < targetCount {
-                strands[strandId].glow = 0.25
+        }
+        if targetCount > 0 {
+            var supported = supportedNodeFlags()
+            var built = 0
+            var madeProgress = true
+            while built < targetCount && madeProgress {
+                madeProgress = false
+                for strandId in buildQueue where !strands[strandId].isBuilt {
+                    if isStrandReadyToBuild(strandId, supported: supported) {
+                        strands[strandId].isBuilt = true
+                        strands[strandId].glow = 0.25
+                        supported[strands[strandId].a] = true
+                        supported[strands[strandId].b] = true
+                        built += 1
+                        madeProgress = true
+                        if built >= targetCount { break }
+                    }
+                }
             }
         }
         danglingThreads.removeAll()
+        needsPhysicsWake = true
     }
 
     public var builtFraction: Double {
@@ -325,9 +342,68 @@ public struct WebSystem: Sendable {
         strands.reduce(0) { $0 + ($1.isTorn ? 1 : 0) }
     }
 
+    /// Computes which nodes are currently connected to true structural roots via active strands.
+    public func supportedNodeFlags() -> [Bool] {
+        var supported = Array(repeating: false, count: nodes.count)
+        guard !nodes.isEmpty else { return supported }
+        var adjacency: [[Int]] = Array(repeating: [], count: nodes.count)
+        for s in strands where s.isActive {
+            if s.a < nodes.count && s.b < nodes.count {
+                adjacency[s.a].append(s.b)
+                adjacency[s.b].append(s.a)
+            }
+        }
+        var queue: [Int] = []
+        queue.reserveCapacity(nodes.count)
+        for node in nodes where node.ringIndex == 0 && (node.isPinned || node.isHub) {
+            supported[node.id] = true
+            queue.append(node.id)
+        }
+        var head = 0
+        while head < queue.count {
+            let cur = queue[head]
+            head += 1
+            for next in adjacency[cur] where !supported[next] {
+                supported[next] = true
+                queue.append(next)
+            }
+        }
+        return supported
+    }
+
+    /// True if `strandId` has sufficient anchored/built structural support to be spun now.
+    public func isStrandReadyToBuild(_ strandId: Int, supported: [Bool]) -> Bool {
+        guard strandId >= 0 && strandId < strands.count else { return false }
+        let s = strands[strandId]
+        guard s.a < supported.count && s.b < supported.count else { return false }
+        let nodeA = nodes[s.a]
+        let nodeB = nodes[s.b]
+        let isRadialSkeleton = (nodeA.ringIndex != nodeB.ringIndex) && (s.kind == .spoke || s.kind == .anchor)
+        let isWallGuyLine = s.kind == .bridge && ((nodeA.isPinned && nodeA.spokeIndex == -1) || (nodeB.isPinned && nodeB.spokeIndex == -1))
+        if isRadialSkeleton || isWallGuyLine {
+            return supported[s.a] || supported[s.b]
+        }
+        // Cross strands (spirals, outer framing rings, inter-arch bridges) need BOTH supporting endpoints built.
+        return supported[s.a] && supported[s.b]
+    }
+
+    /// Picks the best (start, end) node order for spinning `strandId`: always starts from a supported endpoint.
+    public func preferredEndpoints(for strandId: Int, from position: Vec2) -> (start: Int, end: Int) {
+        let s = strands[strandId]
+        let supported = supportedNodeFlags()
+        let aSup = s.a < supported.count && supported[s.a]
+        let bSup = s.b < supported.count && supported[s.b]
+        if aSup && !bSup { return (s.a, s.b) }
+        if !aSup && bSup { return (s.b, s.a) }
+        let distA = nodes[s.a].position.distanceSquared(to: position)
+        let distB = nodes[s.b].position.distanceSquared(to: position)
+        return distA <= distB ? (s.a, s.b) : (s.b, s.a)
+    }
+
     public func nextStrandToBuild(excluding claimed: Set<Int> = []) -> Int? {
+        let supported = supportedNodeFlags()
         for id in buildQueue {
-            if !strands[id].isBuilt && !strands[id].isTorn && !claimed.contains(id) {
+            if !strands[id].isBuilt && !strands[id].isTorn && !claimed.contains(id) && isStrandReadyToBuild(id, supported: supported) {
                 return id
             }
         }
@@ -335,8 +411,9 @@ public struct WebSystem: Sendable {
     }
 
     public func nextStrandToRepair(excluding claimed: Set<Int> = []) -> Int? {
+        let supported = supportedNodeFlags()
         for id in buildQueue {
-            if strands[id].isTorn && !claimed.contains(id) {
+            if strands[id].isTorn && !claimed.contains(id) && isStrandReadyToBuild(id, supported: supported) {
                 return id
             }
         }
@@ -348,6 +425,7 @@ public struct WebSystem: Sendable {
         strands[id].isBuilt = true
         strands[id].isTorn = false
         strands[id].glow = 0.55
+        needsPhysicsWake = true
     }
 
     public mutating func repairStrand(_ id: Int) {
@@ -355,6 +433,7 @@ public struct WebSystem: Sendable {
         strands[id].isTorn = false
         strands[id].isBuilt = true
         strands[id].glow = 0.8
+        needsPhysicsWake = true
     }
 
     public mutating func pluckNode(_ nodeIndex: Int, impulse: Vec2) {

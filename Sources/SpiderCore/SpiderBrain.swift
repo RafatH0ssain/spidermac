@@ -59,6 +59,7 @@ public struct SpiderAgent: Sendable {
     private var venomCooldown: Double = 0
     private var quirkCooldown: Double = 3.5
     private var socialCooldown: Double = 6.0
+    private var stalkCooldown: Double = 0
     private var shakeCooldown: Double = 0
     private var gentleHoverTimer: Double = 0
     private var rippleCooldown: Double = 0
@@ -67,7 +68,11 @@ public struct SpiderAgent: Sendable {
     private var moveStallTimer: Double = 0
     private var lastMoveCheckPos: Vec2 = .zero
     private var currentOtherSpiders: [Vec2] = []
-    private var currentAvoidRadius: Double = 44.0
+    private var currentAvoidRadius: Double = 46.0
+    private var currentBounds: Rect2 = Rect2(x: 0, y: 0, width: 400, height: 400)
+    private var currentNotchRect: Rect2? = nil
+    private var currentSafeMargin: Double = 14.0
+    private var weavingEndpoints: (strandId: Int, start: Int, end: Int)? = nil
     private var headingAim: Double?
     private var headingAimTimer: Double = 0
     private var wrappingFacingAngle: Double?
@@ -429,6 +434,7 @@ public struct SpiderAgent: Sendable {
         venomCooldown = max(0, venomCooldown - dt)
         quirkCooldown = max(0, quirkCooldown - dt)
         socialCooldown = max(0, socialCooldown - dt)
+        stalkCooldown = max(0, stalkCooldown - dt)
         shakeCooldown = max(0, shakeCooldown - dt)
         rippleCooldown = max(0, rippleCooldown - dt)
         bioPulse = max(0, bioPulse - dt * 1.8)
@@ -537,18 +543,27 @@ public struct SpiderAgent: Sendable {
         }
 
         // Keep spiders from piling up without creating a head-on brick wall.
-        let minSeparation = 44.0 * max(0.5, settings.sizeScale)
+        let baseScale = settings.sizeScale / max(0.5, scaleMultiplier)
+        let minSeparation = 46.0 * max(0.5, baseScale)
         currentOtherSpiders = otherSpiders
         currentAvoidRadius = minSeparation
+        currentBounds = bounds
+        currentNotchRect = web.notchRect
+        currentSafeMargin = legSafeMargin
         let isIdleState: Bool
         switch activity {
         case .perched, .grooming, .waving, .chomping: isIdleState = true
         default: isIdleState = false
         }
-        if !otherSpiders.isEmpty {
+        let isExemptFromPush: Bool
+        switch activity {
+        case .dangling, .leaping, .pouncing, .wallClimbing, .peeking, .menuBarPeeking: isExemptFromPush = true
+        default: isExemptFromPush = false
+        }
+        if !otherSpiders.isEmpty && !isExemptFromPush {
             var push = Vec2.zero
             let pushRadius = isIdleState ? minSeparation : (minSeparation * 0.65)
-            let pushSpeed = isIdleState ? 75.0 : 36.0
+            let pushSpeed = isIdleState ? 70.0 : 32.0
             for other in otherSpiders {
                 let diff = position - other
                 let d = diff.length
@@ -775,7 +790,7 @@ public struct SpiderAgent: Sendable {
                 }
                 // Jumping Spider and Suit Spider stalk; Ink Minimal stays calm.
                 let stalkDelay = settings.species == .jumpingSpider ? 0.35 : 0.75
-                if settings.species != .inkMinimal && distToCursor < awarenessRadius * 0.85 && distToCursor > 44 && cursorSpeed < 220 && effectiveCuriosity > 0.45 && idleTimer > stalkDelay {
+                if stalkCooldown <= 0 && settings.species != .inkMinimal && distToCursor < awarenessRadius * 0.85 && distToCursor > 44 && cursorSpeed < 220 && effectiveCuriosity > 0.45 && idleTimer > stalkDelay {
                     activity = .stalking(target: cursor, hopCooldown: 0.7)
                     idleTimer = 0
                 }
@@ -1278,36 +1293,52 @@ public struct SpiderAgent: Sendable {
 
         case .weaving(let strandId, let isRepair, let phase):
             guard strandId < web.strands.count else {
+                weavingEndpoints = nil
                 activity = .perched
                 break
             }
-            let strand = web.strands[strandId]
-            // Anchors on the top edge are out of reach, so aim for the closest point the legs can get to.
-            let posA = bounds.clamped(web.nodes[strand.a].position, inset: legSafeMargin)
-            let posB = bounds.clamped(web.nodes[strand.b].position, inset: legSafeMargin)
-            let weaveSpeed = profile.walkSpeed * 0.82
+            if weavingEndpoints?.strandId != strandId {
+                let ep = web.preferredEndpoints(for: strandId, from: position)
+                weavingEndpoints = (strandId: strandId, start: ep.start, end: ep.end)
+            }
+            let startNode = weavingEndpoints!.start
+            let endNode = weavingEndpoints!.end
+            let rawStart = web.nodes[startNode].position
+            let rawEnd = web.nodes[endNode].position
+            // Clamp walk targets inside bounds and clear of the camera notch; keep dragline anchored to real silk.
+            func clampWeaveTarget(_ p: Vec2) -> Vec2 {
+                var c = bounds.clamped(p, inset: legSafeMargin)
+                if let notch = web.notchRect, notch.minY < bounds.maxY - 2.0 {
+                    let clearY = max(bounds.minY + legSafeMargin, notch.minY - 16.0)
+                    if c.x > notch.minX - 14.0 && c.x < notch.maxX + 14.0 && c.y > clearY {
+                        c.y = clearY
+                    }
+                }
+                return c
+            }
+            let posA = clampWeaveTarget(rawStart)
+            let posB = clampWeaveTarget(rawEnd)
+            let weaveSpeed = profile.walkSpeed * 0.88
 
             switch phase {
             case .movingToStart:
                 draglineAnchor = nil
                 webZipLineEnd = nil
                 lookTarget = posA
-                let distToStart = position.distance(to: posA)
-                // Jump gaps instead of walking on air.
-                if distToStart > 65 && distToStart < 210 && (profile.canHop || distToStart > 105) {
-                    launchLeap(to: posA, reduceMotion: reduceMotion)
-                    break
-                }
-                if moveSmooth(to: posA, speed: weaveSpeed * 1.15, dt: dt, species: settings.species, reduceMotion: reduceMotion) < 6.5 {
+                let startOccupied = isSpotOccupied(posA, by: otherSpiders, radius: minSeparation * 1.05)
+                let startTol = startOccupied ? (minSeparation * 1.25) : 9.5
+                if moveSmooth(to: posA, speed: weaveSpeed * 1.15, dt: dt, species: settings.species, reduceMotion: reduceMotion) < startTol {
                     activity = .weaving(strandId: strandId, isRepair: isRepair, phase: .spinningToEnd)
-                    draglineAnchor = posA
+                    draglineAnchor = rawStart
                 }
             case .spinningToEnd:
-                draglineAnchor = posA
+                draglineAnchor = rawStart
                 webZipLineEnd = nil
                 lookTarget = posB
                 limbPosture = .spinning
-                if moveSmooth(to: posB, speed: weaveSpeed, dt: dt, species: settings.species, reduceMotion: reduceMotion) < 6.5 {
+                let endOccupied = isSpotOccupied(posB, by: otherSpiders, radius: minSeparation * 1.05)
+                let endTol = endOccupied ? (minSeparation * 1.25) : 9.5
+                if moveSmooth(to: posB, speed: weaveSpeed, dt: dt, species: settings.species, reduceMotion: reduceMotion) < endTol {
                     if isRepair {
                         web.repairStrand(strandId)
                         stats.strandsRepaired += 1
@@ -1317,6 +1348,7 @@ public struct SpiderAgent: Sendable {
                     }
                     draglineAnchor = nil
                     velocity = .zero
+                    weavingEndpoints = nil
                     // Pause between strands.
                     activity = .weaving(strandId: strandId, isRepair: isRepair, phase: .pause(Self.attachTime))
                 }
@@ -1345,10 +1377,20 @@ public struct SpiderAgent: Sendable {
             webZipLineEnd = nil
             limbPosture = .probing
             desiredSquint = 0.35
-            lookTarget = target
+            let flankAngle = Double(agentIndex) * 2.094 + 0.4
+            let spreadTarget = agentIndex == 0 ? target : bounds.clamped(target + Vec2.fromAngle(flankAngle, length: minSeparation * 0.85), inset: legSafeMargin)
+            lookTarget = spreadTarget
             timer -= dt
-            let dist = moveSmooth(to: target, speed: profile.sprintSpeed * 0.85, dt: dt, species: settings.species, reduceMotion: reduceMotion)
-            if dist < 15.0 || (dist < minSeparation * 1.4 && isSpotOccupied(target, by: otherSpiders, radius: minSeparation * 0.9)) {
+            let dist = moveSmooth(to: spreadTarget, speed: profile.sprintSpeed * 0.85, dt: dt, species: settings.species, reduceMotion: reduceMotion)
+            let yielded = dist < minSeparation * 1.4 && isSpotOccupied(spreadTarget, by: otherSpiders, radius: minSeparation * 0.9)
+            if yielded {
+                velocity = .zero
+                activity = .perched
+                idleTimer = 0
+                quirkCooldown = 4.0
+                break
+            }
+            if dist < 15.0 {
                 velocity = .zero
                 turnToward((cursor - position).angle, maxRate: 6.0, dt: dt)
                 if distToCursor < 52 && cursorSpeed > 180 {
@@ -1381,6 +1423,7 @@ public struct SpiderAgent: Sendable {
                 stalkStationaryTimer += dt
                 if stalkStationaryTimer > 3.5 {
                     stalkStationaryTimer = 0
+                    stalkCooldown = 4.5
                     activity = .perched
                     idleTimer = 0
                     break
@@ -1389,7 +1432,15 @@ public struct SpiderAgent: Sendable {
                 stalkStationaryTimer = 0
             }
 
-            if distToCursor < 32 {
+            // Pick a stable, well-separated flank slot around the cursor so spiders never orbit into each other.
+            let stableBase = (myPerch - cursor).lengthSquared > 16 ? (myPerch - cursor).angle : (Double(agentIndex) * 2.094)
+            let flankSpread = agentIndex == 0 ? 0.0 : (agentIndex % 2 == 1 ? 1.05 : -1.05)
+            let standoff = max(36.0, minSeparation * 0.95) + Double(agentIndex) * 10.0
+            let creepTarget = bounds.clamped(cursor + Vec2.fromAngle(stableBase + flankSpread, length: standoff), inset: legSafeMargin)
+            let distToSlot = position.distance(to: creepTarget)
+            let slotBlocked = distToSlot < minSeparation * 1.35 && isSpotOccupied(creepTarget, by: otherSpiders, radius: minSeparation * 0.9)
+
+            if distToCursor < 32 || distToSlot < 12.0 || slotBlocked {
                 velocity = .zero
                 turnToward((cursor - position).angle, maxRate: 6.5, dt: dt)
                 if settings.species == .jumpingSpider {
@@ -1397,25 +1448,15 @@ public struct SpiderAgent: Sendable {
                 }
                 if !isLureActive && cursorSpeed > 240 {
                     activity = .fleeing(timer: 1.4)
+                } else {
+                    activity = .stalking(target: creepTarget, hopCooldown: hopCooldown)
                 }
             } else {
-                // Approach from a different angle per spider.
-                let creepTarget: Vec2
-                if isLureActive {
-                    let flankAngle = Double(agentIndex) * 2.094 + 0.35
-                    let flankOffset = Vec2.fromAngle(flankAngle, length: 34.0 + Double(agentIndex) * 10.0)
-                    creepTarget = bounds.clamped(cursor + flankOffset, inset: legSafeMargin)
-                } else {
-                    let baseAngle = (position - cursor).angle
-                    let flankOffset = Double(agentIndex) * 0.62 - (agentIndex == 0 ? 0.0 : 0.31)
-                    let standoff = 34.0 + Double(agentIndex) * 12.0
-                    creepTarget = bounds.clamped(cursor + Vec2.fromAngle(baseAngle + flankOffset, length: standoff), inset: legSafeMargin)
-                }
                 let stalkSpeed = profile.walkSpeed * (profile.canHop ? 1.05 : 0.78)
                 _ = moveSmooth(to: creepTarget, speed: stalkSpeed * strideBurst(dt: dt, species: settings.species), dt: dt, species: settings.species, reduceMotion: reduceMotion)
 
                 hopCooldown -= dt
-                if profile.canHop && hopCooldown <= 0 && distToCursor < 120 && distToCursor > 44 {
+                if profile.canHop && hopCooldown <= 0 && distToCursor < 120 && distToCursor > 48 && distToSlot > 32 {
                     launchLeap(to: Vec2.lerp(position, creepTarget, t: 0.65), reduceMotion: reduceMotion)
                     break
                 }
@@ -1424,17 +1465,19 @@ public struct SpiderAgent: Sendable {
 
         case .fleeing(var timer):
             desiredSquint = -0.35
-            // Flee toward its own perch so startled spiders scatter.
-            let rawRetreat = agentIndex == 0 ? web.retreatPosition : Vec2.lerp(myPerch, web.retreatPosition, t: 0.35)
+            // Flee toward its own perch so startled spiders scatter cleanly without piling up.
+            let rawRetreat = agentIndex == 0 ? web.retreatPosition : myPerch
             let retreat = bounds.clamped(rawRetreat, inset: legSafeMargin)
             draglineAnchor = nil
             webZipLineEnd = nil
             lookTarget = retreat
             timer -= dt
-            let dist = moveSmooth(to: retreat, speed: profile.sprintSpeed, dt: dt, species: settings.species, reduceMotion: reduceMotion)
-            if dist < 10.0 {
+            let distToRetreat = position.distance(to: retreat)
+            if distToRetreat < 12.0 || (distToRetreat < minSeparation * 1.35 && isSpotOccupied(retreat, by: otherSpiders, radius: minSeparation * 0.9)) {
                 velocity = .zero
                 turnToward((cursor - position).angle, maxRate: 6.0, dt: dt)
+            } else {
+                _ = moveSmooth(to: retreat, speed: profile.sprintSpeed, dt: dt, species: settings.species, reduceMotion: reduceMotion)
             }
             if timer <= 0 {
                 activity = .perched
@@ -1772,28 +1815,36 @@ public struct SpiderAgent: Sendable {
             activity = .homing(rest: 0.14, legs: homingLegs)
         }
 
-        // Watchdog: if a roaming/patrolling spider makes no progress for 0.75s, settle politely instead of stalling.
+        // Watchdog: if a traveling spider makes no net progress over 1.2s, settle cleanly instead of stalling.
         let isTravelActivity: Bool
         switch activity {
-        case .roaming, .silkPatrol, .webZipping, .investigating:
+        case .roaming, .silkPatrol, .webZipping, .investigating, .rappelling:
+            isTravelActivity = true
+        case .weaving(_, _, .movingToStart), .weaving(_, _, .spinningToEnd):
             isTravelActivity = true
         default:
             isTravelActivity = false
         }
-        if isTravelActivity {
-            if position.distance(to: lastMoveCheckPos) > 12.0 {
-                lastMoveCheckPos = position
-                moveStallTimer = 0
-            } else {
-                moveStallTimer += dt
-                if moveStallTimer >= 0.75 {
+        if isTravelActivity && velocity.length > 6.0 {
+            moveStallTimer += dt
+            if moveStallTimer >= 1.2 {
+                if position.distance(to: lastMoveCheckPos) < 16.0 {
+                    // Truly stalled or oscillating in place — break out cleanly.
                     moveStallTimer = 0
                     lastMoveCheckPos = position
                     webZipLineEnd = nil
+                    draglineAnchor = nil
+                    weavingEndpoints = nil
                     velocity = .zero
+                    if isHeadingHome && position.distance(to: bounds.clamped(myPerch, inset: legSafeMargin)) < minSeparation * 2.2 {
+                        isHeadingHome = false
+                    }
                     activity = .perched
                     idleTimer = 0
                     quirkCooldown = 4.0
+                } else {
+                    moveStallTimer = 0
+                    lastMoveCheckPos = position
                 }
             }
         } else {
@@ -1976,9 +2027,8 @@ public struct SpiderAgent: Sendable {
             if roll < 0.48 {
                 activity = .grooming(timer: 2.8 + Double(agentIndex) * 0.6)
                 quirkCooldown = 8.2 * perchedTimingFactor
-            } else if !web.patrolWaypoints.isEmpty {
-                let idx = (Int(roll * 100.0) + agentIndex * 2) % web.patrolWaypoints.count
-                activity = .silkPatrol(target: web.patrolWaypoints[idx])
+            } else if let wp = pickFreeWaypoint(from: web.patrolWaypoints, preferredIndex: Int(roll * 100.0) + agentIndex * 2, others: otherSpiders, clearance: minSeparation * 1.1, bounds: bounds, inset: safeInset) {
+                activity = .silkPatrol(target: wp)
                 quirkCooldown = 7.5 * perchedTimingFactor
             } else {
                 let drift = bounds.clamped(myPerch + Vec2.fromAngle(personalitySeed * 5.1 + breathPhase, length: 64), inset: 48)
@@ -1994,9 +2044,8 @@ public struct SpiderAgent: Sendable {
                 let targetY = max(bounds.minY + 46, position.y - dropDist)
                 activity = .rappelling(anchor: position, targetY: targetY, returning: false)
                 quirkCooldown = 6.8 * perchedTimingFactor
-            } else if !web.patrolWaypoints.isEmpty {
-                let idx = (Int(roll * 100.0) + agentIndex * 2) % web.patrolWaypoints.count
-                launchLeap(to: web.patrolWaypoints[idx], reduceMotion: reduceMotion)
+            } else if let wp = pickFreeWaypoint(from: web.patrolWaypoints, preferredIndex: Int(roll * 100.0) + agentIndex * 2, others: otherSpiders, clearance: minSeparation * 1.1, bounds: bounds, inset: safeInset) {
+                launchLeap(to: wp, reduceMotion: reduceMotion)
                 quirkCooldown = 5.0 * perchedTimingFactor
             } else {
                 let ambush = bounds.clamped(myPerch + Vec2.fromAngle(personalitySeed * 6.3 + breathPhase, length: 72), inset: 48)
@@ -2008,14 +2057,12 @@ public struct SpiderAgent: Sendable {
         case .mossback:
             // Ender Blocky occasionally vanishes and reappears across the web like an Enderman.
             if teleportsInsteadOfJumping && !reduceMotion && roll < 0.48 {
-                let margin = min(min(bounds.width, bounds.height) * 0.22, 14.0 * max(0.5, settings.sizeScale))
                 let dest: Vec2
-                if !web.patrolWaypoints.isEmpty {
-                    let idx = (Int(roll * 100.0) + agentIndex * 2) % web.patrolWaypoints.count
-                    dest = bounds.clamped(web.patrolWaypoints[idx], inset: margin)
+                if let wp = pickFreeWaypoint(from: web.patrolWaypoints, preferredIndex: Int(roll * 100.0) + agentIndex * 2, others: otherSpiders, clearance: minSeparation * 1.1, bounds: bounds, inset: safeInset) {
+                    dest = wp
                 } else {
                     let angle = breathPhase * 2.3 + personalitySeed * 4.7
-                    dest = bounds.clamped(myPerch + Vec2.fromAngle(angle, length: 92.0), inset: margin)
+                    dest = bounds.clamped(myPerch + Vec2.fromAngle(angle, length: 92.0), inset: safeInset)
                 }
                 if position.distance(to: dest) >= 24.0 {
                     launchLeap(to: dest, reduceMotion: reduceMotion)
@@ -2177,26 +2224,50 @@ public struct SpiderAgent: Sendable {
         }
 
         let effectiveSpeed = reduceMotion ? speed * 0.6 : speed
-        var dir = delta / dist
+        let goalDir = delta / dist
+        var dir = goalDir
 
-        // Smooth right-hand-rule lateral steering around colony-mates in our path so passing spiders never collide head-on.
-        if !currentOtherSpiders.isEmpty && dist > 14.0 {
-            let avoidRange = currentAvoidRadius * 1.45
+        // Wall-aware smooth lateral steering around colony-mates so passing spiders never collide head-on or ram walls.
+        if !currentOtherSpiders.isEmpty && dist > 10.0 {
+            let avoidRange = currentAvoidRadius * 1.5
             var steer = Vec2.zero
+            let rightSide = Vec2(x: goalDir.y, y: -goalDir.x)
+            let leftSide = Vec2(x: -goalDir.y, y: goalDir.x)
+
+            func isSideBlocked(_ side: Vec2) -> Bool {
+                let probe = position + side * (currentAvoidRadius * 0.65)
+                let margin = currentSafeMargin + 10.0
+                if probe.x < currentBounds.minX + margin || probe.x > currentBounds.maxX - margin ||
+                   probe.y < currentBounds.minY + margin || probe.y > currentBounds.maxY - margin {
+                    return true
+                }
+                if let notch = currentNotchRect, notch.minY < currentBounds.maxY - 2.0 {
+                    let clearY = max(currentBounds.minY + currentSafeMargin, notch.minY - 16.0)
+                    if probe.x > notch.minX - 14.0 && probe.x < notch.maxX + 14.0 && probe.y > clearY {
+                        return true
+                    }
+                }
+                return false
+            }
+
+            let dodgeSide = isSideBlocked(rightSide) && !isSideBlocked(leftSide) ? leftSide : rightSide
+
             for other in currentOtherSpiders {
                 let toOther = other - position
                 let d = toOther.length
-                guard d > 0.5 && d < avoidRange && d < dist else { continue }
-                let forwardDot = (toOther / d).dot(dir)
-                if forwardDot > 0.1 {
-                    let weight = ((avoidRange - d) / avoidRange) * (0.65 + 0.75 * forwardDot)
-                    // Always steer to our own right (dir.perpendicular() * -1): two head-on spiders veer to opposite sides.
-                    let rightSide = Vec2(x: dir.y, y: -dir.x)
-                    steer += rightSide * weight
+                guard d > 0.5 && d < avoidRange else { continue }
+                let forwardDot = (toOther / d).dot(goalDir)
+                if forwardDot > -0.1 {
+                    let ramp = Math2D.smoothstep((forwardDot + 0.1) / 0.85)
+                    let proximity = (avoidRange - d) / avoidRange
+                    steer += dodgeSide * (proximity * ramp * 1.25)
                 }
             }
-            if steer.lengthSquared > 0.001 {
-                dir = (dir + steer).normalized
+            let steerLen = steer.length
+            if steerLen > 0.001 {
+                let capped = steerLen > 1.25 ? (steer * (1.25 / steerLen)) : steer
+                dir = (goalDir + capped).normalized
+                headingAim = nil
             }
         }
 
@@ -2211,13 +2282,13 @@ public struct SpiderAgent: Sendable {
         }
 
         // Slow down for sharp turns and near the target.
-        let alignFactor = Math2D.clamp(1.0 - (angleError / 1.65), min: 0.18, max: 1.0)
-        let arrivalFactor = Math2D.clamp(dist / 22.0, min: 0.25, max: 1.0)
+        let alignFactor = Math2D.clamp(1.0 - (angleError / 1.65), min: 0.25, max: 1.0)
+        let arrivalFactor = Math2D.clamp(dist / 22.0, min: 0.28, max: 1.0)
         let desiredVel = dir * (effectiveSpeed * speedFactor * alignFactor * arrivalFactor)
         velocity = Vec2.lerp(velocity, desiredVel, t: min(1.0, dt * 12.0))
 
         let stepVec = velocity * dt
-        if angleError < 0.7 && stepVec.dot(dir) >= dist {
+        if angleError < 0.7 && stepVec.dot(goalDir) >= dist {
             position = target
             return 0
         }

@@ -143,31 +143,42 @@ public struct WorldSimulation: Sendable {
     }
 
     private func perchForSpider(index: Int, total: Int) -> Vec2 {
-        let inset = min(min(bounds.width, bounds.height) * 0.22, 48.0 * max(0.5, settings.sizeScale))
+        let inset = min(min(bounds.width, bounds.height) * 0.22, 16.0 * max(0.5, settings.sizeScale))
         if web.patrolWaypoints.count >= total && total > 1 {
             // Spread the spiders across the canopy from the home corner.
             let step = Double(web.patrolWaypoints.count - 1) / Double(total - 1)
             let rawIdx = min(web.patrolWaypoints.count - 1, Int(round(Double(index) * step)))
             let wpIdx = settings.homeCorner.isLeft ? rawIdx : (web.patrolWaypoints.count - 1 - rawIdx)
             let candidate = bounds.clamped(web.patrolWaypoints[wpIdx], inset: inset)
-            if index == 0 || candidate.distance(to: web.hubPosition) >= 68.0 * max(0.5, settings.sizeScale) {
+            if index == 0 || candidate.distance(to: web.hubPosition) >= 64.0 * max(0.5, settings.sizeScale) {
                 return candidate
             }
         }
         if index == 0 { return bounds.clamped(web.hubPosition, inset: inset) }
-        // In a corner web, fan them out into the screen.
+        // In a corner web, fan them out into the screen with guaranteed separation.
         let inward = settings.homeCorner.inwardDiagonal.angle
-        let spreadAngle = inward + (index % 2 == 1 ? -0.78 : 0.78) + Double(index / 2) * 0.25
-        let radius = (88.0 + Double(index - 1) * 26.0) * max(0.5, settings.sizeScale)
+        let spreadAngle = inward + (index % 2 == 1 ? -0.78 : 0.78) + Double(index / 2) * 0.28
+        let radius = (78.0 + Double(index - 1) * 28.0) * max(0.5, settings.sizeScale)
         let offset = Vec2.fromAngle(spreadAngle, length: radius)
         return bounds.clamped(web.hubPosition + offset, inset: inset)
     }
 
-    /// Pushes overlapping spiders apart.
+    /// Pushes overlapping spiders apart while matching SpiderBrain's edge/notch clearance.
     private mutating func resolveSpiderCollisions() {
         guard !companions.isEmpty else { return }
-        let minDist = 48.0 * max(0.5, settings.sizeScale)
-        let legSafeMargin = min(min(bounds.width, bounds.height) * 0.22, 42.0 * max(0.5, settings.sizeScale))
+        let minDist = 40.0 * max(0.5, settings.sizeScale)
+        let legSafeMargin = min(min(bounds.width, bounds.height) * 0.22, 14.0 * max(0.5, settings.sizeScale))
+
+        func clampSafe(_ p: Vec2) -> Vec2 {
+            var res = bounds.clamped(p, inset: legSafeMargin)
+            if let notch = web.notchRect, notch.minY < bounds.maxY - 2.0 {
+                let clearY = max(bounds.minY + legSafeMargin, notch.minY - 16.0)
+                if res.x > notch.minX - 14.0 && res.x < notch.maxX + 14.0 && res.y > clearY {
+                    res.y = clearY
+                }
+            }
+            return res
+        }
 
         func isExempt(_ activity: SpiderActivity) -> Bool {
             switch activity {
@@ -183,21 +194,21 @@ public struct WorldSimulation: Sendable {
             let dir = d > 0.05 ? (diff / d) : Vec2.fromAngle(fallbackAngle)
             let deficit = minDist - d
             let half = deficit * 0.52
-            a = bounds.clamped(a - dir * half, inset: legSafeMargin)
-            b = bounds.clamped(b + dir * half, inset: legSafeMargin)
+            a = clampSafe(a - dir * half)
+            b = clampSafe(b + dir * half)
 
-            // If one is against an edge, the other takes the rest of the push.
+            // If one is against an edge, slide the other inward/away so they don't compress into a wall.
             let newDiff = b - a
             let newD = newDiff.length
             if newD < minDist {
                 let rem = minDist - newD + 1.0
                 let inward = (bounds.center - a).normalized
-                let pushDir = newD > 0.05 ? (newDiff / newD) : inward
-                let tryB = bounds.clamped(b + pushDir * rem, inset: legSafeMargin)
+                let pushDir = newD > 0.05 ? ((newDiff / newD) + inward * 0.35).normalized : inward
+                let tryB = clampSafe(b + pushDir * rem)
                 if tryB.distance(to: a) >= minDist - 0.5 {
                     b = tryB
                 } else {
-                    a = bounds.clamped(a - pushDir * rem, inset: legSafeMargin)
+                    a = clampSafe(a - pushDir * rem)
                 }
             }
             return true
@@ -680,7 +691,8 @@ public struct WorldSimulation: Sendable {
             if let bugId = comp.agent.preyId { claimedBugIds.insert(bugId) }
         }
 
-        let companionPositions = companions.map { $0.agent.position }
+        let initialPrimaryPos = spider.position
+        let initialCompanionPositions = companions.map { $0.agent.position }
         let primaryPerch = perchForSpider(index: 0, total: totalSpiders)
 
         spider.step(
@@ -690,7 +702,7 @@ public struct WorldSimulation: Sendable {
             cursorSpeed: cursorSpeed,
             isLureActive: isLureActive,
             homePerch: primaryPerch,
-            otherSpiders: companionPositions,
+            otherSpiders: initialCompanionPositions,
             claimedStrands: claimedStrands,
             claimedBugIds: claimedBugIds,
             vibrations: vibrations,
@@ -708,9 +720,9 @@ public struct WorldSimulation: Sendable {
             compSettings.species = companions[i].species
             compSettings.sizeScale = settings.sizeScale * companions[i].agent.scaleMultiplier
 
-            var others = [spider.position]
-            for j in companions.indices where j != i {
-                others.append(companions[j].agent.position)
+            var others = [initialPrimaryPos]
+            for j in initialCompanionPositions.indices where j != i {
+                others.append(initialCompanionPositions[j])
             }
             let compPerch = perchForSpider(index: i + 1, total: totalSpiders)
 
