@@ -26,6 +26,7 @@ public struct SpiderAgent: Sendable {
     public var venomSplatters: [VenomSplatter] = []
     public var inkRipples: [InkRipple] = []
     public var enderParticles: [EnderParticle] = []
+    public var isotopeMotes: [IsotopeMote] = []
     public var bioPulse: Double = 0
     /// When true (Ender Blocky), vanishes and reappears with purple particles instead of jumping.
     public var teleportsInsteadOfJumping: Bool = false
@@ -50,6 +51,7 @@ public struct SpiderAgent: Sendable {
     private var shakeCooldown: Double = 0
     private var gentleHoverTimer: Double = 0
     private var rippleCooldown: Double = 0
+    private var isotopeCooldown: Double = 0
     private var stalkStationaryTimer: Double = 0
     private var headingAim: Double?
     private var headingAimTimer: Double = 0
@@ -126,7 +128,7 @@ public struct SpiderAgent: Sendable {
         if velocity.lengthSquared > 1.0 || hopOffset > 0.1 || isDangling {
             return true
         }
-        if !venomProjectiles.isEmpty || !venomSplatters.isEmpty || !inkRipples.isEmpty || !enderParticles.isEmpty || bioPulse > 0.05 || isVanished {
+        if !venomProjectiles.isEmpty || !venomSplatters.isEmpty || !inkRipples.isEmpty || !enderParticles.isEmpty || !isotopeMotes.isEmpty || bioPulse > 0.05 || isVanished {
             return true
         }
         if headingAim != nil || headTurnTimer > 0 || abs(Math2D.normalizeAngle(heading - abdomenAngle)) > 0.03 {
@@ -192,6 +194,9 @@ public struct SpiderAgent: Sendable {
         }
         for i in enderParticles.indices {
             enderParticles[i].position += delta
+        }
+        for i in isotopeMotes.indices {
+            isotopeMotes[i].position += delta
         }
     }
 
@@ -430,6 +435,7 @@ public struct SpiderAgent: Sendable {
         stepVenom(dt: dt)
         stepInkRipples(dt: dt)
         stepEnderParticles(dt: dt)
+        stepIsotopeMotes(dt: dt, species: settings.species, scale: settings.sizeScale, reduceMotion: reduceMotion)
 
         if hopOffset > 0 || hopVelocity > 0 {
             if case .leaping = activity {
@@ -1993,6 +1999,45 @@ public struct SpiderAgent: Sendable {
                 enderParticles[i].velocity = enderParticles[i].velocity * pow(0.90, dt * 60.0)
             }
         }
+    }
+
+    private mutating func stepIsotopeMotes(dt: Double, species: SpiderSpecies, scale: Double, reduceMotion: Bool) {
+        for i in (0..<isotopeMotes.count).reversed() {
+            isotopeMotes[i].life -= dt
+            if isotopeMotes[i].life <= 0 {
+                isotopeMotes.remove(at: i)
+            } else {
+                isotopeMotes[i].position += isotopeMotes[i].velocity * dt
+                isotopeMotes[i].velocity = isotopeMotes[i].velocity * pow(0.94, dt * 60.0)
+            }
+        }
+
+        guard species == .radioactiveOrigin, !reduceMotion else { return }
+        isotopeCooldown = max(0, isotopeCooldown - dt)
+        let speedSq = velocity.lengthSquared
+        let excited = bioPulse > 0.22
+        guard (speedSq > 20.0 || excited), isotopeCooldown <= 0 else { return }
+
+        let s = max(0.6, scale)
+        let phase = breathPhase * 11.3 + personalitySeed * 7.1 + Double(isotopeMotes.count) * 1.9
+        let spreadAngle = heading + .pi + sin(phase) * 1.15
+        let offsetDist = (5.0 + 6.0 * abs(cos(phase * 0.7))) * s
+        let driftAngle = spreadAngle + cos(phase * 1.3) * 0.7
+        let driftSpeed = (excited ? 22.0 : 12.0) * s
+        let maxLife = excited ? 0.85 : 0.72
+        let radius = (1.15 + 0.75 * abs(sin(phase * 2.1))) * s
+
+        isotopeMotes.append(IsotopeMote(
+            position: position + Vec2.fromAngle(spreadAngle, length: offsetDist),
+            velocity: Vec2.fromAngle(driftAngle, length: driftSpeed) + Vec2(x: 0, y: 6.0 * s),
+            radius: radius,
+            life: maxLife,
+            maxLife: maxLife
+        ))
+        if isotopeMotes.count > 18 {
+            isotopeMotes.removeFirst(isotopeMotes.count - 18)
+        }
+        isotopeCooldown = excited ? 0.09 : 0.14
     }
 
     private mutating func stepVenom(dt: Double) {

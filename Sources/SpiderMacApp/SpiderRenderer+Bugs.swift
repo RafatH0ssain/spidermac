@@ -519,4 +519,102 @@ extension SpiderRenderer {
         }
         ctx.restoreGState()
     }
+
+    static func drawIsotopeMotes(agent: SpiderAgent, custom: CustomSpiderPreset?, in ctx: CGContext) {
+        guard !agent.isotopeMotes.isEmpty else { return }
+        let rgb = radioactiveGlowRGB(custom: custom)
+        ctx.saveGState()
+        for mote in agent.isotopeMotes {
+            let t = CGFloat(Math2D.clamp(mote.life / max(0.01, mote.maxLife), min: 0, max: 1))
+            let r = CGFloat(mote.radius) * (0.45 + 0.55 * t)
+            let haloR = r * 2.4
+            ctx.setFillColor(CGColor(srgbRed: rgb.r, green: rgb.g, blue: rgb.b, alpha: t * 0.24))
+            ctx.fillEllipse(in: CGRect(x: mote.position.x - haloR, y: mote.position.y - haloR, width: haloR * 2, height: haloR * 2))
+            ctx.setFillColor(CGColor(
+                srgbRed: min(1.0, rgb.r + (1.0 - rgb.r) * 0.55),
+                green: min(1.0, rgb.g + (1.0 - rgb.g) * 0.55),
+                blue: min(1.0, rgb.b + (1.0 - rgb.b) * 0.55),
+                alpha: t * 0.88
+            ))
+            ctx.fillEllipse(in: CGRect(x: mote.position.x - r, y: mote.position.y - r, width: r * 2, height: r * 2))
+        }
+        ctx.restoreGState()
+    }
+
+    static func drawCursorRadiation(sim: WorldSimulation, in ctx: CGContext) {
+        guard sim.cursorRadiation > 0.02 || !sim.cursorIsotopes.isEmpty else { return }
+        let custom = sim.cursorRadiationCustomId.flatMap { CustomSpiderPreset.resolve(id: $0, in: sim.settings.customSpiders) }
+        let rgb = radioactiveGlowRGB(custom: custom)
+
+        ctx.saveGState()
+        // Lingering radiation residue motes trailing off the cursor.
+        for mote in sim.cursorIsotopes {
+            let t = CGFloat(Math2D.clamp(mote.life / max(0.01, mote.maxLife), min: 0, max: 1))
+            let r = CGFloat(mote.radius) * (0.5 + 0.5 * t)
+            let haloR = r * 2.2
+            ctx.setFillColor(CGColor(srgbRed: rgb.r, green: rgb.g, blue: rgb.b, alpha: t * 0.22))
+            ctx.fillEllipse(in: CGRect(x: mote.position.x - haloR, y: mote.position.y - haloR, width: haloR * 2, height: haloR * 2))
+            ctx.setFillColor(CGColor(
+                srgbRed: min(1.0, rgb.r + (1.0 - rgb.r) * 0.55),
+                green: min(1.0, rgb.g + (1.0 - rgb.g) * 0.55),
+                blue: min(1.0, rgb.b + (1.0 - rgb.b) * 0.55),
+                alpha: t * 0.85
+            ))
+            ctx.fillEllipse(in: CGRect(x: mote.position.x - r, y: mote.position.y - r, width: r * 2, height: r * 2))
+        }
+
+        if sim.cursorRadiation > 0.03 && sim.bounds.contains(sim.cursorPosition) {
+            let level = CGFloat(sim.cursorRadiation)
+            let pt = CGPoint(x: sim.cursorPosition.x, y: sim.cursorPosition.y)
+            let auraR: CGFloat = 14.0 + level * 14.0
+            let colors = [
+                CGColor(srgbRed: rgb.r, green: rgb.g, blue: rgb.b, alpha: level * 0.34),
+                CGColor(srgbRed: rgb.r, green: rgb.g, blue: rgb.b, alpha: level * 0.10),
+                CGColor(srgbRed: rgb.r, green: rgb.g, blue: rgb.b, alpha: 0.0)
+            ] as CFArray
+            if let gradient = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB)!, colors: colors, locations: [0.0, 0.55, 1.0]) {
+                ctx.drawRadialGradient(
+                    gradient,
+                    startCenter: pt,
+                    startRadius: 0,
+                    endCenter: pt,
+                    endRadius: auraR,
+                    options: [.drawsAfterEndLocation]
+                )
+            }
+
+            // Subtle broken Geiger interference arcs rotating around the pointer.
+            let ringR: CGFloat = 11.0 + level * 5.0
+            let spin = CGFloat(sim.elapsedTime * (2.6 + Double(level) * 3.4))
+            ctx.setStrokeColor(CGColor(srgbRed: rgb.r, green: rgb.g, blue: rgb.b, alpha: level * 0.52))
+            ctx.setLineWidth(1.0)
+            for k in 0..<3 {
+                let startAngle = spin + CGFloat(k) * (2.0 * .pi / 3.0)
+                let sweep: CGFloat = 0.55 + level * 0.35
+                ctx.beginPath()
+                ctx.addArc(center: pt, radius: ringR, startAngle: startAngle, endAngle: startAngle + sweep, clockwise: false)
+                ctx.strokePath()
+            }
+
+            // Snap a quick micro-arc from the spider to the cursor when very close.
+            if let src = sim.cursorRadiationSource, !sim.reduceMotion {
+                let tick = floor(sim.elapsedTime * 14.0)
+                let hash = sin(tick * 17.31) * 43758.5453
+                if (hash - floor(hash)) > 0.35 {
+                    drawJaggedArc(
+                        from: src,
+                        to: sim.cursorPosition,
+                        segments: 4,
+                        jitter: 5.5,
+                        seed: tick * 5.1,
+                        rgb: rgb,
+                        alpha: min(1.0, level * 1.1),
+                        coreWidth: 0.95,
+                        in: ctx
+                    )
+                }
+            }
+        }
+        ctx.restoreGState()
+    }
 }

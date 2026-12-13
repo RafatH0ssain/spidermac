@@ -93,3 +93,11 @@ public struct EnderParticle: Equatable, Sendable {
     public var life: Double
     public let maxLife: Double
 }
+
+public struct IsotopeMote: Equatable, Sendable {
+    public var position: Vec2
+    public var velocity: Vec2
+    public let radius: Double
+    public var life: Double
+    public let maxLife: Double
+}

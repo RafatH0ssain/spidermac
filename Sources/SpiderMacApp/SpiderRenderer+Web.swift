@@ -365,6 +365,7 @@ extension SpiderRenderer {
 
         if sim.settings.species == .mossback {
             drawMossbackLiveWeb(sim: sim, in: ctx, isDarkMode: isDarkMode)
+            drawIrradiatedWebStrands(sim: sim, in: ctx)
             return
         }
 
@@ -400,6 +401,8 @@ extension SpiderRenderer {
             ctx.strokePath()
         }
 
+        drawIrradiatedWebStrands(sim: sim, in: ctx)
+
         for thread in web.danglingThreads {
             guard thread.anchorNode < web.nodes.count else { continue }
             let anchor = web.nodes[thread.anchorNode].position
@@ -419,6 +422,66 @@ extension SpiderRenderer {
             ctx.addPath(threadPath)
             ctx.strokePath()
         }
+    }
+
+    /// Lights up web strands right underneath any active Radioactive Origin spider.
+    private static func drawIrradiatedWebStrands(sim: WorldSimulation, in ctx: CGContext) {
+        var sources: [(pos: Vec2, radius: Double, rgb: (r: CGFloat, g: CGFloat, b: CGFloat))] = []
+        if sim.settings.species == .radioactiveOrigin {
+            let custom = sim.primaryCustomId.flatMap { CustomSpiderPreset.resolve(id: $0, in: sim.settings.customSpiders) }
+            let r = (68.0 + sim.spider.bioPulse * 24.0) * max(0.75, sim.settings.sizeScale)
+            sources.append((sim.spider.position, r, radioactiveGlowRGB(custom: custom)))
+        }
+        for comp in sim.companions where comp.species == .radioactiveOrigin {
+            let custom = comp.customId.flatMap { CustomSpiderPreset.resolve(id: $0, in: sim.settings.customSpiders) }
+            let r = (68.0 + comp.agent.bioPulse * 24.0) * max(0.75, sim.settings.sizeScale * comp.agent.scaleMultiplier)
+            sources.append((comp.agent.position, r, radioactiveGlowRGB(custom: custom)))
+        }
+        guard !sources.isEmpty else { return }
+
+        let web = sim.web
+        ctx.saveGState()
+        for strand in web.strands where strand.isActive {
+            let a = web.nodes[strand.a].position
+            let b = web.nodes[strand.b].position
+            let mid = Vec2(x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5)
+
+            var bestGlow = 0.0
+            var bestRGB: (r: CGFloat, g: CGFloat, b: CGFloat) = (0.16, 0.88, 1.0)
+            for src in sources {
+                let d = min(mid.distance(to: src.pos), min(a.distance(to: src.pos), b.distance(to: src.pos)))
+                if d < src.radius {
+                    let g = pow(1.0 - d / src.radius, 1.55)
+                    if g > bestGlow {
+                        bestGlow = g
+                        bestRGB = src.rgb
+                    }
+                }
+            }
+            guard bestGlow > 0.06 else { continue }
+
+            let ctrl = web.controlPoint(for: strand)
+            let path = CGMutablePath()
+            path.move(to: CGPoint(x: a.x, y: a.y))
+            path.addQuadCurve(to: CGPoint(x: b.x, y: b.y), control: CGPoint(x: ctrl.x, y: ctrl.y))
+
+            let g = CGFloat(bestGlow)
+            ctx.setStrokeColor(CGColor(srgbRed: bestRGB.r, green: bestRGB.g, blue: bestRGB.b, alpha: g * 0.24))
+            ctx.setLineWidth(3.4)
+            ctx.addPath(path)
+            ctx.strokePath()
+
+            ctx.setStrokeColor(CGColor(
+                srgbRed: min(1.0, bestRGB.r + (1.0 - bestRGB.r) * 0.45),
+                green: min(1.0, bestRGB.g + (1.0 - bestRGB.g) * 0.45),
+                blue: min(1.0, bestRGB.b + (1.0 - bestRGB.b) * 0.45),
+                alpha: g * 0.72
+            ))
+            ctx.setLineWidth(1.05)
+            ctx.addPath(path)
+            ctx.strokePath()
+        }
+        ctx.restoreGState()
     }
 
     static func drawSilkLine(from a: Vec2, to b: Vec2, sim: WorldSimulation, isDarkMode: Bool, in ctx: CGContext) {

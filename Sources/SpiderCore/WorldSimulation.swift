@@ -26,6 +26,14 @@ public struct WorldSimulation: Sendable {
     public private(set) var draggedCompanionIndex: Int? = nil
     public private(set) var lastFrameEvents: FrameFeedbackEvents = FrameFeedbackEvents()
     public private(set) var elapsedTime: Double = 0
+    /// 0..1 intensity of radioactive interference around the cursor near a Radioactive spider.
+    public private(set) var cursorRadiation: Double = 0
+    /// Position of the closest Radioactive spider irradiating the cursor, if within snap-arc range.
+    public private(set) var cursorRadiationSource: Vec2? = nil
+    /// Custom preset ID of the Radioactive spider irradiating the cursor, if any.
+    public private(set) var cursorRadiationCustomId: UUID? = nil
+    public private(set) var cursorIsotopes: [IsotopeMote] = []
+    private var cursorIsotopeCooldown: Double = 0
 
     public struct FrameFeedbackEvents: Equatable, Sendable {
         public var webPlucked: Bool = false
@@ -342,6 +350,12 @@ public struct WorldSimulation: Sendable {
             prevCursorPosition += delta
             lastSteppedCursorPosition += delta
         }
+        if let src = cursorRadiationSource {
+            cursorRadiationSource = src + delta
+        }
+        for i in cursorIsotopes.indices {
+            cursorIsotopes[i].position += delta
+        }
         spider.ik.reset(
             bodyPosition: spider.position,
             heading: spider.heading,
@@ -564,6 +578,7 @@ public struct WorldSimulation: Sendable {
         if spider.isMoving { return true }
         if companions.contains(where: { $0.agent.isMoving }) { return true }
         if !bugs.bugs.isEmpty || !bugs.debris.isEmpty { return true }
+        if cursorRadiation > 0.02 || !cursorIsotopes.isEmpty { return true }
         if web.kineticEnergy > 0.03 { return true }
         if !web.danglingThreads.isEmpty { return true }
         if web.nextStrandToBuild() != nil || web.nextStrandToRepair() != nil { return true }
@@ -665,6 +680,7 @@ public struct WorldSimulation: Sendable {
         }
 
         resolveSpiderCollisions()
+        stepCursorRadiation(dt: clampedDt)
 
         // Every eight bugs the spider molts.
         if stats.bugsCaught / 8 > prevBugsCaught / 8 {
@@ -678,5 +694,74 @@ public struct WorldSimulation: Sendable {
             bugCaught: stats.bugsCaught > prevBugsCaught,
             venomFired: stats.venomShots > prevVenomShots
         )
+    }
+
+    private mutating func stepCursorRadiation(dt: Double) {
+        for i in (0..<cursorIsotopes.count).reversed() {
+            cursorIsotopes[i].life -= dt
+            if cursorIsotopes[i].life <= 0 {
+                cursorIsotopes.remove(at: i)
+            } else {
+                cursorIsotopes[i].position += cursorIsotopes[i].velocity * dt
+                cursorIsotopes[i].velocity = cursorIsotopes[i].velocity * pow(0.92, dt * 60.0)
+            }
+        }
+
+        let auraRadius = 140.0 * max(0.8, settings.sizeScale)
+        let arcRadius = 78.0 * max(0.8, settings.sizeScale)
+        var closestDist = Double.greatestFiniteMagnitude
+        var closestPos: Vec2? = nil
+        var closestCustomId: UUID? = nil
+
+        if bounds.contains(cursorPosition) && !reduceMotion {
+            if settings.species == .radioactiveOrigin {
+                let d = cursorPosition.distance(to: spider.position)
+                if d < closestDist {
+                    closestDist = d
+                    closestPos = spider.position
+                    closestCustomId = primaryCustomId
+                }
+            }
+            for comp in companions where comp.species == .radioactiveOrigin {
+                let d = cursorPosition.distance(to: comp.agent.position)
+                if d < closestDist {
+                    closestDist = d
+                    closestPos = comp.agent.position
+                    closestCustomId = comp.customId
+                }
+            }
+        }
+
+        if closestDist < auraRadius, let src = closestPos {
+            let proximity = Math2D.clamp(1.0 - closestDist / auraRadius, min: 0, max: 1)
+            cursorRadiation = max(cursorRadiation * pow(0.96, dt * 60.0), Math2D.lerp(cursorRadiation, proximity, t: min(1.0, dt * 12.0)))
+            cursorRadiationSource = closestDist < arcRadius ? src : nil
+            cursorRadiationCustomId = closestCustomId
+        } else {
+            cursorRadiation = max(0, cursorRadiation - dt * 0.65)
+            cursorRadiationSource = nil
+            if cursorRadiation <= 0.01 {
+                cursorRadiationCustomId = nil
+            }
+        }
+
+        cursorIsotopeCooldown = max(0, cursorIsotopeCooldown - dt)
+        if cursorRadiation > 0.12 && !reduceMotion && bounds.contains(cursorPosition) && cursorIsotopeCooldown <= 0 {
+            let phase = elapsedTime * 13.7 + Double(cursorIsotopes.count) * 2.1
+            let angle = phase.truncatingRemainder(dividingBy: 2.0 * .pi)
+            let radius = 4.0 + 7.0 * abs(sin(phase * 1.4))
+            let speed = 14.0 + min(32.0, cursorSpeed * 0.08)
+            cursorIsotopes.append(IsotopeMote(
+                position: cursorPosition + Vec2.fromAngle(angle, length: radius),
+                velocity: Vec2.fromAngle(angle + 0.5, length: speed) + Vec2(x: 0, y: 8.0),
+                radius: 1.0 + 0.7 * abs(cos(phase * 2.3)),
+                life: 0.58,
+                maxLife: 0.58
+            ))
+            if cursorIsotopes.count > 18 {
+                cursorIsotopes.removeFirst(cursorIsotopes.count - 18)
+            }
+            cursorIsotopeCooldown = cursorSpeed > 40 ? 0.055 : 0.11
+        }
     }
 }

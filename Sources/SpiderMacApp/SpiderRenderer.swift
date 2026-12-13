@@ -100,14 +100,20 @@ enum SpiderRenderer {
 
         drawBugs(sim: sim, in: ctx)
 
+        let primaryCustom = sim.primaryCustomId.flatMap { CustomSpiderPreset.resolve(id: $0, in: sim.settings.customSpiders) }
+
         drawVenom(agent: sim.spider, in: ctx)
         drawInkRipples(agent: sim.spider, in: ctx, isDarkMode: isDarkMode)
         drawEnderParticles(agent: sim.spider, in: ctx)
+        drawIsotopeMotes(agent: sim.spider, custom: primaryCustom, in: ctx)
         for comp in sim.companions {
+            let compCustom = comp.customId.flatMap { CustomSpiderPreset.resolve(id: $0, in: sim.settings.customSpiders) }
             drawVenom(agent: comp.agent, in: ctx)
             drawInkRipples(agent: comp.agent, in: ctx, isDarkMode: isDarkMode)
             drawEnderParticles(agent: comp.agent, in: ctx)
+            drawIsotopeMotes(agent: comp.agent, custom: compCustom, in: ctx)
         }
+        drawCursorRadiation(sim: sim, in: ctx)
         if sim.isLureActive && sim.bounds.contains(sim.cursorPosition) {
             drawFireflyLure(at: sim.cursorPosition, time: sim.elapsedTime, in: ctx)
         }
@@ -124,7 +130,6 @@ enum SpiderRenderer {
                 isDarkMode: isDarkMode
             )
         }
-        let primaryCustom = sim.primaryCustomId.flatMap { CustomSpiderPreset.resolve(id: $0, in: sim.settings.customSpiders) }
         drawSpider(
             agent: sim.spider,
             species: sim.settings.species,

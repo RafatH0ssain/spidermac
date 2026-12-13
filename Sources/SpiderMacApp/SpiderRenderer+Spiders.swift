@@ -275,12 +275,27 @@ extension SpiderRenderer {
         }
 
         if species == .radioactiveOrigin {
-            let basePulse = 0.16 + 0.08 * sin(elapsedTime * 4.0) + spider.bioPulse * 0.26
-            let haloR = CGFloat((17.0 + spider.bioPulse * 9.0) * scale)
-            let haloColor = custom.map { cgColor($0.accentColor, alpha: CGFloat(basePulse)) }
-                ?? CGColor(srgbRed: 0.16, green: 0.84, blue: 0.98, alpha: CGFloat(basePulse))
-            ctx.setFillColor(haloColor)
-            ctx.fillEllipse(in: CGRect(x: bodyPos.x - haloR, y: bodyPos.y - haloR, width: haloR * 2, height: haloR * 2))
+            let rgb = radioactiveGlowRGB(custom: custom)
+            let pulse = 0.24 + 0.08 * sin(elapsedTime * 3.8 + spider.personalitySeed) + spider.bioPulse * 0.28
+            let haloR = CGFloat((22.0 + spider.bioPulse * 11.0) * scale)
+            let center = CGPoint(x: bodyPos.x, y: bodyPos.y)
+            let colors = [
+                CGColor(srgbRed: rgb.r, green: rgb.g, blue: rgb.b, alpha: CGFloat(pulse * 0.82)),
+                CGColor(srgbRed: rgb.r, green: rgb.g, blue: rgb.b, alpha: CGFloat(pulse * 0.28)),
+                CGColor(srgbRed: rgb.r, green: rgb.g, blue: rgb.b, alpha: 0.0)
+            ] as CFArray
+            if let gradient = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB)!, colors: colors, locations: [0.0, 0.45, 1.0]) {
+                ctx.saveGState()
+                ctx.drawRadialGradient(
+                    gradient,
+                    startCenter: center,
+                    startRadius: 0,
+                    endCenter: center,
+                    endRadius: haloR,
+                    options: [.drawsAfterEndLocation]
+                )
+                ctx.restoreGState()
+            }
         }
 
         // All eight legs in five strokes.
@@ -426,6 +441,113 @@ extension SpiderRenderer {
         }
 
         ctx.restoreGState()
+
+        if species == .radioactiveOrigin {
+            drawRadioactiveArcs(
+                agent: spider,
+                bodyPos: bodyPos,
+                legs: renderLegs,
+                hop: renderHop,
+                scale: scale,
+                custom: custom,
+                elapsedTime: elapsedTime,
+                in: ctx
+            )
+        }
+    }
+
+    static func radioactiveGlowRGB(custom: CustomSpiderPreset?) -> (r: CGFloat, g: CGFloat, b: CGFloat) {
+        if let custom {
+            return (CGFloat(custom.accentColor.r), CGFloat(custom.accentColor.g), CGFloat(custom.accentColor.b))
+        }
+        return (0.16, 0.88, 1.0)
+    }
+
+    /// Intermittent jagged Cherenkov micro-arcs crackling between body and leg joints.
+    static func drawRadioactiveArcs(
+        agent: SpiderAgent,
+        bodyPos: Vec2,
+        legs: [SpiderLeg],
+        hop: Double,
+        scale: Double,
+        custom: CustomSpiderPreset?,
+        elapsedTime: Double,
+        in ctx: CGContext
+    ) {
+        guard !legs.isEmpty else { return }
+        let tick = floor(elapsedTime * 11.0)
+        let seed = sin(tick * 12.9898 + agent.personalitySeed * 78.233) * 43758.5453
+        let frac = seed - floor(seed)
+        let threshold = agent.bioPulse > 0.2 ? 0.25 : 0.62
+        guard frac > threshold else { return }
+
+        let rgb = radioactiveGlowRGB(custom: custom)
+        let arcCount = agent.bioPulse > 0.35 ? 2 : 1
+        let intensity = CGFloat(min(1.0, 0.55 + agent.bioPulse * 0.45))
+
+        ctx.saveGState()
+        ctx.setLineCap(.round)
+        ctx.setLineJoin(.round)
+
+        for k in 0..<arcCount {
+            let legIndex = (Int(tick) + k * 3 + agent.agentIndex * 2) % legs.count
+            let leg = legs[legIndex]
+            let start = bodyPos + Vec2.fromAngle(agent.heading + .pi, length: 3.5 * scale)
+            let end = Vec2(x: leg.worldKnee.x, y: leg.worldKnee.y + hop)
+            drawJaggedArc(
+                from: start,
+                to: end,
+                segments: 3,
+                jitter: 3.6 * scale,
+                seed: tick * 3.7 + Double(k) * 19.3 + agent.personalitySeed,
+                rgb: rgb,
+                alpha: intensity,
+                coreWidth: CGFloat(0.9 * scale),
+                in: ctx
+            )
+        }
+        ctx.restoreGState()
+    }
+
+    static func drawJaggedArc(
+        from start: Vec2,
+        to end: Vec2,
+        segments: Int,
+        jitter: Double,
+        seed: Double,
+        rgb: (r: CGFloat, g: CGFloat, b: CGFloat),
+        alpha: CGFloat,
+        coreWidth: CGFloat,
+        in ctx: CGContext
+    ) {
+        let delta = end - start
+        let len = delta.length
+        guard len > 1.0 else { return }
+        let perp = Vec2(x: -delta.y / len, y: delta.x / len)
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: start.x, y: start.y))
+        for i in 1..<segments {
+            let t = Double(i) / Double(segments)
+            let wave = sin(seed * 7.3 + Double(i) * 13.1)
+            let pt = Vec2.lerp(start, end, t: t) + perp * (wave * jitter)
+            path.addLine(to: CGPoint(x: pt.x, y: pt.y))
+        }
+        path.addLine(to: CGPoint(x: end.x, y: end.y))
+
+        ctx.setStrokeColor(CGColor(srgbRed: rgb.r, green: rgb.g, blue: rgb.b, alpha: alpha * 0.34))
+        ctx.setLineWidth(coreWidth * 3.0)
+        ctx.addPath(path)
+        ctx.strokePath()
+
+        ctx.setStrokeColor(CGColor(
+            srgbRed: min(1.0, rgb.r + (1.0 - rgb.r) * 0.65),
+            green: min(1.0, rgb.g + (1.0 - rgb.g) * 0.65),
+            blue: min(1.0, rgb.b + (1.0 - rgb.b) * 0.65),
+            alpha: alpha * 0.92
+        ))
+        ctx.setLineWidth(coreWidth)
+        ctx.addPath(path)
+        ctx.strokePath()
     }
 
     static func drawMossbackShadow(at position: Vec2, heading: Double, scale: Double, in ctx: CGContext) {
