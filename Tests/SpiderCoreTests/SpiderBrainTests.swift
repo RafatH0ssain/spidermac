@@ -1012,4 +1012,41 @@ final class SpiderBrainTests: XCTestCase {
         XCTAssertNil(sim.spider.displayPose)
         XCTAssertEqual(sim.spider.position, cursor)
     }
+
+    func testAmbientBugIntervalControlsSpawnFrequencyAndPersists() throws {
+        let fastSettings = SpiderSettings(
+            species: .orbWeaver,
+            homeCorner: .topRight,
+            ambientBugsEnabled: true,
+            ambientBugInterval: 3.0
+        )
+        let data = try JSONEncoder().encode(fastSettings)
+        let decoded = try JSONDecoder().decode(SpiderSettings.self, from: data)
+        XCTAssertEqual(decoded.ambientBugInterval, 3.0, accuracy: 0.001)
+
+        var fastSim = WorldSimulation(
+            bounds: Rect2(x: 0, y: 0, width: 400, height: 400),
+            settings: fastSettings,
+            prebuildWebFraction: 1.0
+        )
+        for _ in 0..<210 {
+            fastSim.step(dt: 1.0 / 60.0)
+        }
+        XCTAssertFalse(fastSim.bugs.bugs.isEmpty, "Bug should spawn within 3.5s when ambientBugInterval is 3s")
+
+        var slowSim = WorldSimulation(
+            bounds: Rect2(x: 0, y: 0, width: 400, height: 400),
+            settings: SpiderSettings(
+                species: .orbWeaver,
+                homeCorner: .topRight,
+                ambientBugsEnabled: true,
+                ambientBugInterval: 60.0
+            ),
+            prebuildWebFraction: 1.0
+        )
+        for _ in 0..<210 {
+            slowSim.step(dt: 1.0 / 60.0)
+        }
+        XCTAssertTrue(slowSim.bugs.bugs.isEmpty, "No bug should spawn in 3.5s when ambientBugInterval is 60s")
+    }
 }

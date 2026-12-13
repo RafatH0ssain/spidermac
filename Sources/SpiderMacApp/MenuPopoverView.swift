@@ -7,6 +7,8 @@ struct MenuPopoverView: View {
     @State private var launchAtLogin = MacOSSystemBridge.isLaunchAtLoginEnabled
     @State private var activePickerSlot: Int? = nil
     @State private var showShortcuts = false
+    @State private var bugIntervalText = ""
+    @FocusState private var isBugIntervalFocused: Bool
 
     private let menuWidth: CGFloat = 324
     private let menuHeight: CGFloat = 368
@@ -25,6 +27,14 @@ struct MenuPopoverView: View {
         .frame(width: menuWidth, height: menuHeight)
         .onAppear {
             launchAtLogin = MacOSSystemBridge.isLaunchAtLoginEnabled
+            bugIntervalText = "\(Int(viewModel.settings.ambientBugInterval.rounded()))"
+        }
+        .onChange(of: showingSettings) { _, isShowing in
+            if isShowing {
+                bugIntervalText = "\(Int(viewModel.settings.ambientBugInterval.rounded()))"
+            } else {
+                commitBugInterval()
+            }
         }
     }
 
@@ -653,10 +663,64 @@ struct MenuPopoverView: View {
                 }
                 .frame(height: 18)
 
-                alignedToggle("Ambient Bugs", isOn: Binding(
-                    get: { viewModel.settings.ambientBugsEnabled },
-                    set: { v in viewModel.update { $0.ambientBugsEnabled = v } }
-                ))
+                HStack(spacing: 6) {
+                    Text("Ambient Bugs")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.primary)
+                    Spacer()
+                    HStack(spacing: 3) {
+                        Text("every")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.tertiary)
+                        TextField("25", text: $bugIntervalText)
+                            .textFieldStyle(.plain)
+                            .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                            .multilineTextAlignment(.center)
+                            .frame(width: 34, height: 17)
+                            .background(
+                                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                    .fill(Color.primary.opacity(0.08))
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                    .stroke(
+                                        isBugIntervalFocused ? Color.accentColor : Color.primary.opacity(0.14),
+                                        lineWidth: isBugIntervalFocused ? 1.1 : 0.7
+                                    )
+                            )
+                            .focused($isBugIntervalFocused)
+                            .onSubmit { commitBugInterval() }
+                            .onChange(of: bugIntervalText) { _, newValue in
+                                let filtered = newValue.filter { $0.isNumber }
+                                if filtered != newValue {
+                                    bugIntervalText = filtered
+                                }
+                                if let secs = Double(filtered), secs >= 1 {
+                                    let clamped = Math2D.clamp(secs, min: 1.0, max: 600.0)
+                                    if abs(viewModel.settings.ambientBugInterval - clamped) > 0.01 {
+                                        viewModel.update(animated: false) { $0.ambientBugInterval = clamped }
+                                    }
+                                }
+                            }
+                            .onChange(of: isBugIntervalFocused) { _, focused in
+                                if !focused { commitBugInterval() }
+                            }
+                        Text("s")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .opacity(viewModel.settings.ambientBugsEnabled ? 1.0 : 0.4)
+                    .disabled(!viewModel.settings.ambientBugsEnabled)
+
+                    Toggle("", isOn: Binding(
+                        get: { viewModel.settings.ambientBugsEnabled },
+                        set: { v in viewModel.update { $0.ambientBugsEnabled = v } }
+                    ))
+                    .toggleStyle(.switch)
+                    .labelsHidden()
+                    .controlSize(.mini)
+                }
+                .frame(height: 17)
                 alignedToggle("Window-Edge Silk", isOn: Binding(
                     get: { viewModel.settings.windowEdgeWebbing },
                     set: { v in viewModel.update { $0.windowEdgeWebbing = v } }
@@ -823,6 +887,19 @@ struct MenuPopoverView: View {
         case .bottomLeft: return "arrow.down.left"
         case .bottomRight: return "arrow.down.right"
         }
+    }
+
+    private func commitBugInterval() {
+        let clamped: Double
+        if let parsed = Double(bugIntervalText), parsed >= 1 {
+            clamped = Math2D.clamp(parsed, min: 1.0, max: 600.0)
+        } else {
+            clamped = Math2D.clamp(viewModel.settings.ambientBugInterval, min: 1.0, max: 600.0)
+        }
+        if abs(viewModel.settings.ambientBugInterval - clamped) > 0.01 {
+            viewModel.update(animated: false) { $0.ambientBugInterval = clamped }
+        }
+        bugIntervalText = "\(Int(clamped.rounded()))"
     }
 
     private func alignedToggle(_ label: String, isOn: Binding<Bool>) -> some View {

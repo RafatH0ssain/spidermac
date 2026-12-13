@@ -288,6 +288,7 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
     public var silkTint: SilkTint
     public var spiderCount: Int
     public var ambientBugsEnabled: Bool
+    public var ambientBugInterval: Double
     public var bugFrequency: Double
     public var interactiveDragEnabled: Bool
     public var trackpadGesturesEnabled: Bool
@@ -312,6 +313,7 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
         silkTint: SilkTint = .natural,
         spiderCount: Int = 1,
         ambientBugsEnabled: Bool = true,
+        ambientBugInterval: Double = 25.0,
         bugFrequency: Double = 1.0,
         interactiveDragEnabled: Bool = true,
         trackpadGesturesEnabled: Bool = true,
@@ -345,6 +347,7 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
         self.silkTint = silkTint
         self.spiderCount = Math2D.clamp(Double(spiderCount), min: 1, max: 3) >= 3 ? 3 : max(1, spiderCount)
         self.ambientBugsEnabled = ambientBugsEnabled
+        self.ambientBugInterval = Math2D.clamp(ambientBugInterval, min: 1.0, max: 600.0)
         self.bugFrequency = bugFrequency
         self.interactiveDragEnabled = interactiveDragEnabled
         self.trackpadGesturesEnabled = trackpadGesturesEnabled
@@ -387,6 +390,7 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
         silkTint = try c.decodeIfPresent(SilkTint.self, forKey: .silkTint) ?? .natural
         spiderCount = max(1, min(3, try c.decodeIfPresent(Int.self, forKey: .spiderCount) ?? 1))
         ambientBugsEnabled = try c.decodeIfPresent(Bool.self, forKey: .ambientBugsEnabled) ?? true
+        ambientBugInterval = Math2D.clamp(try c.decodeIfPresent(Double.self, forKey: .ambientBugInterval) ?? 25.0, min: 1.0, max: 600.0)
         bugFrequency = try c.decodeIfPresent(Double.self, forKey: .bugFrequency) ?? 1.0
         interactiveDragEnabled = try c.decodeIfPresent(Bool.self, forKey: .interactiveDragEnabled) ?? true
         trackpadGesturesEnabled = try c.decodeIfPresent(Bool.self, forKey: .trackpadGesturesEnabled) ?? true

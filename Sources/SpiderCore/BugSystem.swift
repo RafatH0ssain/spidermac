@@ -491,10 +491,14 @@ public struct BugSystem: Sendable {
         let speedScale = reduceMotion ? 0.6 : 1.0
 
         if settings.ambientBugsEnabled && bugs.count < 3 {
+            let interval = Math2D.clamp(settings.ambientBugInterval, min: 1.0, max: 600.0)
+            if spawnCooldown > interval {
+                spawnCooldown = interval
+            }
             spawnCooldown -= dt * max(0.1, settings.bugFrequency)
             if spawnCooldown <= 0 {
                 _ = spawnBug(in: bounds, corner: settings.homeCorner, webHub: web.hubPosition, waypoints: web.patrolWaypoints, reduceMotion: reduceMotion)
-                spawnCooldown = 16.0 + nextRandomUnit() * 20.0
+                spawnCooldown = interval
             }
         }
 
