@@ -12,6 +12,29 @@ public enum PeekPhase: Equatable, Sendable {
     case peekingBack
 }
 
+public enum WallClimbPhase: Equatable, Sendable {
+    case walking
+    case climbing
+    case pausing(Double)
+    case falling
+    case landing(Double)
+    case returning
+}
+
+public struct SpiderDisplayPose: Equatable, Sendable {
+    public var position: Vec2
+    public var heading: Double
+    public var abdomenAngle: Double
+    public var lookTarget: Vec2
+    public var hopOffset: Double
+    public var legs: [SpiderLeg]
+    public var headTilt: Double
+    public var eyeSquint: Double
+    public var fangSpread: Double
+    public var palpActivity: Double
+    public var palpPhase: Double
+}
+
 public enum SpiderActivity: Equatable, Sendable {
     case weaving(strandId: Int, isRepair: Bool, phase: WeavePhase)
     case perched
@@ -26,8 +49,11 @@ public enum SpiderActivity: Equatable, Sendable {
     case stalking(target: Vec2, hopCooldown: Double)
     case fleeing(timer: Double)
     case hunting(bugId: Int, wrapProgress: Double)
+    case pouncing(bugId: Int, start: Vec2, target: Vec2, progress: Double, duration: Double, arcHeight: Double, hitCount: Int)
     /// `carry` is the time left to haul the prey home before eating it on the spot.
     case feeding(bugId: Int, carry: Double, progress: Double)
+    case chomping(timer: Double)
+    case wallClimbing(edge: Vec2, top: Vec2, returnPoint: Vec2, phase: WallClimbPhase)
     case rappelling(anchor: Vec2, targetY: Double, returning: Bool)
     case webZipping(target: Vec2)
     case pendulumSwing(anchor: Vec2, ropeLength: Double, timer: Double)

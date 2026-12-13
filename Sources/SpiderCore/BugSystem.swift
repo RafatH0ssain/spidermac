@@ -75,7 +75,7 @@ public struct DesktopBug: Equatable, Sendable {
 /// Something a bug leaves behind: wing scales, dropped wings, a drained husk.
 public struct BugDebris: Equatable, Sendable {
     public enum Kind: Equatable, Sendable {
-        case scale, wing, husk, drop, puff
+        case scale, wing, husk, drop, puff, cube, stonePuff
     }
     public let kind: Kind
     public let bug: BugKind
@@ -86,6 +86,8 @@ public struct BugDebris: Equatable, Sendable {
     public var silk: Double = 0
     public var life: Double
     public let maxLife: Double
+    var cubeGroundY: Double? = nil
+    var hasBounced = false
 }
 
 extension DesktopBug {
@@ -305,16 +307,74 @@ public struct BugSystem: Sendable {
         }
     }
 
-    /// The glitch bug skips out of the silk once. Returns false if it already has.
-    public mutating func blinkBug(id: Int, within bounds: Rect2) -> Bool {
+    /// Knocks prey free and gives the spider time for a follow-up hit.
+    public mutating func knockBackBug(id: Int, from spiderPosition: Vec2, distance: Double, within bounds: Rect2) {
+        guard let idx = bugs.firstIndex(where: { $0.id == id }) else { return }
+        let origin = bugs[idx].position
+        let away = origin - spiderPosition
+        let direction = away.lengthSquared > 0.0001 ? away.normalized : Vec2.fromAngle(bugs[idx].heading, length: 1)
+        let knockDistance = max(0, distance)
+        var displacement = bounds.clamped(origin + direction * knockDistance, inset: 12) - origin
+        if displacement.lengthSquared < 0.0001 && knockDistance > 0 {
+            // Slide along an edge when the direct knock is already outside.
+            let inward = (bounds.center - origin).normalized
+            for candidate in [direction.perpendicular(), direction.perpendicular() * -1, inward] {
+                let next = bounds.clamped(origin + candidate * knockDistance, inset: 12)
+                let candidateDisplacement = next - origin
+                let gainsDistance = next.distanceSquared(to: spiderPosition) > origin.distanceSquared(to: spiderPosition)
+                if candidateDisplacement.lengthSquared > 0.0001 && gainsDistance {
+                    displacement = candidateDisplacement
+                    break
+                }
+            }
+        }
+        bugs[idx].position = origin + displacement
+        let velocityDirection = displacement.lengthSquared > 0.0001 ? displacement.normalized : direction
+        bugs[idx].velocity = velocityDirection * min(120, max(55, knockDistance * 4))
+        bugs[idx].state = .flying
+        bugs[idx].exertion = 1
+        bugs[idx].struggleTimer = 0
+        bugs[idx].trappedTime = 0
+        bugs[idx].slipTimer = max(bugs[idx].slipTimer, 1.6)
+        bugs[idx].life = max(bugs[idx].life, 4.0)
+    }
+
+    /// The glitch bug skips away once. Returns false if it already has.
+    public mutating func blinkBug(id: Int, within bounds: Rect2, usesSilk: Bool = true) -> Bool {
         guard let idx = bugs.firstIndex(where: { $0.id == id }), !bugs[idx].hasDefended else { return false }
         bugs[idx].hasDefended = true
-        bugs[idx].silk = 0.15
+        bugs[idx].silk = usesSilk ? 0.15 : 0
         bugs[idx].position = bounds.clamped(
             bugs[idx].position + Vec2.fromAngle(nextRandomUnit() * 2 * .pi, length: 20),
             inset: 30
         )
         return true
+    }
+
+    /// Bursts prey into a short-lived shower of cubes.
+    public mutating func consumeBugWithCubes(id: Int, within bounds: Rect2) {
+        guard let idx = bugs.firstIndex(where: { $0.id == id }) else { return }
+        bugs[idx].state = .consumed
+        var source = bugs[idx]
+        source.position = bounds.clamped(source.position, inset: 2)
+        let groundY = Math2D.clamp(source.position.y - 8, min: bounds.minY + 2, max: bounds.maxY - 2)
+        let count = 8 + Int(nextRandomUnit() * 5)
+        for i in 0..<count {
+            let angle = (Double(i) + 0.15 + nextRandomUnit() * 0.7) / Double(count) * 2 * .pi
+            let speed = 34 + nextRandomUnit() * 22
+            let drift = Vec2(x: cos(angle) * speed, y: sin(angle) * speed * 0.35 + 22)
+            shed(.cube, from: source, drift: drift, life: 0.9)
+            debris[debris.count - 1].cubeGroundY = groundY
+        }
+    }
+
+    /// Four stone cells kicked out from an impact.
+    public mutating func emitStonePuff(at point: Vec2) {
+        for i in 0..<4 {
+            let angle = Double(i) * .pi * 0.5 + .pi * 0.25
+            let drift = Vec2.fromAngle(angle, length: 14 + Double(i % 2) * 4)
+            shed(.stonePuff, bug: .gnat, at: point, heading: 0, silk: 0, drift: drift, life: 0.45)
+        }
     }
 
     /// Lets go of prey that tastes bad. It flies off.
@@ -328,26 +388,30 @@ public struct BugSystem: Sendable {
     }
 
     private mutating func shed(_ kind: BugDebris.Kind, from bug: DesktopBug, drift: Vec2, life: Double) {
+        shed(kind, bug: bug.kind, at: bug.position, heading: bug.heading, silk: bug.silk, drift: drift, life: life)
+    }
+
+    private mutating func shed(_ kind: BugDebris.Kind, bug: BugKind, at point: Vec2, heading: Double, silk: Double, drift: Vec2, life: Double) {
         if debris.count >= 24 { debris.removeFirst() }
         debris.append(BugDebris(
             kind: kind,
-            bug: bug.kind,
-            position: bug.position,
+            bug: bug,
+            position: point,
             velocity: drift,
-            angle: bug.heading + (nextRandomUnit() - 0.5) * 1.2,
+            angle: heading + (nextRandomUnit() - 0.5) * 1.2,
             spin: (nextRandomUnit() - 0.5) * 5.0,
-            silk: bug.silk,
+            silk: silk,
             life: life,
             maxLife: life
         ))
     }
 
-    private mutating func stepDebris(dt: Double) {
+    private mutating func stepDebris(dt: Double, bounds: Rect2) {
         guard !debris.isEmpty else { return }
         for i in debris.indices {
             debris[i].life -= dt
             switch debris[i].kind {
-            case .puff:
+            case .puff, .stonePuff:
                 debris[i].velocity = debris[i].velocity * max(0, 1.0 - dt * 4.0)
             case .scale, .wing:
                 // Light things flutter down.
@@ -355,9 +419,26 @@ public struct BugSystem: Sendable {
                 debris[i].velocity.y = Math2D.lerp(debris[i].velocity.y, debris[i].kind == .wing ? -20.0 : -11.0, t: min(1, dt * 2.0))
             case .husk, .drop:
                 debris[i].velocity.y -= 60.0 * dt
+            case .cube:
+                debris[i].velocity.y -= 180.0 * dt
             }
             debris[i].position += debris[i].velocity * dt
             debris[i].angle += debris[i].spin * dt
+            if debris[i].kind == .cube {
+                let groundY = Math2D.clamp(debris[i].cubeGroundY ?? bounds.minY + 2, min: bounds.minY + 1, max: bounds.maxY - 1)
+                debris[i].cubeGroundY = groundY
+                if !debris[i].hasBounced && debris[i].position.y <= groundY && debris[i].velocity.y < 0 {
+                    // One small bounce, then the cube stays on the ground.
+                    debris[i].position.y = groundY
+                    debris[i].velocity.y = abs(debris[i].velocity.y) * 0.42
+                    debris[i].velocity.x *= 0.68
+                    debris[i].hasBounced = true
+                } else if debris[i].hasBounced && debris[i].position.y < groundY {
+                    debris[i].position.y = groundY
+                    debris[i].velocity.y = 0
+                }
+                debris[i].position.x = Math2D.clamp(debris[i].position.x, min: bounds.minX + 1, max: bounds.maxX - 1)
+            }
         }
         debris.removeAll { $0.life <= 0 }
     }
@@ -366,7 +447,10 @@ public struct BugSystem: Sendable {
         for i in bugs.indices {
             bugs[i].position += delta
         }
-        for i in debris.indices { debris[i].position += delta }
+        for i in debris.indices {
+            debris[i].position += delta
+            if let groundY = debris[i].cubeGroundY { debris[i].cubeGroundY = groundY + delta.y }
+        }
     }
 
     public mutating func releaseTrappedBugs() {
@@ -414,7 +498,7 @@ public struct BugSystem: Sendable {
             }
         }
 
-        stepDebris(dt: dt)
+        stepDebris(dt: dt, bounds: bounds)
 
         for i in (0..<bugs.count).reversed() {
             let habits = BugHabits.habits(of: bugs[i].kind)

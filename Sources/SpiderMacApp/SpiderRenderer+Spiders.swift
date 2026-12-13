@@ -55,6 +55,14 @@ extension SpiderRenderer {
                 jointColor: suitJoint,
                 femurW: 2.55 * s, tibiaW: 1.8 * s, tarsusW: 1.0 * s, shadow: true
             )
+        case .mossback:
+            return LegStyle(
+                femurColor: CGColor(srgbRed: 0.55, green: 0.55, blue: 0.51, alpha: 1),
+                tibiaColor: CGColor(srgbRed: 0.43, green: 0.42, blue: 0.40, alpha: 1),
+                tarsusColor: CGColor(srgbRed: 0.37, green: 0.51, blue: 0.25, alpha: 1),
+                jointColor: nil,
+                femurW: 2.2 * s, tibiaW: 2.2 * s, tarsusW: 2.2 * s, shadow: true
+            )
         }
     }
 
@@ -237,19 +245,30 @@ extension SpiderRenderer {
         let spriteImage = custom.flatMap { cachedSpriteImage(for: $0) }
         let drawLegs = spriteImage == nil || (custom?.spriteDrawsProceduralLegs ?? true)
 
-        let bodyPos = Vec2(x: spider.position.x, y: spider.position.y + spider.hopOffset)
-        let breath = 1.0 + sin(spider.breathPhase) * 0.03 + spider.pump * 0.035 + spider.fullness * 0.07
+        let pose = species == .mossback ? spider.displayPose : nil
+        let renderPosition = pose?.position ?? spider.position
+        let renderHeading = pose?.heading ?? spider.heading
+        let renderHop = pose?.hopOffset ?? spider.hopOffset
+        let renderLegs = pose?.legs ?? spider.ik.legs
+        let bodyPos = Vec2(x: renderPosition.x, y: renderPosition.y + renderHop)
+        let breath = species == .mossback && custom == nil
+            ? 1.0
+            : 1.0 + sin(spider.breathPhase) * 0.03 + spider.pump * 0.035 + spider.fullness * 0.07
 
         if ls.shadow {
-            let shadowAlpha = CGFloat(Math2D.clamp(0.24 - spider.hopOffset * 0.004, min: 0.06, max: 0.24))
+            let shadowAlpha = CGFloat(Math2D.clamp(0.24 - renderHop * 0.004, min: 0.06, max: 0.24))
             ctx.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: shadowAlpha))
-            let sr = CGFloat((profile.bodyRadius + 5.5) * scale)
-            ctx.fillEllipse(in: CGRect(
-                x: spider.position.x - sr * 0.9 + 2.0,
-                y: spider.position.y - sr * 0.75 - 3.5,
-                width: sr * 1.8,
-                height: sr * 1.5
-            ))
+            if species == .mossback && custom == nil {
+                drawMossbackShadow(at: renderPosition, heading: renderHeading, scale: scale, in: ctx)
+            } else {
+                let sr = CGFloat((profile.bodyRadius + 5.5) * scale)
+                ctx.fillEllipse(in: CGRect(
+                    x: renderPosition.x - sr * 0.9 + 2.0,
+                    y: renderPosition.y - sr * 0.75 - 3.5,
+                    width: sr * 1.8,
+                    height: sr * 1.5
+                ))
+            }
         }
 
         if species == .radioactiveOrigin {
@@ -262,7 +281,9 @@ extension SpiderRenderer {
         }
 
         // All eight legs in five strokes.
-        if drawLegs {
+        if drawLegs && species == .mossback && custom == nil {
+            drawMossbackLegs(renderLegs, bodyPosition: renderPosition, heading: renderHeading, hop: renderHop, scale: scale, isLeaping: spider.isLeaping, in: ctx)
+        } else if drawLegs {
             let shadowPath = CGMutablePath()
             let femurPath = CGMutablePath()
             let tibiaPath = CGMutablePath()
@@ -271,12 +292,12 @@ extension SpiderRenderer {
             let jr = ls.tibiaW * 0.575
             let footHop = spider.isLeaping ? 1.0 : 0.55
 
-            for leg in spider.ik.legs {
-                let hip = Vec2(x: leg.worldHip.x, y: leg.worldHip.y + spider.hopOffset)
+            for leg in renderLegs {
+                let hip = Vec2(x: leg.worldHip.x, y: leg.worldHip.y + renderHop)
                 let lift = leg.liftAmount * 4.2 * scale
-                let knee = Vec2(x: leg.worldKnee.x, y: leg.worldKnee.y + spider.hopOffset + lift)
-                let ankle = Vec2(x: leg.worldAnkle.x, y: leg.worldAnkle.y + spider.hopOffset + lift * 0.6)
-                let foot = Vec2(x: leg.worldFoot.x, y: leg.worldFoot.y + spider.hopOffset * footHop + lift * 0.25)
+                let knee = Vec2(x: leg.worldKnee.x, y: leg.worldKnee.y + renderHop + lift)
+                let ankle = Vec2(x: leg.worldAnkle.x, y: leg.worldAnkle.y + renderHop + lift * 0.6)
+                let foot = Vec2(x: leg.worldFoot.x, y: leg.worldFoot.y + renderHop * footHop + lift * 0.25)
 
                 if ls.shadow {
                     shadowPath.move(to: CGPoint(x: hip.x + 1.5, y: hip.y - 3.0))
@@ -339,19 +360,29 @@ extension SpiderRenderer {
             }
         }
 
-        if spider.isCombingSilk {
+        if spider.isCombingSilk && !(species == .mossback && custom == nil) {
             drawCombedSilk(agent: spider, scale: scale, in: ctx, isDarkMode: isDarkMode)
         }
 
         ctx.saveGState()
         ctx.translateBy(x: bodyPos.x, y: bodyPos.y)
-        ctx.rotate(by: CGFloat(spider.heading))
+        ctx.rotate(by: CGFloat(renderHeading))
+        if species == .mossback && custom == nil {
+            if case .wallClimbing(_, _, _, .landing(_)) = spider.activity {
+                ctx.scaleBy(x: 1.12, y: 0.82)
+            } else if renderHop > 0 {
+                let apexScale = 1.0 + min(0.08, renderHop * 0.0015)
+                ctx.scaleBy(x: apexScale, y: apexScale)
+            }
+        }
 
-        let localLook = (spider.lookTarget - spider.position).rotated(by: -spider.heading).normalized
-        let abdomenLag = CGFloat(Math2D.clamp(Math2D.normalizeAngle(spider.abdomenAngle - spider.heading), min: -0.45, max: 0.45))
+        let renderLookTarget = pose?.lookTarget ?? spider.lookTarget
+        let renderAbdomenAngle = pose?.abdomenAngle ?? spider.abdomenAngle
+        let localLook = (renderLookTarget - renderPosition).rotated(by: -renderHeading).normalized
+        let abdomenLag = CGFloat(Math2D.clamp(Math2D.normalizeAngle(renderAbdomenAngle - renderHeading), min: -0.45, max: 0.45))
         let s = CGFloat(scale)
 
-        if spriteImage == nil {
+        if spriteImage == nil && !(species == .mossback && custom == nil) {
             drawMouthparts(agent: spider, species: species, style: ls, s: s, in: ctx)
         }
         if let sprite = spriteImage {
@@ -376,9 +407,104 @@ extension SpiderRenderer {
                 drawRadioactiveOriginBody(in: ctx, s: s, breath: CGFloat(breath), look: localLook, bioPulse: CGFloat(spider.bioPulse), abdomenLag: abdomenLag)
             case .suitSpider:
                 drawSuitSpiderBody(in: ctx, s: s, breath: CGFloat(breath), squint: CGFloat(spider.eyeSquint), abdomenLag: abdomenLag)
+            case .mossback:
+                drawMossbackBody(
+                    in: ctx,
+                    s: s,
+                    breath: 1,
+                    look: localLook,
+                    squint: CGFloat(pose?.eyeSquint ?? spider.eyeSquint),
+                    headTurn: CGFloat(pose?.headTilt ?? spider.headTilt),
+                    fangs: CGFloat(pose?.fangSpread ?? spider.fangSpread),
+                    abdomenLag: 0
+                )
             }
         }
 
+        ctx.restoreGState()
+    }
+
+    static func drawMossbackShadow(at position: Vec2, heading: Double, scale: Double, in ctx: CGContext) {
+        let cell = 2.2 * CGFloat(scale)
+        let rows = [4, 7, 9, 7, 4]
+        let path = CGMutablePath()
+        for (row, count) in rows.enumerated() {
+            for column in 0..<count {
+                path.addRect(CGRect(
+                    x: (CGFloat(column) - CGFloat(count) * 0.5) * cell,
+                    y: (CGFloat(row) - 2.5) * cell,
+                    width: cell,
+                    height: cell
+                ))
+            }
+        }
+        ctx.saveGState()
+        ctx.translateBy(x: position.x + 2, y: position.y - 3)
+        ctx.rotate(by: CGFloat(heading))
+        ctx.setShouldAntialias(false)
+        ctx.addPath(path)
+        ctx.fillPath()
+        ctx.restoreGState()
+    }
+
+    /// Continuous stone bars aligned to each straight leg segment.
+    static func drawMossbackLegs(
+        _ legs: [SpiderLeg],
+        bodyPosition: Vec2,
+        heading: Double,
+        hop: Double,
+        scale: Double,
+        isLeaping: Bool,
+        in ctx: CGContext
+    ) {
+        let bodyDrawPosition = Vec2(x: bodyPosition.x, y: bodyPosition.y + hop)
+        let colors = [
+            CGColor(srgbRed: 169.0 / 255.0, green: 167.0 / 255.0, blue: 156.0 / 255.0, alpha: 1),
+            CGColor(srgbRed: 110.0 / 255.0, green: 108.0 / 255.0, blue: 102.0 / 255.0, alpha: 1),
+            CGColor(srgbRed: 141.0 / 255.0, green: 139.0 / 255.0, blue: 130.0 / 255.0, alpha: 1)
+        ]
+        let moss = CGColor(srgbRed: 94.0 / 255.0, green: 130.0 / 255.0, blue: 64.0 / 255.0, alpha: 1)
+        let rim = CGColor(srgbRed: 0.20, green: 0.22, blue: 0.20, alpha: 1)
+        let width = 2.6 * CGFloat(scale)
+        let rimWidth = 0.65 * CGFloat(scale)
+
+        ctx.saveGState()
+        ctx.translateBy(x: bodyDrawPosition.x, y: bodyDrawPosition.y)
+        ctx.rotate(by: CGFloat(heading))
+        ctx.setShouldAntialias(false)
+
+        for leg in legs {
+            let footHop = isLeaping ? 1.0 : 0.55
+            let lift = leg.liftAmount * 4.2 * scale
+            let hipWorld = Vec2(x: leg.worldHip.x, y: leg.worldHip.y + hop)
+            let footWorld = Vec2(x: leg.worldFoot.x, y: leg.worldFoot.y + hop * footHop + lift * 0.25)
+            let hip = (hipWorld - bodyDrawPosition).rotated(by: -heading)
+            let foot = (footWorld - bodyDrawPosition).rotated(by: -heading)
+            let delta = foot - hip
+            let length = CGFloat(delta.length)
+            guard length > 0.01 else { continue }
+
+            ctx.saveGState()
+            ctx.translateBy(x: hip.x, y: hip.y)
+            ctx.rotate(by: CGFloat(delta.angle))
+            ctx.setFillColor(rim)
+            ctx.fill(CGRect(x: -rimWidth, y: -width * 0.5 - rimWidth, width: length + rimWidth * 2, height: width + rimWidth * 2))
+
+            let footLength = min(width, length)
+            let stoneLength = length - footLength
+            var x: CGFloat = 0
+            var block = 0
+            while x < stoneLength - 0.001 {
+                let end = min(x + width, stoneLength)
+                ctx.setFillColor(colors[(block + leg.index) % colors.count])
+                ctx.fill(CGRect(x: x, y: -width * 0.5, width: end - x, height: width))
+                x = end
+                block += 1
+            }
+            ctx.setFillColor(moss)
+            ctx.fill(CGRect(x: stoneLength, y: -width * 0.5, width: footLength, height: width))
+            ctx.restoreGState()
+        }
         ctx.restoreGState()
     }
 

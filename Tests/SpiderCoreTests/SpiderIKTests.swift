@@ -51,7 +51,7 @@ final class SpiderIKTests: XCTestCase {
         let reachBases: [SpiderSpecies: [Double]] = [
             .orbWeaver: [37, 33, 33, 38], .jumpingSpider: [27, 24, 24, 28],
             .inkMinimal: [37, 33, 33, 38], .radioactiveOrigin: [37, 33, 33, 38],
-            .suitSpider: [37, 33, 33, 38]
+            .suitSpider: [37, 33, 33, 38], .mossback: [29, 26, 26, 30]
         ]
         for species in SpiderSpecies.allCases {
             for speed in [species.profile.walkSpeed, species.profile.sprintSpeed] {
@@ -64,8 +64,19 @@ final class SpiderIKTests: XCTestCase {
                     ik.update(bodyPosition: position, heading: 0, velocity: Vec2(x: speed, y: 0), species: species, sizeScale: 1.0, posture: .normal, dt: 1.0 / 60.0)
                     for leg in ik.legs {
                         let scale = species.profile.legScale
-                        let footX = species == .jumpingSpider ? [18.0, 6.0, -7.0, -19.5][leg.pair] : [25.5, 9.5, -9.5, -26.0][leg.pair]
-                        let footY = species == .jumpingSpider ? [14.5, 19.0, 18.5, 14.0][leg.pair] : [16.5, 24.5, 24.0, 16.5][leg.pair]
+                        let footX: Double
+                        let footY: Double
+                        switch species {
+                        case .jumpingSpider:
+                            footX = [18.0, 6.0, -7.0, -19.5][leg.pair]
+                            footY = [14.5, 19.0, 18.5, 14.0][leg.pair]
+                        case .mossback:
+                            footX = [20.0, 7.0, -7.0, -20.5][leg.pair]
+                            footY = [14.5, 19.5, 19.0, 14.0][leg.pair]
+                        default:
+                            footX = [25.5, 9.5, -9.5, -26.0][leg.pair]
+                            footY = [16.5, 24.5, 24.0, 16.5][leg.pair]
+                        }
                         let ideal = position + Vec2(x: footX * scale, y: footY * scale * leg.side)
                         maxLag = max(maxLag, leg.worldFoot.distance(to: ideal))
                         XCTAssertLessThanOrEqual(leg.worldFoot.distance(to: leg.worldHip), reachBases[species]![leg.pair] * scale + 0.01)
@@ -74,5 +85,28 @@ final class SpiderIKTests: XCTestCase {
                 XCTAssertLessThanOrEqual(maxLag, (reachBases[species]!.max() ?? 0) * species.profile.legScale + 0.01)
             }
         }
+    }
+
+    func testMossbackStandingLegsStayStillInTwoGaitGroups() {
+        var ik = SpiderIK()
+        let position = Vec2(x: 200, y: 200)
+        ik.reset(bodyPosition: position, heading: 0, species: .mossback, sizeScale: 1.0)
+        XCTAssertEqual(ik.legs.filter { $0.gaitGroup == 0 }.count, 4)
+        XCTAssertEqual(ik.legs.filter { $0.gaitGroup == 1 }.count, 4)
+        let plantedFeet = ik.legs.map(\.worldFoot)
+
+        for _ in 0..<120 {
+            ik.update(
+                bodyPosition: position,
+                heading: 0,
+                velocity: .zero,
+                species: .mossback,
+                sizeScale: 1.0,
+                posture: .normal,
+                dt: 1.0 / 60.0
+            )
+        }
+        XCTAssertEqual(ik.legs.map(\.worldFoot), plantedFeet)
+        XCTAssertFalse(ik.legs.contains(where: { $0.isStepping }))
     }
 }

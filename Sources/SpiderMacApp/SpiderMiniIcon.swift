@@ -57,39 +57,75 @@ struct SpiderMiniIcon: View, Equatable {
                         Color(red: 0.88, green: 0.12, blue: 0.18),
                         Color.white
                     )
+                case .mossback:
+                    return (
+                        Color(red: 110.0 / 255.0, green: 108.0 / 255.0, blue: 102.0 / 255.0),
+                        Color(red: 141.0 / 255.0, green: 139.0 / 255.0, blue: 130.0 / 255.0),
+                        Color(red: 169.0 / 255.0, green: 167.0 / 255.0, blue: 156.0 / 255.0),
+                        Color(red: 127.0 / 255.0, green: 166.0 / 255.0, blue: 80.0 / 255.0)
+                    )
                 }
             }()
 
-            let legWidth: CGFloat = species == .jumpingSpider ? 1.5 : 1.15
-            var legs = Path()
-            let pairs: [(CGFloat, CGFloat, CGFloat, CGFloat)] = [
-                (-1.5, -5.5, -6.5, -7.2),
-                (-0.5, -1.8, -7.4, -2.6),
-                ( 0.8,  1.6, -7.2,  2.4),
-                ( 2.0,  4.8, -6.0,  7.4)
-            ]
-            for side in [-1.0, 1.0] {
-                let s = CGFloat(side)
-                for (hy, ky, fx, fy) in pairs {
-                    let start = CGPoint(x: cx + s * 1.6, y: cy + hy)
-                    let knee = CGPoint(x: cx + s * abs(fx) * 0.62, y: cy + ky)
-                    let foot = CGPoint(x: cx + s * abs(fx), y: cy + fy)
-                    legs.move(to: start)
-                    legs.addLine(to: knee)
-                    legs.addLine(to: foot)
+            if species == .mossback {
+                var bars = Path()
+                var feet = Path()
+                for side in [-1.0, 1.0] {
+                    let direction = CGFloat(side)
+                    for yOffset in [-5.0, -1.7, 1.7, 5.0] as [CGFloat] {
+                        let inner = cx + direction * 1.8
+                        let outer = cx + direction * 7.0
+                        bars.addRect(CGRect(x: min(inner, outer), y: cy + yOffset - 0.6, width: abs(outer - inner), height: 1.2))
+                        feet.addRect(CGRect(x: outer - 0.7, y: cy + yOffset - 0.7, width: 1.4, height: 1.4))
+                    }
                 }
+                ctx.fill(bars, with: .color(legColor))
+                ctx.fill(feet, with: .color(accentColor))
+            } else {
+                let legWidth: CGFloat = species == .jumpingSpider ? 1.5 : 1.15
+                var legs = Path()
+                let pairs: [(CGFloat, CGFloat, CGFloat, CGFloat)] = [
+                    (-1.5, -5.5, -6.5, -7.2),
+                    (-0.5, -1.8, -7.4, -2.6),
+                    ( 0.8,  1.6, -7.2,  2.4),
+                    ( 2.0,  4.8, -6.0,  7.4)
+                ]
+                for side in [-1.0, 1.0] {
+                    let s = CGFloat(side)
+                    for (hy, ky, fx, fy) in pairs {
+                        let start = CGPoint(x: cx + s * 1.6, y: cy + hy)
+                        let knee = CGPoint(x: cx + s * abs(fx) * 0.62, y: cy + ky)
+                        let foot = CGPoint(x: cx + s * abs(fx), y: cy + fy)
+                        legs.move(to: start)
+                        legs.addLine(to: knee)
+                        legs.addLine(to: foot)
+                    }
+                }
+                ctx.stroke(legs, with: .color(legColor), style: StrokeStyle(lineWidth: legWidth, lineCap: .round, lineJoin: .round))
             }
-            ctx.stroke(legs, with: .color(legColor), style: StrokeStyle(lineWidth: legWidth, lineCap: .round, lineJoin: .round))
 
-            let abdW: CGFloat = species == .jumpingSpider ? 5.6 : 5.4
-            let abdH: CGFloat = species == .jumpingSpider ? 5.8 : 6.8
-            let abdRect = CGRect(x: cx - abdW * 0.5, y: cy + 0.4, width: abdW, height: abdH)
-            ctx.fill(Path(ellipseIn: abdRect), with: .color(abdColor))
+            if species == .mossback {
+                var abdomen = Path()
+                abdomen.addRect(CGRect(x: cx - 3.0, y: cy + 0.8, width: 6.0, height: 4.4))
+                abdomen.addRect(CGRect(x: cx - 3.8, y: cy + 1.6, width: 7.6, height: 2.8))
+                ctx.fill(abdomen, with: .color(abdColor))
 
-            let headW: CGFloat = species == .jumpingSpider ? 6.0 : 4.4
-            let headH: CGFloat = species == .jumpingSpider ? 4.8 : 4.4
-            let headRect = CGRect(x: cx - headW * 0.5, y: cy - headH + 0.6, width: headW, height: headH)
-            ctx.fill(Path(ellipseIn: headRect), with: .color(headColor))
+                ctx.fill(Path(CGRect(x: cx - 1.0, y: cy - 0.2, width: 2.0, height: 1.2)), with: .color(headColor))
+                var head = Path()
+                head.addRect(CGRect(x: cx - 2.4, y: cy - 3.4, width: 4.8, height: 3.4))
+                head.addRect(CGRect(x: cx - 3.0, y: cy - 2.6, width: 6.0, height: 1.8))
+                ctx.fill(head, with: .color(headColor))
+            } else {
+                let abdW: CGFloat = species == .jumpingSpider ? 5.6 : 5.4
+                let abdH: CGFloat = species == .jumpingSpider ? 5.8 : 6.8
+                let abdRect = CGRect(x: cx - abdW * 0.5, y: cy + 0.4, width: abdW, height: abdH)
+                ctx.fill(Path(ellipseIn: abdRect), with: .color(abdColor))
+
+                let headW: CGFloat = species == .jumpingSpider ? 6.0 : 4.4
+                let headH: CGFloat = species == .jumpingSpider ? 4.8 : 4.4
+                let headRect = CGRect(x: cx - headW * 0.5, y: cy - headH + 0.6, width: headW, height: headH)
+                ctx.fill(Path(ellipseIn: headRect), with: .color(headColor))
+            }
 
             switch species {
             case .orbWeaver:
@@ -115,6 +151,17 @@ struct SpiderMiniIcon: View, Equatable {
             case .suitSpider:
                 ctx.fill(Path(ellipseIn: CGRect(x: cx - 1.9, y: cy - 3.2, width: 1.5, height: 1.2)), with: .color(accentColor))
                 ctx.fill(Path(ellipseIn: CGRect(x: cx + 0.4, y: cy - 3.2, width: 1.5, height: 1.2)), with: .color(accentColor))
+            case .mossback:
+                var moss = Path()
+                moss.addRect(CGRect(x: cx - 3.5, y: cy + 1.8, width: 1.1, height: 1.1))
+                moss.addRect(CGRect(x: cx - 1.8, y: cy + 2.0, width: 1.1, height: 1.1))
+                moss.addRect(CGRect(x: cx - 0.6, y: cy + 2.9, width: 1.1, height: 1.1))
+                moss.addRect(CGRect(x: cx + 0.6, y: cy + 3.8, width: 1.1, height: 1.1))
+                ctx.fill(moss, with: .color(accentColor))
+
+                let mint = Color(red: 191.0 / 255.0, green: 242.0 / 255.0, blue: 207.0 / 255.0)
+                ctx.fill(Path(CGRect(x: cx - 1.5, y: cy - 2.8, width: 1.0, height: 1.0)), with: .color(mint))
+                ctx.fill(Path(CGRect(x: cx + 0.5, y: cy - 2.8, width: 1.0, height: 1.0)), with: .color(mint))
             }
         }
     }

@@ -3,6 +3,82 @@ import CoreGraphics
 import SpiderCore
 
 extension SpiderRenderer {
+    private struct MossbackCell: Hashable {
+        let x: Int
+        let y: Int
+    }
+
+    private struct MossbackPixelPath {
+        static let cellSize: CGFloat = 2.0
+
+        private(set) var cgPath = CGMutablePath()
+        private var cells: Set<MossbackCell> = []
+
+        var isEmpty: Bool { cells.isEmpty }
+
+        private static func gridCoordinate(_ value: Double) -> Int {
+            Int((value / Double(cellSize)).rounded())
+        }
+
+        mutating func addCell(x: Int, y: Int) {
+            guard cells.insert(MossbackCell(x: x, y: y)).inserted else { return }
+            let originX = CGFloat(x) * Self.cellSize - Self.cellSize * 0.5
+            let originY = CGFloat(y) * Self.cellSize - Self.cellSize * 0.5
+            cgPath.addRect(CGRect(x: originX, y: originY, width: Self.cellSize, height: Self.cellSize))
+        }
+
+        mutating func addCell(at point: Vec2) {
+            addCell(x: Self.gridCoordinate(point.x), y: Self.gridCoordinate(point.y))
+        }
+
+        mutating func subtract(_ others: [MossbackPixelPath]) {
+            for other in others { cells.subtract(other.cells) }
+            let remaining = cells
+            cells.removeAll()
+            cgPath = CGMutablePath()
+            for cell in remaining { addCell(x: cell.x, y: cell.y) }
+        }
+
+        mutating func addLine(from a: Vec2, to b: Vec2) {
+            var x0 = Self.gridCoordinate(a.x)
+            var y0 = Self.gridCoordinate(a.y)
+            let x1 = Self.gridCoordinate(b.x)
+            let y1 = Self.gridCoordinate(b.y)
+            let dx = abs(x1 - x0)
+            let sx = x0 < x1 ? 1 : -1
+            let dy = -abs(y1 - y0)
+            let sy = y0 < y1 ? 1 : -1
+            var error = dx + dy
+
+            while true {
+                addCell(x: x0, y: y0)
+                if x0 == x1 && y0 == y1 { break }
+                let doubledError = error * 2
+                if doubledError >= dy {
+                    error += dy
+                    x0 += sx
+                }
+                if doubledError <= dx {
+                    error += dx
+                    y0 += sy
+                }
+            }
+        }
+
+        mutating func addCurve(from a: Vec2, control: Vec2, to b: Vec2) {
+            let curveLength = a.distance(to: b) + a.distance(to: control) + control.distance(to: b)
+            let stepCount = max(1, Int(ceil(curveLength / Double(Self.cellSize))))
+            var previous = a
+            for step in 1...stepCount {
+                let t = Double(step) / Double(stepCount)
+                let oneMinusT = 1.0 - t
+                let point = a * (oneMinusT * oneMinusT) + control * (2.0 * oneMinusT * t) + b * (t * t)
+                addLine(from: previous, to: point)
+                previous = point
+            }
+        }
+    }
+
     @MainActor static func isMorningHour() -> Bool {
         let now = CFAbsoluteTimeGetCurrent()
         if now - cachedMorningCheckTime > 60.0 || cachedMorningCheckTime == 0 {
@@ -29,6 +105,8 @@ extension SpiderRenderer {
                 return isDarkMode ? (0.76, 0.92, 1.0) : (0.34, 0.46, 0.62)
             case .suitSpider:
                 return isDarkMode ? (0.95, 0.97, 1.0) : (0.24, 0.26, 0.32)
+            case .mossback:
+                return isDarkMode ? (0.78, 0.84, 0.69) : (0.43, 0.51, 0.38)
             case .orbWeaver, .jumpingSpider:
                 return isDarkMode ? (0.90, 0.93, 0.97) : (0.38, 0.41, 0.46)
             }
@@ -39,6 +117,11 @@ extension SpiderRenderer {
         let web = sim.web
         let opacity = sim.settings.webOpacity
         guard opacity > 0.01 else { return }
+
+        if sim.settings.species == .mossback {
+            drawMossbackWeb(sim: sim, in: ctx, isDarkMode: isDarkMode)
+            return
+        }
 
         let baseColor = silkBaseColor(for: sim, isDarkMode: isDarkMode)
 
@@ -279,6 +362,12 @@ extension SpiderRenderer {
         let web = sim.web
         let opacity = sim.settings.webOpacity
         guard opacity > 0.01 else { return }
+
+        if sim.settings.species == .mossback {
+            drawMossbackLiveWeb(sim: sim, in: ctx, isDarkMode: isDarkMode)
+            return
+        }
+
         let baseColor = silkBaseColor(for: sim, isDarkMode: isDarkMode)
         let spokeWidth: CGFloat = 0.85
         let spiralWidth = spokeWidth * 0.70
@@ -333,6 +422,11 @@ extension SpiderRenderer {
     }
 
     static func drawSilkLine(from a: Vec2, to b: Vec2, sim: WorldSimulation, isDarkMode: Bool, in ctx: CGContext) {
+        if sim.settings.species == .mossback {
+            drawMossbackSilkLine(from: a, to: b, sim: sim, isDarkMode: isDarkMode, in: ctx)
+            return
+        }
+
         let baseColor = silkBaseColor(for: sim, isDarkMode: isDarkMode)
         let alpha = CGFloat(Math2D.clamp(sim.settings.webOpacity * 0.62, min: 0.16, max: 0.88))
         ctx.setStrokeColor(CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: alpha))
@@ -352,5 +446,309 @@ extension SpiderRenderer {
         ctx.move(to: CGPoint(x: a.x, y: a.y))
         ctx.addLine(to: CGPoint(x: b.x, y: b.y))
         ctx.strokePath()
+    }
+
+    private static func mossbackSilkColor(
+        _ baseColor: (r: CGFloat, g: CGFloat, b: CGFloat),
+        alpha: CGFloat
+    ) -> CGColor {
+        CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: alpha)
+    }
+
+    private static func fillMossbackPixels(_ pixels: MossbackPixelPath, color: CGColor, in ctx: CGContext) {
+        guard !pixels.isEmpty else { return }
+        ctx.setFillColor(color)
+        ctx.addPath(pixels.cgPath)
+        ctx.fillPath()
+    }
+
+    private static func fillMossbackSilk(
+        _ pixels: MossbackPixelPath,
+        baseColor: (r: CGFloat, g: CGFloat, b: CGFloat),
+        alpha: CGFloat,
+        in ctx: CGContext
+    ) {
+        fillMossbackPixels(pixels, color: mossbackSilkColor(baseColor, alpha: alpha), in: ctx)
+    }
+
+
+    private static func appendMossbackCocoon(
+        at center: Vec2,
+        radiusX: Double,
+        radiusY: Double,
+        body: inout MossbackPixelPath,
+        outline: inout MossbackPixelPath
+    ) {
+        guard radiusX > 0, radiusY > 0 else { return }
+        let cellSize = Double(MossbackPixelPath.cellSize)
+        let minX = Int(floor((center.x - radiusX) / cellSize))
+        let maxX = Int(ceil((center.x + radiusX) / cellSize))
+        let minY = Int(floor((center.y - radiusY) / cellSize))
+        let maxY = Int(ceil((center.y + radiusY) / cellSize))
+
+        func ellipseDistanceSquared(x: Int, y: Int) -> Double {
+            let nx = (Double(x) * cellSize - center.x) / radiusX
+            let ny = (Double(y) * cellSize - center.y) / radiusY
+            return nx * nx + ny * ny
+        }
+
+        for x in minX...maxX {
+            for y in minY...maxY where ellipseDistanceSquared(x: x, y: y) <= 1.0 {
+                body.addCell(x: x, y: y)
+                if ellipseDistanceSquared(x: x - 1, y: y) > 1.0
+                    || ellipseDistanceSquared(x: x + 1, y: y) > 1.0
+                    || ellipseDistanceSquared(x: x, y: y - 1) > 1.0
+                    || ellipseDistanceSquared(x: x, y: y + 1) > 1.0 {
+                    outline.addCell(x: x, y: y)
+                }
+            }
+        }
+    }
+
+    private static func drawMossbackWeb(sim: WorldSimulation, in ctx: CGContext, isDarkMode: Bool) {
+        let web = sim.web
+        let opacity = sim.settings.webOpacity
+        let baseColor = silkBaseColor(for: sim, isDarkMode: isDarkMode)
+        let anchorAlpha = CGFloat(Math2D.clamp(opacity * 0.68, min: 0.08, max: 0.92))
+        let spokeAlpha = CGFloat(Math2D.clamp(opacity * 0.58, min: 0.08, max: 0.90))
+        let spiralAlpha = CGFloat(Math2D.clamp(opacity * 0.26, min: 0.05, max: 0.60))
+
+        var anchorPath = MossbackPixelPath()
+        var spokePath = MossbackPixelPath()
+        var spiralPath = MossbackPixelPath()
+        var spiralBeadPath = MossbackPixelPath()
+        var bridgePath = MossbackPixelPath()
+
+        ctx.saveGState()
+        ctx.setShouldAntialias(false)
+        defer { ctx.restoreGState() }
+
+        for strand in web.strands {
+            guard strand.isActive else { continue }
+            if strand.glow > 0.05 || abs(strand.vibrationAmp) > 0.25 { continue }
+            let a = web.nodes[strand.a].position
+            let b = web.nodes[strand.b].position
+            let control = web.controlPoint(for: strand)
+
+            if strand.kind == .spiral {
+                let chord = a.distance(to: b)
+                let curveLength = chord + a.distance(to: control) + control.distance(to: b)
+                let beadCount = max(1, Int(ceil(curveLength / 13.0)))
+                for beadIndex in 0...beadCount {
+                    let t = Double(beadIndex) / Double(beadCount)
+                    let oneMinusT = 1.0 - t
+                    let point = a * (oneMinusT * oneMinusT) + control * (2.0 * oneMinusT * t) + b * (t * t)
+                    spiralBeadPath.addCell(at: point)
+                }
+            }
+
+            switch strand.kind {
+            case .anchor:
+                anchorPath.addCurve(from: a, control: control, to: b)
+            case .spoke:
+                spokePath.addCurve(from: a, control: control, to: b)
+            case .spiral:
+                spiralPath.addCurve(from: a, control: control, to: b)
+            case .bridge:
+                bridgePath.addCurve(from: a, control: control, to: b)
+            }
+        }
+
+        spokePath.subtract([anchorPath])
+        bridgePath.subtract([anchorPath, spokePath])
+        spiralPath.subtract([anchorPath, spokePath, bridgePath])
+        spiralBeadPath.subtract([anchorPath, spokePath, bridgePath, spiralPath])
+
+        fillMossbackSilk(anchorPath, baseColor: baseColor, alpha: anchorAlpha, in: ctx)
+        fillMossbackSilk(spokePath, baseColor: baseColor, alpha: spokeAlpha, in: ctx)
+        if !spiralPath.isEmpty {
+            fillMossbackSilk(spiralPath, baseColor: baseColor, alpha: spiralAlpha, in: ctx)
+            fillMossbackPixels(
+                spiralBeadPath,
+                color: mossbackSilkColor(baseColor, alpha: CGFloat(0.24 * opacity)),
+                in: ctx
+            )
+        }
+        fillMossbackSilk(bridgePath, baseColor: baseColor, alpha: spokeAlpha * 0.9, in: ctx)
+
+        if web.hasStabilimentum && web.builtStrandCount > 18 {
+            let hub = web.hubPosition
+            let diagonal = sim.settings.homeCorner.inwardDiagonal
+            let perpendicular = diagonal.perpendicular()
+            var stabilimentumPath = MossbackPixelPath()
+            var previousPoint: Vec2?
+            for i in -5...5 {
+                let along = Double(i) * 4.2
+                let zig = i % 2 == 0 ? -3.0 : 3.0
+                let point = hub + diagonal * along + perpendicular * zig
+                if let previous = previousPoint {
+                    stabilimentumPath.addLine(from: previous, to: point)
+                }
+                previousPoint = point
+            }
+            fillMossbackPixels(
+                stabilimentumPath,
+                color: mossbackSilkColor(baseColor, alpha: CGFloat(opacity * 0.58)),
+                in: ctx
+            )
+        }
+
+        if opacity > 0.35 {
+            let isMorning = MainActor.assumeIsolated { isMorningHour() }
+            let strideStep = isMorning ? 4 : 7
+            var dewPath = MossbackPixelPath()
+            for node in web.nodes where !node.isPinned && !node.isHub && node.id % strideStep == 0 {
+                dewPath.addCell(at: node.position)
+            }
+            fillMossbackPixels(
+                dewPath,
+                color: CGColor(
+                    srgbRed: 0.94,
+                    green: 0.98,
+                    blue: 1.0,
+                    alpha: CGFloat(opacity * (isMorning ? 0.44 : 0.28))
+                ),
+                in: ctx
+            )
+        }
+
+        // Molts are bodies rather than silk, so retain their smooth rendering.
+        ctx.saveGState()
+        ctx.setShouldAntialias(true)
+        for molt in web.shedMolts {
+            let alpha = Math2D.clamp(molt.life / molt.maxLife, min: 0, max: 1) * 0.38
+            ctx.saveGState()
+            ctx.translateBy(x: molt.position.x, y: molt.position.y)
+            ctx.rotate(by: CGFloat(molt.heading))
+            ctx.setStrokeColor(CGColor(srgbRed: 0.86, green: 0.88, blue: 0.92, alpha: CGFloat(alpha)))
+            ctx.setLineWidth(0.9)
+            ctx.strokeEllipse(in: CGRect(x: -11, y: -4.5, width: 10, height: 9))
+            ctx.strokeEllipse(in: CGRect(x: -2, y: -3.5, width: 7, height: 7))
+            ctx.restoreGState()
+        }
+        ctx.restoreGState()
+
+        for cocoon in web.cachedCocoons {
+            let fade = Math2D.clamp(cocoon.life / 30.0, min: 0.2, max: 1.0)
+            let radius = cocoon.radius
+            var bodyPath = MossbackPixelPath()
+            var outlinePath = MossbackPixelPath()
+            appendMossbackCocoon(
+                at: cocoon.position,
+                radiusX: radius,
+                radiusY: radius * 0.72,
+                body: &bodyPath,
+                outline: &outlinePath
+            )
+            fillMossbackPixels(
+                bodyPath,
+                color: CGColor(srgbRed: 0.92, green: 0.94, blue: 0.96, alpha: CGFloat(0.85 * fade * opacity)),
+                in: ctx
+            )
+            fillMossbackPixels(
+                outlinePath,
+                color: CGColor(srgbRed: 0.30, green: 0.33, blue: 0.38, alpha: CGFloat(0.45 * fade * opacity)),
+                in: ctx
+            )
+
+            if !bodyPath.isEmpty {
+                var windingPath = MossbackPixelPath()
+                for offset in [-0.38, 0.0, 0.38] as [Double] {
+                    windingPath.addLine(
+                        from: Vec2(x: cocoon.position.x - radius, y: cocoon.position.y + offset * radius - radius * 0.72),
+                        to: Vec2(x: cocoon.position.x + radius, y: cocoon.position.y + offset * radius + radius * 0.72)
+                    )
+                }
+                ctx.saveGState()
+                ctx.addPath(bodyPath.cgPath)
+                ctx.clip()
+                fillMossbackPixels(
+                    windingPath,
+                    color: CGColor(srgbRed: 0.36, green: 0.40, blue: 0.46, alpha: CGFloat(0.6 * fade * opacity)),
+                    in: ctx
+                )
+                ctx.restoreGState()
+            }
+
+            if let nearest = web.nodes.min(by: { $0.position.distanceSquared(to: cocoon.position) < $1.position.distanceSquared(to: cocoon.position) }) {
+                let threadAlpha = CGFloat(opacity * 0.55 * fade)
+                let top = Vec2(x: cocoon.position.x, y: cocoon.position.y + radius * 0.72)
+                var threadPath = MossbackPixelPath()
+                threadPath.addLine(from: top, to: nearest.position)
+                fillMossbackSilk(threadPath, baseColor: baseColor, alpha: threadAlpha, in: ctx)
+            }
+        }
+
+        if !web.windowTethers.isEmpty {
+            var tetherPath = MossbackPixelPath()
+            for tether in web.windowTethers where tether.webNodeIndex < web.nodes.count {
+                tetherPath.addLine(from: web.nodes[tether.webNodeIndex].position, to: tether.windowPoint)
+            }
+            fillMossbackSilk(
+                tetherPath,
+                baseColor: baseColor,
+                alpha: CGFloat(opacity * 0.56),
+                in: ctx
+            )
+        }
+    }
+
+    private static func drawMossbackLiveWeb(sim: WorldSimulation, in ctx: CGContext, isDarkMode: Bool) {
+        let web = sim.web
+        let opacity = sim.settings.webOpacity
+        let baseColor = silkBaseColor(for: sim, isDarkMode: isDarkMode)
+        let spiralWeight = 0.26
+
+        ctx.saveGState()
+        ctx.setShouldAntialias(false)
+        defer { ctx.restoreGState() }
+
+        for strand in web.strands where strand.isActive && (strand.glow > 0.05 || abs(strand.vibrationAmp) > 0.25) {
+            let a = web.nodes[strand.a].position
+            let b = web.nodes[strand.b].position
+            let control = web.controlPoint(for: strand)
+            let vibrationBoost = min(0.42, abs(strand.vibrationAmp) * 0.16)
+            let glowBoost = strand.glow * 0.42 + vibrationBoost
+            let alpha = CGFloat(Math2D.clamp(
+                opacity * (strand.kind == .spiral ? spiralWeight : 0.65) + glowBoost,
+                min: 0.08,
+                max: 0.96
+            ))
+            var strandPath = MossbackPixelPath()
+            strandPath.addCurve(from: a, control: control, to: b)
+            fillMossbackSilk(strandPath, baseColor: baseColor, alpha: alpha, in: ctx)
+        }
+
+        for thread in web.danglingThreads {
+            guard thread.anchorNode < web.nodes.count else { continue }
+            let anchor = web.nodes[thread.anchorNode].position
+            let fade = Math2D.clamp(thread.life / 7.0, min: 0, max: 1)
+            var threadPath = MossbackPixelPath()
+            threadPath.addLine(from: anchor, to: thread.tip)
+            fillMossbackSilk(
+                threadPath,
+                baseColor: baseColor,
+                alpha: CGFloat(opacity * 0.55 * fade),
+                in: ctx
+            )
+        }
+    }
+
+    private static func drawMossbackSilkLine(
+        from a: Vec2,
+        to b: Vec2,
+        sim: WorldSimulation,
+        isDarkMode: Bool,
+        in ctx: CGContext
+    ) {
+        let baseColor = silkBaseColor(for: sim, isDarkMode: isDarkMode)
+        let alpha = CGFloat(Math2D.clamp(sim.settings.webOpacity * 0.62, min: 0.16, max: 0.88))
+        var linePath = MossbackPixelPath()
+        linePath.addLine(from: a, to: b)
+
+        ctx.saveGState()
+        ctx.setShouldAntialias(false)
+        fillMossbackSilk(linePath, baseColor: baseColor, alpha: alpha, in: ctx)
+        ctx.restoreGState()
     }
 }

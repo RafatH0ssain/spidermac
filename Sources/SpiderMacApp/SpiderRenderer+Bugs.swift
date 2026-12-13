@@ -370,11 +370,26 @@ extension SpiderRenderer {
         ctx.restoreGState()
     }
 
+    private static func cubeBodyColor(_ kind: BugKind) -> CGColor {
+        switch kind {
+        case .gnat: return gnatBodyColor
+        case .mosquito: return bugLeg
+        case .moth: return mothBody
+        case .butterfly: return monarch
+        case .firefly: return fireflyShell
+        case .ladybug: return ladybugRed
+        case .dragonfly: return dragonBlue
+        case .bumblebee: return beeYellow
+        case .goldenBeetle: return beetleGold
+        case .glitchBug: return CGColor(srgbRed: 0.10, green: 0.90, blue: 0.96, alpha: 0.92)
+        }
+    }
+
     private static func drawDebris(_ piece: BugDebris, in ctx: CGContext) {
         let left = CGFloat(max(0, piece.life / piece.maxLife))
         ctx.saveGState()
         ctx.translateBy(x: piece.position.x, y: piece.position.y)
-        ctx.rotate(by: CGFloat(piece.angle))
+        if piece.kind != .cube && piece.kind != .stonePuff { ctx.rotate(by: CGFloat(piece.angle)) }
         ctx.setAlpha(min(1, left * 2.5))
         switch piece.kind {
         case .scale:
@@ -402,6 +417,19 @@ extension SpiderRenderer {
             let r = 2.5 + (1 - left) * 7
             ctx.setFillColor(CGColor(srgbRed: 0.85, green: 0.78, blue: 0.55, alpha: 0.35))
             ctx.fillEllipse(in: oval(0, 0, r * 2, r * 2))
+        case .cube:
+            ctx.saveGState()
+            ctx.setShouldAntialias(false)
+            let size = 3.2 * left
+            ctx.setFillColor(cubeBodyColor(piece.bug))
+            ctx.fill(CGRect(x: -size / 2, y: -size / 2, width: size, height: size))
+            ctx.restoreGState()
+        case .stonePuff:
+            ctx.saveGState()
+            ctx.setShouldAntialias(false)
+            ctx.setFillColor(CGColor(srgbRed: 0.48, green: 0.50, blue: 0.48, alpha: 0.65))
+            ctx.fill(CGRect(x: -1.2, y: -1.2, width: 2.4, height: 2.4))
+            ctx.restoreGState()
         }
         ctx.restoreGState()
     }

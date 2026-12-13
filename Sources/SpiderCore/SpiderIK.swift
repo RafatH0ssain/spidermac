@@ -85,7 +85,14 @@ public struct SpiderIK: Sendable {
         let safeScale = max(0.1, scale)
         let m = species.profile.legScale * safeScale
         let s: PairSpec
-        if species == .jumpingSpider {
+        if species == .mossback {
+            switch pair {
+            case 0:  s = PairSpec(hipX: 4.4, hipY: 4.2, footX: 20.0, footY: 14.5, archForward: 1.0, archOutward: 1.4, maxReach: 29.0)
+            case 1:  s = PairSpec(hipX: 1.5, hipY: 4.8, footX: 7.0, footY: 19.5, archForward: 0.6, archOutward: 1.5, maxReach: 26.0)
+            case 2:  s = PairSpec(hipX: -1.5, hipY: 4.8, footX: -7.0, footY: 19.0, archForward: -0.6, archOutward: 1.5, maxReach: 26.0)
+            default: s = PairSpec(hipX: -4.4, hipY: 4.2, footX: -20.5, footY: 14.0, archForward: -1.0, archOutward: 1.4, maxReach: 30.0)
+            }
+        } else if species == .jumpingSpider {
             switch pair {
             case 0:  s = PairSpec(hipX: 5.2,  hipY: 5.0, footX: 18.0,  footY: 14.5, archForward:  4.5, archOutward: 6.5, maxReach: 27.0)
             case 1:  s = PairSpec(hipX: 1.8,  hipY: 5.8, footX: 6.0,   footY: 19.0, archForward:  2.0, archOutward: 7.0, maxReach: 24.0)
@@ -191,7 +198,7 @@ public struct SpiderIK: Sendable {
     }
 
     /// Where a leg goes when the pose, not the gait, controls it. Facing +X, nil to leave it planted.
-    private func posedFoot(leg: SpiderLeg, spec: PairSpec, posture: LimbPosture, scale: Double) -> (foot: Vec2, lift: Double)? {
+    private func posedFoot(leg: SpiderLeg, spec: PairSpec, posture: LimbPosture, scale: Double, species: SpiderSpecies) -> (foot: Vec2, lift: Double)? {
         let side = leg.side
         let t = postureTime
         func at(_ x: Double, _ y: Double) -> Vec2 { Vec2(x: x * scale, y: y * scale * side) }
@@ -225,6 +232,9 @@ public struct SpiderIK: Sendable {
             return (Vec2(x: spec.footX + probe * 3.0 * scale, y: spec.footY * side), probe * 0.4)
 
         case .crouching:
+            if species == .mossback {
+                return (Vec2(x: spec.footX * 0.72, y: spec.footY * 0.72 * side), 0.12)
+            }
             guard leg.pair == 0 else { return nil }
             return (Vec2(x: spec.footX * 1.04, y: spec.footY * 0.86 * side), 0.75)
 
@@ -395,14 +405,14 @@ public struct SpiderIK: Sendable {
         for leg in legs where leg.isStepping {
             if leg.gaitGroup == 0 { group0Stepping += 1 } else { group1Stepping += 1 }
         }
-        let webHasMotion = (web?.kineticEnergy ?? 0) > 0.01 || speed > 2.0 || angularSpeed > 0.05
+        let webHasMotion = speed > 2.0 || angularSpeed > 0.05 || (species != .mossback && (web?.kineticEnergy ?? 0) > 0.01)
 
         for i in legs.indices {
             let leg = legs[i]
             let spec = pairSpec(pair: leg.pair, species: species, scale: sizeScale)
             let hipLocal = Vec2(x: spec.hipX, y: spec.hipY * leg.side)
             let tuck = posture == .sleeping ? 0.58 : 1.0
-            let posed = posedFoot(leg: leg, spec: spec, posture: posture, scale: safeScale)
+            let posed = posedFoot(leg: leg, spec: spec, posture: posture, scale: safeScale, species: species)
             let idealLocal = posed?.foot ?? Vec2(x: spec.footX * tuck, y: spec.footY * tuck * leg.side)
             // Hind legs lead each wave of steps.
             let legThreshold = stepThreshold * (1.0 + Double(3 - leg.pair) * 0.05)

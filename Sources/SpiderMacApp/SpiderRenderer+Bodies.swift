@@ -317,6 +317,124 @@ extension SpiderRenderer {
         }
     }
 
+    // MARK: - Mossback
+
+    static func drawMossbackBody(in ctx: CGContext, s: CGFloat, breath _: CGFloat, look: Vec2, squint: CGFloat, headTurn: CGFloat, fangs: CGFloat, abdomenLag _: CGFloat) {
+        let colors: [Character: CGColor] = [
+            "#": CGColor(srgbRed: 0.24, green: 0.25, blue: 0.23, alpha: 1.0),
+            "A": CGColor(srgbRed: 169.0 / 255.0, green: 167.0 / 255.0, blue: 156.0 / 255.0, alpha: 1.0),
+            "B": CGColor(srgbRed: 141.0 / 255.0, green: 139.0 / 255.0, blue: 130.0 / 255.0, alpha: 1.0),
+            "C": CGColor(srgbRed: 110.0 / 255.0, green: 108.0 / 255.0, blue: 102.0 / 255.0, alpha: 1.0),
+            "M": CGColor(srgbRed: 127.0 / 255.0, green: 166.0 / 255.0, blue: 80.0 / 255.0, alpha: 1.0),
+            "m": CGColor(srgbRed: 94.0 / 255.0, green: 130.0 / 255.0, blue: 64.0 / 255.0, alpha: 1.0),
+            "L": CGColor(srgbRed: 217.0 / 255.0, green: 215.0 / 255.0, blue: 168.0 / 255.0, alpha: 1.0)
+        ]
+        let abdomen = [
+            "   ###   ",
+            "  #ALA#  ",
+            " #ABMMB# ",
+            " #ABMmB# ",
+            " #mABCB# ",
+            " #AMBCB# ",
+            " #ABmCB# ",
+            " #ABCMB# ",
+            " #ABCAM# ",
+            " #ABCAL# ",
+            " #ABCLB# ",
+            "  #BCB#  ",
+            "   ###   "
+        ]
+        let head = [
+            "  ###  ",
+            " #ALA# ",
+            "#BCABB#",
+            "#BAAAB#",
+            "#CABAC#",
+            "#BBAAB#",
+            "#BCACB#",
+            " #BCB# ",
+            "  ###  "
+        ]
+        let neck = ["#CC#", "#AA#", "#CC#"]
+        let cell = 1.1 * s
+        let abdomenCell = cell * 1.25
+
+        ctx.saveGState()
+        ctx.setShouldAntialias(false)
+
+        func drawCells(_ rows: [String], center: CGPoint, size: CGFloat) {
+            var paths: [Character: CGMutablePath] = [:]
+            for (rowIndex, row) in rows.enumerated() {
+                let minX = center.x - CGFloat(row.count) * size * 0.5
+                let y = center.y + (CGFloat(rows.count - 1) * 0.5 - CGFloat(rowIndex)) * size
+                for (column, symbol) in row.enumerated() where colors[symbol] != nil {
+                    let path = paths[symbol] ?? CGMutablePath()
+                    path.addRect(CGRect(x: minX + CGFloat(column) * size, y: y, width: size, height: size))
+                    paths[symbol] = path
+                }
+            }
+            for (symbol, path) in paths {
+                guard let color = colors[symbol] else { continue }
+                ctx.setFillColor(color)
+                ctx.addPath(path)
+                ctx.fillPath()
+            }
+        }
+
+        // The abdomen is a broad stepped slab with a one-cell stone rim.
+        let abdomenCenter = -5.0 * cell - 4.5 * abdomenCell
+        drawCells(abdomen, center: CGPoint(x: abdomenCenter, y: 0), size: abdomenCell)
+        drawCells(neck, center: CGPoint(x: -4.0 * cell, y: 0), size: cell)
+
+        let headOffset = headTurn == 0 ? 0 : (headTurn > 0 ? cell : -cell)
+        ctx.saveGState()
+        ctx.translateBy(x: 0, y: headOffset)
+        drawCells(head, center: CGPoint(x: cell, y: 0), size: cell)
+
+        let mint = CGColor(srgbRed: 191.0 / 255.0, green: 242.0 / 255.0, blue: 207.0 / 255.0, alpha: 1.0)
+        let pupil = CGColor(srgbRed: 35.0 / 255.0, green: 78.0 / 255.0, blue: 52.0 / 255.0, alpha: 1.0)
+        let blinking = squint >= 0.45
+        let eyes = CGMutablePath()
+        for side in [-1.0, 1.0] as [CGFloat] {
+            let eyeY = side > 0 ? cell : -3.0 * cell
+            eyes.addRect(CGRect(x: 2.0 * cell, y: eyeY, width: 2.0 * cell, height: blinking ? cell : 2.0 * cell))
+            let smallY = side > 0 ? 3.25 * cell : -4.25 * cell
+            eyes.addRect(CGRect(x: 0.75 * cell, y: smallY, width: cell, height: cell))
+        }
+        ctx.setFillColor(mint)
+        ctx.addPath(eyes)
+        ctx.fillPath()
+
+        if !blinking {
+            let pupils = CGMutablePath()
+            let lookX: CGFloat = look.x >= 0 ? 1.0 : 0.0
+            let lookY: CGFloat = look.y >= 0 ? 1.0 : 0.0
+            for side in [-1.0, 1.0] as [CGFloat] {
+                let eyeY = side > 0 ? cell : -3.0 * cell
+                pupils.addRect(CGRect(
+                    x: (2.0 + lookX) * cell,
+                    y: eyeY + lookY * cell,
+                    width: cell,
+                    height: cell
+                ))
+            }
+            ctx.setFillColor(pupil)
+            ctx.addPath(pupils)
+            ctx.fillPath()
+        }
+
+        let fangPath = CGMutablePath()
+        let fangReach = fangs >= 0.45 ? 2.0 * cell : cell
+        fangPath.addRect(CGRect(x: 4.0 * cell, y: 0.4 * cell, width: fangReach, height: cell))
+        fangPath.addRect(CGRect(x: 4.0 * cell, y: -1.4 * cell, width: fangReach, height: cell))
+        ctx.setFillColor(colors["C"]!)
+        ctx.addPath(fangPath)
+        ctx.fillPath()
+
+        ctx.restoreGState()
+        ctx.restoreGState()
+    }
+
     static func drawTinyEyes(
         in ctx: CGContext,
         x: CGFloat,

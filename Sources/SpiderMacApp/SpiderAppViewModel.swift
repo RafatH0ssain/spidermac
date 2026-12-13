@@ -148,6 +148,11 @@ final class SpiderAppViewModel: ObservableObject {
                 return (Color(red: 0.94, green: 0.14, blue: 0.20), Color(red: 0.10, green: 0.28, blue: 0.72))
             case .suitSpider:
                 return (Color(red: 0.88, green: 0.12, blue: 0.18), Color(red: 0.10, green: 0.30, blue: 0.78))
+            case .mossback:
+                return (
+                    Color(red: 127.0 / 255.0, green: 166.0 / 255.0, blue: 80.0 / 255.0),
+                    Color(red: 110.0 / 255.0, green: 108.0 / 255.0, blue: 102.0 / 255.0)
+                )
             }
         }()
 

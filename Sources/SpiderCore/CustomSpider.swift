@@ -285,6 +285,30 @@ public struct CustomSpiderPreset: Equatable, Identifiable, Codable, Sendable {
             eyeColor: RGBColor(r: 0.96, g: 0.18, b: 0.22),
             marking: .suitEmblem,
             legSilhouette: .slender
+        ),
+        CustomSpiderPreset(
+            id: UUID(uuidString: "10000000-0000-0000-0000-000000000601")!,
+            name: "Lichen Cairn",
+            behaviorSpecies: .mossback,
+            bodyColor: RGBColor(r: 169.0 / 255.0, g: 167.0 / 255.0, b: 156.0 / 255.0),
+            abdomenColor: RGBColor(r: 110.0 / 255.0, g: 108.0 / 255.0, b: 102.0 / 255.0),
+            legColor: RGBColor(r: 0.30, g: 0.30, b: 0.28),
+            accentColor: RGBColor(r: 127.0 / 255.0, g: 166.0 / 255.0, b: 80.0 / 255.0),
+            eyeColor: RGBColor(r: 191.0 / 255.0, g: 242.0 / 255.0, b: 207.0 / 255.0),
+            marking: .bioSpots,
+            legSilhouette: .stocky
+        ),
+        CustomSpiderPreset(
+            id: UUID(uuidString: "10000000-0000-0000-0000-000000000602")!,
+            name: "Verdant Relic",
+            behaviorSpecies: .mossback,
+            bodyColor: RGBColor(r: 141.0 / 255.0, g: 139.0 / 255.0, b: 130.0 / 255.0),
+            abdomenColor: RGBColor(r: 0.32, g: 0.33, b: 0.30),
+            legColor: RGBColor(r: 0.25, g: 0.27, b: 0.24),
+            accentColor: RGBColor(r: 94.0 / 255.0, g: 130.0 / 255.0, b: 64.0 / 255.0),
+            eyeColor: RGBColor(r: 191.0 / 255.0, g: 242.0 / 255.0, b: 207.0 / 255.0),
+            marking: .chevrons,
+            legSilhouette: .stocky
         )
     ]
 

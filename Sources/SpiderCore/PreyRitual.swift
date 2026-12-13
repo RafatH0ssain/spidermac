@@ -110,6 +110,11 @@ public struct PreyRitual: Equatable, Sendable {
                 r.isRejected = true; r.biteTime = 0.7
             }
         }
+        if species == .mossback {
+            r.opening = .bite; r.openingTime = 0.35
+            r.wrapTime = 0; r.silk = 0; r.throwsSilk = false; r.carriesHome = false
+            r.biteTime = 0.35; r.meal = 0.48; r.isMashed = true; r.isRejected = false
+        }
         return r
     }
 }

@@ -52,8 +52,8 @@ final class SpiderBrainTests: XCTestCase {
         XCTAssertFalse(sim.spider.venomProjectiles.isEmpty)
     }
 
-    func testFiveSpeciesAndFourTerritorySpansAvailable() {
-        XCTAssertEqual(SpiderSpecies.allCases.count, 5)
+    func testSixSpeciesAndFourTerritorySpansAvailable() {
+        XCTAssertEqual(SpiderSpecies.allCases.count, 6)
         XCTAssertEqual(TerritorySpan.allCases.count, 4)
     }
 
@@ -236,12 +236,16 @@ final class SpiderBrainTests: XCTestCase {
                                 if case .peeking = agents[a].activity { return true }
                                 if case .menuBarPeeking = agents[a].activity { return true }
                                 if case .leaping = agents[a].activity { return true }
+                                if case .pouncing = agents[a].activity { return true }
+                                if case .wallClimbing = agents[a].activity { return true }
                                 return false
                             }()
                             let exemptB: Bool = {
                                 if case .peeking = agents[b].activity { return true }
                                 if case .menuBarPeeking = agents[b].activity { return true }
                                 if case .leaping = agents[b].activity { return true }
+                                if case .pouncing = agents[b].activity { return true }
+                                if case .wallClimbing = agents[b].activity { return true }
                                 return false
                             }()
                             if !exemptA && !exemptB {
@@ -831,8 +835,8 @@ final class SpiderBrainTests: XCTestCase {
         return (sim, bug.id)
     }
 
-    func testEverySpeciesEatsItsPreyWithAStillBodyAndPlantedLegs() {
-        for species in SpiderSpecies.allCases {
+    func testOtherSpeciesEatPreyWithAStillBodyAndPlantedLegs() {
+        for species in SpiderSpecies.allCases where species != .mossback {
             var (sim, bugId) = simWithTrappedMoth(species: species)
             var eatingFrames = 0
             var finished = false
@@ -864,16 +868,20 @@ final class SpiderBrainTests: XCTestCase {
         }
     }
 
-    func testOnlyJumpingSpiderSkipsSilk() {
+    func testJumpingSpiderAndMossbackSkipSilk() {
         for species in SpiderSpecies.allCases {
             var (sim, bugId) = simWithTrappedMoth(species: species)
             for _ in 0..<(36 * 12) {
                 sim.step(dt: 1.0 / 36.0)
                 if case .feeding = sim.spider.activity { break }
+                if species == .mossback && sim.stats.bugsCaught == 1 { break }
             }
             let silk = sim.bugs.bugs.first(where: { $0.id == bugId })?.silk ?? -1
             if species == .jumpingSpider {
                 XCTAssertEqual(silk, 0)
+            } else if species == .mossback {
+                XCTAssertEqual(sim.stats.bugsCaught, 1)
+                XCTAssertTrue(silk == -1 || silk == 0)
             } else {
                 XCTAssertEqual(silk, 1, accuracy: 0.01, "\(species)")
             }
@@ -940,5 +948,57 @@ final class SpiderBrainTests: XCTestCase {
         sim.spider.activity = .perched
         XCTAssertFalse(sim.allSpidersHome(in: Rect2(x: 1280, y: 660, width: 420, height: 420)))
         XCTAssertTrue(sim.spider.isHeadingHome)
+    }
+
+    func testMossbackHeldPoseChangesAboutTenTimesASecond() {
+        var sim = WorldSimulation(
+            bounds: Rect2(x: 0, y: 0, width: 1200, height: 800),
+            settings: SpiderSettings(species: .mossback, homeCorner: .topRight, territorySpan: .fullTop, ambientBugsEnabled: false),
+            prebuildWebFraction: 1.0
+        )
+        let target = Vec2(x: 40, y: 40)
+        var previous = sim.spider.displayPose
+        var changes = 0
+        for _ in 0..<60 {
+            sim.spider.activity = .roaming(target: target)
+            sim.step(dt: 1.0 / 60.0)
+            guard let pose = sim.spider.displayPose else {
+                XCTFail("Mossback should have a held display pose")
+                return
+            }
+            XCTAssertEqual(pose.position.x / 2, (pose.position.x / 2).rounded(), accuracy: 0.0001)
+            XCTAssertEqual(pose.position.y / 2, (pose.position.y / 2).rounded(), accuracy: 0.0001)
+            let direction = 2.0 * Double.pi / 16.0
+            XCTAssertEqual(pose.heading / direction, (pose.heading / direction).rounded(), accuracy: 0.0001)
+            if pose != previous { changes += 1 }
+            previous = pose
+        }
+        XCTAssertGreaterThanOrEqual(changes, 8)
+        XCTAssertLessThanOrEqual(changes, 11)
+    }
+
+    func testOnlyMossbackGetsHeldPoseAndDraggingReleasesIt() {
+        for species in SpiderSpecies.allCases where species != .mossback {
+            var sim = WorldSimulation(
+                bounds: screen,
+                settings: SpiderSettings(species: species, homeCorner: .topRight, ambientBugsEnabled: false),
+                prebuildWebFraction: 1.0
+            )
+            sim.step(dt: 1.0 / 60.0)
+            XCTAssertNil(sim.spider.displayPose, "\(species) should render continuously")
+        }
+
+        var sim = WorldSimulation(
+            bounds: screen,
+            settings: SpiderSettings(species: .mossback, homeCorner: .topRight, ambientBugsEnabled: false),
+            prebuildWebFraction: 1.0
+        )
+        sim.step(dt: 1.0 / 60.0)
+        XCTAssertNotNil(sim.spider.displayPose)
+        let cursor = sim.spider.position + Vec2(x: 70, y: 25)
+        sim.beginSpiderDrag(at: cursor)
+        sim.updateSpiderDrag(to: cursor, dt: 1.0 / 60.0)
+        XCTAssertNil(sim.spider.displayPose)
+        XCTAssertEqual(sim.spider.position, cursor)
     }
 }

@@ -149,7 +149,7 @@ public struct WorldSimulation: Sendable {
 
         func isExempt(_ activity: SpiderActivity) -> Bool {
             switch activity {
-            case .dangling, .leaping, .peeking, .menuBarPeeking: return true
+            case .dangling, .leaping, .pouncing, .wallClimbing, .peeking, .menuBarPeeking: return true
             default: return false
             }
         }

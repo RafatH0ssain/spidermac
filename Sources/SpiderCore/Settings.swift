@@ -6,6 +6,7 @@ public enum SpiderSpecies: String, CaseIterable, Identifiable, Codable, Sendable
     case inkMinimal = "ink_minimal"
     case radioactiveOrigin = "radioactive_origin"
     case suitSpider = "suit_spider"
+    case mossback = "mossback"
 
     public var id: String { rawValue }
 
@@ -16,6 +17,7 @@ public enum SpiderSpecies: String, CaseIterable, Identifiable, Codable, Sendable
         case .inkMinimal: return "Ink Minimal"
         case .radioactiveOrigin: return "Radioactive Origin"
         case .suitSpider: return "Suit Spider"
+        case .mossback: return "Mossback"
         }
     }
 
@@ -26,6 +28,7 @@ public enum SpiderSpecies: String, CaseIterable, Identifiable, Codable, Sendable
         case .inkMinimal: return "Sumi-e Brush • calm glides, long rests"
         case .radioactiveOrigin: return "2002 Lab • rappels & shoots venom at threats"
         case .suitSpider: return "Classic Suit • web-zips, swings & squints"
+        case .mossback: return "Living stone • climbs, pounces & smashes bugs to cubes"
         }
     }
 
@@ -134,6 +137,27 @@ public enum SpiderSpecies: String, CaseIterable, Identifiable, Codable, Sendable
                 catenarySag: 0.18,
                 shootsVenom: false,
                 canWebZip: true,
+                canRappel: false
+            )
+        case .mossback:
+            return SpeciesProfile(
+                bodyRadius: 8.4,
+                abdomenLength: 10.0,
+                abdomenWidth: 14.0,
+                legScale: 0.96,
+                spokeCount: 8,
+                ringCount: 7,
+                webRadius: 195,
+                walkSpeed: 108,
+                sprintSpeed: 285,
+                curiosityBias: 0.62,
+                shynessBias: 0.48,
+                canHop: true,
+                prefersHammock: false,
+                hasStabilimentum: false,
+                catenarySag: 0.06,
+                shootsVenom: false,
+                canWebZip: false,
                 canRappel: false
             )
         }
