@@ -46,7 +46,7 @@ public struct WorldSimulation: Sendable {
         bounds: Rect2,
         settings: SpiderSettings = SpiderSettings(),
         stats: SpiderStats = SpiderStats(),
-        prebuildWebFraction: Double = 0.25,
+        prebuildWebFraction: Double = 0.75,
         notchRect: Rect2? = nil
     ) {
         self.bounds = bounds
@@ -243,7 +243,7 @@ public struct WorldSimulation: Sendable {
         guard (newBounds != bounds || newNotch != notchRect), newBounds.width > 80, newBounds.height > 80 else { return }
         bounds = newBounds
         notchRect = newNotch
-        rebuildWeb(prebuildFraction: 0.25)
+        rebuildWeb(prebuildFraction: 0.75)
     }
 
     public mutating func applySettings(_ newSettings: SpiderSettings) {
@@ -251,10 +251,11 @@ public struct WorldSimulation: Sendable {
         if let firstSlot = synced.activeRoster.first {
             synced.species = firstSlot.resolvedSpecies(in: synced.customSpiders)
         }
+        let spanChanged = synced.territorySpan != settings.territorySpan
         let needsLayoutRebuild =
             synced.homeCorner != settings.homeCorner ||
             synced.species != settings.species ||
-            synced.territorySpan != settings.territorySpan
+            spanChanged
 
         let oldScale = settings.sizeScale
         let scaleChanged = abs(synced.sizeScale - oldScale) > 0.005
@@ -264,7 +265,7 @@ public struct WorldSimulation: Sendable {
             synced.customSpiders != settings.customSpiders
         settings = synced
         if needsLayoutRebuild {
-            rebuildWeb(prebuildFraction: 0.25)
+            rebuildWeb(prebuildFraction: spanChanged ? 1.0 : 0.75)
         } else {
             if rosterChanged {
                 syncCompanions()
@@ -454,7 +455,7 @@ public struct WorldSimulation: Sendable {
             center: point,
             species: settings.species,
             sizeScale: settings.sizeScale,
-            prebuildFraction: 0.25
+            prebuildFraction: 0.75
         )
         spider.position = web.hubPosition
         spider.velocity = .zero

@@ -49,7 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             bounds: localBounds,
             settings: savedSettings,
             stats: savedStats,
-            prebuildWebFraction: 0.25,
+            prebuildWebFraction: 0.75,
             notchRect: notchRect
         )
         simulation.reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion

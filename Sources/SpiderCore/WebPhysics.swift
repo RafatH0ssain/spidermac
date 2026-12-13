@@ -54,7 +54,7 @@ public struct WebSystem: Sendable {
         territorySpan: TerritorySpan = .corner,
         species: SpiderSpecies,
         sizeScale: Double,
-        prebuildFraction: Double = 0.25,
+        prebuildFraction: Double = 0.75,
         notchRect: Rect2? = nil
     ) {
         nodes.removeAll()

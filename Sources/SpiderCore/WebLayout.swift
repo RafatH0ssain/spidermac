@@ -439,7 +439,7 @@ extension WebSystem {
         center: Vec2,
         species: SpiderSpecies,
         sizeScale: Double,
-        prebuildFraction: Double = 0.25
+        prebuildFraction: Double = 0.75
     ) {
         nodes.removeAll()
         strands.removeAll()
