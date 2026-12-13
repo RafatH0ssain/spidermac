@@ -59,10 +59,10 @@ struct SpiderMiniIcon: View, Equatable {
                     )
                 case .mossback:
                     return (
-                        Color(red: 0.27, green: 0.25, blue: 0.24),
-                        Color(red: 0.30, green: 0.26, blue: 0.23),
-                        Color(red: 0.36, green: 0.31, blue: 0.27),
-                        Color(red: 127.0 / 255.0, green: 166.0 / 255.0, blue: 80.0 / 255.0)
+                        Color(red: 0.21, green: 0.20, blue: 0.20),
+                        Color(red: 0.20, green: 0.19, blue: 0.20),
+                        Color(red: 0.24, green: 0.23, blue: 0.24),
+                        Color(red: 0.48, green: 0.36, blue: 0.28)
                     )
                 }
             }()
@@ -159,9 +159,11 @@ struct SpiderMiniIcon: View, Equatable {
                 moss.addRect(CGRect(x: cx + 0.6, y: cy + 3.8, width: 1.1, height: 1.1))
                 ctx.fill(moss, with: .color(accentColor))
 
-                let mint = Color(red: 191.0 / 255.0, green: 242.0 / 255.0, blue: 207.0 / 255.0)
-                ctx.fill(Path(CGRect(x: cx - 1.5, y: cy - 2.8, width: 1.0, height: 1.0)), with: .color(mint))
-                ctx.fill(Path(CGRect(x: cx + 0.5, y: cy - 2.8, width: 1.0, height: 1.0)), with: .color(mint))
+                let eyeColor = custom.map {
+                    Color(red: $0.eyeColor.r, green: $0.eyeColor.g, blue: $0.eyeColor.b)
+                } ?? Color(red: 0.86, green: 0.10, blue: 0.18)
+                ctx.fill(Path(CGRect(x: cx - 1.5, y: cy - 2.8, width: 1.0, height: 1.0)), with: .color(eyeColor))
+                ctx.fill(Path(CGRect(x: cx + 0.5, y: cy - 2.8, width: 1.0, height: 1.0)), with: .color(eyeColor))
             }
         }
     }

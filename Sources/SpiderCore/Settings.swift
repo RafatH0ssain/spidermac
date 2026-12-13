@@ -17,7 +17,7 @@ public enum SpiderSpecies: String, CaseIterable, Identifiable, Codable, Sendable
         case .inkMinimal: return "Ink Minimal"
         case .radioactiveOrigin: return "Radioactive Origin"
         case .suitSpider: return "Suit Spider"
-        case .mossback: return "Mossback"
+        case .mossback: return "Blocky"
         }
     }
 

@@ -321,10 +321,10 @@ extension SpiderRenderer {
 
     /// Stone, accent and eye colors for one Mossback look, plus its back pattern.
     struct MossbackPalette {
-        var stone = RGBColor(r: 0.36, g: 0.31, b: 0.27)
-        var legs = RGBColor(r: 0.27, g: 0.25, b: 0.24)
-        var accent = RGBColor(r: 0.50, g: 0.65, b: 0.31)
-        var eyes = RGBColor(r: 0.80, g: 1.0, b: 0.24)
+        var stone = RGBColor(r: 0.24, g: 0.23, b: 0.24)
+        var legs = RGBColor(r: 0.21, g: 0.20, b: 0.20)
+        var accent = RGBColor(r: 0.48, g: 0.36, b: 0.28)
+        var eyes = RGBColor(r: 0.86, g: 0.10, b: 0.18)
         var marking: CustomMarking? = nil
 
         init() {}
