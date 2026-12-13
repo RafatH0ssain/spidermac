@@ -9,6 +9,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var studioController: SpiderStudioWindowController?
     private var overlayWindow: OverlayWindow?
     private var canvasView: SpiderCanvasView?
+    private var secondaryOverlays: [(window: OverlayWindow, canvas: SpiderCanvasView)] = []
+    private var simulationFrame: NSRect = .zero
     private var webSnapshot = SpiderRenderer.WebSnapshot()
     private var pendingSaveWorkItem: DispatchWorkItem?
 
@@ -115,28 +117,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         case .allMonitors:
             let screens = NSScreen.screens
             guard !screens.isEmpty else { return nil }
-            var minX = vf.minX
-            var maxX = vf.maxX
-            var minTopY = vf.maxY
-            var maxTopY = vf.maxY
-            var minBottomY = vf.minY
-            var maxBottomY = vf.minY
+            var minX = screens[0].visibleFrame.minX
+            var maxX = screens[0].visibleFrame.maxX
+            var minHeight = screens[0].visibleFrame.height
             for sc in screens {
                 minX = min(minX, sc.visibleFrame.minX)
                 maxX = max(maxX, sc.visibleFrame.maxX)
-                minTopY = min(minTopY, sc.visibleFrame.maxY)
-                maxTopY = max(maxTopY, sc.visibleFrame.maxY)
-                minBottomY = min(minBottomY, sc.visibleFrame.minY)
-                maxBottomY = max(maxBottomY, sc.visibleFrame.minY)
+                minHeight = min(minHeight, sc.visibleFrame.height)
             }
-            let bandH = min(380.0, vf.height * 0.52)
-            if settings.homeCorner.isTop {
-                let bottomY = minTopY - bandH
-                return NSRect(x: minX, y: bottomY, width: maxX - minX, height: maxTopY - bottomY)
-            } else {
-                let topY = maxBottomY + bandH
-                return NSRect(x: minX, y: minBottomY, width: maxX - minX, height: topY - minBottomY)
-            }
+            let bandH = min(380.0, minHeight * 0.52)
+            let primaryVF = screens[0].visibleFrame
+            let y = settings.homeCorner.isTop ? (primaryVF.maxY - bandH) : primaryVF.minY
+            return NSRect(x: minX, y: y, width: maxX - minX, height: bandH)
         }
     }
 
@@ -188,6 +180,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             _ = simulation.endInteractiveDrag()
         }
         overlayWindow?.ignoresMouseEvents = true
+        for sec in secondaryOverlays {
+            sec.window.ignoresMouseEvents = true
+        }
         // The overlay shrinks back in tick() once every spider is home.
     }
 
@@ -209,7 +204,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             if needsResize, let newFrame = self.computeOverlayFrame(for: newSettings) {
                 self.isExpandedForDrag = false
                 self.preDragWindowFrame = nil
-                self.overlayWindow?.setFrame(newFrame, display: false)
+                self.applyOverlayFrames(simFrame: newFrame, settings: newSettings)
                 self.simulation.bounds = Rect2(x: 0, y: 0, width: Double(newFrame.width), height: Double(newFrame.height))
                 self.simulation.notchRect = self.computeNotchRect(in: newFrame, territorySpan: newSettings.territorySpan)
             }
@@ -226,7 +221,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             }
             self.updateOverlayVisibility()
             self.updateTimerCadence()
-            self.canvasView?.refreshAll()
+            self.refreshAllOverlays()
         }
 
         viewModel.onOpenStudio = { [weak self] in
@@ -239,14 +234,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             guard let self else { return }
             _ = self.simulation.spawnBug(kind: kind)
             self.updateTimerCadence()
-            self.canvasView?.refreshAll()
+            self.refreshAllOverlays()
         }
 
         viewModel.onSetWebFill = { [weak self] fraction in
             guard let self else { return }
             self.simulation.setWebFill(fraction)
             self.updateTimerCadence()
-            self.canvasView?.refreshAll()
+            self.refreshAllOverlays()
         }
 
         viewModel.onQuit = {
@@ -260,21 +255,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         canvas.autoresizingMask = [.width, .height]
 
         // The closures read the simulation in place; AppDelegate is its only owner.
-        canvas.renderWeb = { [weak self] ctx, _, isDark in
-            guard let self, !self.simulation.settings.isHidden else { return }
+        canvas.renderWeb = { [weak self, weak window] ctx, _, isDark in
+            guard let self, let window, !self.simulation.settings.isHidden else { return }
+            let offset = self.renderOffset(for: window.frame)
+            ctx.saveGState()
+            ctx.translateBy(x: offset.x, y: offset.y)
             SpiderRenderer.renderWeb(
                 simulation: self.simulation,
                 in: ctx,
                 isDarkMode: isDark
             )
+            ctx.restoreGState()
         }
-        canvas.renderLive = { [weak self] ctx, _, isDark in
-            guard let self, !self.simulation.settings.isHidden else { return }
+        canvas.renderLive = { [weak self, weak window] ctx, _, isDark in
+            guard let self, let window, !self.simulation.settings.isHidden else { return }
+            let offset = self.renderOffset(for: window.frame)
+            ctx.saveGState()
+            ctx.translateBy(x: offset.x, y: offset.y)
             SpiderRenderer.renderLive(
                 simulation: self.simulation,
                 in: ctx,
                 isDarkMode: isDark
             )
+            ctx.restoreGState()
         }
         canvas.hitTestSpider = { [weak self] pt in
             self?.simulation.isCursorOverDraggable(pt) ?? false
@@ -416,6 +419,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
         self.overlayWindow = window
         self.canvasView = canvas
+        applyOverlayFrames(simFrame: frame, settings: simulation.settings)
         _ = webSnapshot.needsRedraw(
             sim: simulation,
             isDarkMode: canvas.isDarkAppearance,
@@ -423,8 +427,116 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             scale: window.backingScaleFactor,
             now: CACurrentMediaTime()
         )
-        canvas.refreshAll()
+        refreshAllOverlays()
         updateOverlayVisibility()
+    }
+
+    private func screenBandFrame(for screen: NSScreen, settings: SpiderSettings, bandHeight: CGFloat) -> NSRect {
+        let vf = screen.visibleFrame
+        let h = min(bandHeight, vf.height)
+        let y = settings.homeCorner.isTop ? (vf.maxY - h) : vf.minY
+        return NSRect(x: vf.minX, y: y, width: vf.width, height: h)
+    }
+
+    private func renderOffset(for windowFrame: NSRect) -> CGPoint {
+        let dx = simulationFrame.minX - windowFrame.minX
+        let dy: CGFloat
+        if simulation.settings.territorySpan == .allMonitors && NSScreen.screens.count > 1 {
+            dy = simulation.settings.homeCorner.isTop ? (windowFrame.height - simulationFrame.height) : 0
+        } else {
+            dy = simulationFrame.minY - windowFrame.minY
+        }
+        return CGPoint(x: dx, y: dy)
+    }
+
+    private func globalToSimulation(_ globalPt: NSPoint) -> Vec2 {
+        if simulation.settings.territorySpan == .allMonitors && NSScreen.screens.count > 1 {
+            let sc = NSScreen.screens.first { $0.frame.contains(globalPt) }
+                ?? NSScreen.screens.first
+            let localX = Double(globalPt.x - simulationFrame.minX)
+            if let sc {
+                let localY = simulation.settings.homeCorner.isTop
+                    ? Double(simulationFrame.height - (sc.visibleFrame.maxY - globalPt.y))
+                    : Double(globalPt.y - sc.visibleFrame.minY)
+                return Vec2(x: localX, y: localY)
+            }
+            return Vec2(x: localX, y: Double(globalPt.y - simulationFrame.minY))
+        }
+        return Vec2(
+            x: Double(globalPt.x - simulationFrame.minX),
+            y: Double(globalPt.y - simulationFrame.minY)
+        )
+    }
+
+    private func applyOverlayFrames(simFrame: NSRect, settings: SpiderSettings) {
+        simulationFrame = simFrame
+        let screens = NSScreen.screens
+        if settings.territorySpan == .allMonitors && screens.count > 1 {
+            let primaryFrame = screenBandFrame(for: screens[0], settings: settings, bandHeight: simFrame.height)
+            overlayWindow?.setFrame(primaryFrame, display: false)
+
+            let extraScreens = Array(screens.dropFirst())
+            while secondaryOverlays.count > extraScreens.count {
+                let removed = secondaryOverlays.removeLast()
+                removed.window.orderOut(nil)
+            }
+            for (idx, sc) in extraScreens.enumerated() {
+                let secFrame = screenBandFrame(for: sc, settings: settings, bandHeight: simFrame.height)
+                if idx < secondaryOverlays.count {
+                    secondaryOverlays[idx].window.setFrame(secFrame, display: false)
+                } else {
+                    let secWindow = OverlayWindow(frame: secFrame)
+                    let secCanvas = SpiderCanvasView(frame: NSRect(origin: .zero, size: secFrame.size))
+                    secCanvas.autoresizingMask = [.width, .height]
+                    secCanvas.renderWeb = { [weak self, weak secWindow] ctx, _, isDark in
+                        guard let self, let secWindow, !self.simulation.settings.isHidden else { return }
+                        let offset = self.renderOffset(for: secWindow.frame)
+                        ctx.saveGState()
+                        ctx.translateBy(x: offset.x, y: offset.y)
+                        SpiderRenderer.renderWeb(simulation: self.simulation, in: ctx, isDarkMode: isDark)
+                        ctx.restoreGState()
+                    }
+                    secCanvas.renderLive = { [weak self, weak secWindow] ctx, _, isDark in
+                        guard let self, let secWindow, !self.simulation.settings.isHidden else { return }
+                        let offset = self.renderOffset(for: secWindow.frame)
+                        ctx.saveGState()
+                        ctx.translateBy(x: offset.x, y: offset.y)
+                        SpiderRenderer.renderLive(simulation: self.simulation, in: ctx, isDarkMode: isDark)
+                        ctx.restoreGState()
+                    }
+                    secWindow.contentView = secCanvas
+                    secWindow.orderFrontRegardless()
+                    secondaryOverlays.append((window: secWindow, canvas: secCanvas))
+                }
+            }
+        } else {
+            for sec in secondaryOverlays {
+                sec.window.orderOut(nil)
+            }
+            secondaryOverlays.removeAll()
+            overlayWindow?.setFrame(simFrame, display: false)
+        }
+    }
+
+    private func refreshAllOverlays() {
+        canvasView?.refreshAll()
+        for sec in secondaryOverlays {
+            sec.canvas.refreshAll()
+        }
+    }
+
+    private func refreshLiveOverlays() {
+        canvasView?.refreshLive()
+        for sec in secondaryOverlays {
+            sec.canvas.refreshLive()
+        }
+    }
+
+    private func refreshWebOverlays() {
+        canvasView?.refreshWeb()
+        for sec in secondaryOverlays {
+            sec.canvas.refreshWeb()
+        }
     }
 
     private func setupGlobalHotkeys() {
@@ -574,17 +686,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     private func handleScreenChange() {
         cancelActiveDrag()
-        guard let window = overlayWindow, let frame = computeOverlayFrame(for: simulation.settings) else {
+        guard let _ = overlayWindow, let frame = computeOverlayFrame(for: simulation.settings) else {
             overlayWindow?.orderOut(nil)
+            for sec in secondaryOverlays { sec.window.orderOut(nil) }
             return
         }
         isExpandedForDrag = false
         preDragWindowFrame = nil
-        window.setFrame(frame, display: false)
+        applyOverlayFrames(simFrame: frame, settings: simulation.settings)
         let notch = computeNotchRect(in: frame, territorySpan: simulation.settings.territorySpan)
         simulation.resize(bounds: Rect2(x: 0, y: 0, width: Double(frame.width), height: Double(frame.height)), notchRect: notch)
         updateOverlayVisibility()
-        canvasView?.refreshAll()
+        refreshAllOverlays()
     }
 
     @objc private func togglePopover(_ sender: AnyObject?) {
@@ -669,10 +782,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
         if let window = overlayWindow {
             let mouseGlobal = NSEvent.mouseLocation
-            let localPt = Vec2(
-                x: Double(mouseGlobal.x - window.frame.origin.x),
-                y: Double(mouseGlobal.y - window.frame.origin.y)
-            )
+            let localPt = globalToSimulation(mouseGlobal)
             simulation.updateCursor(to: localPt, dt: min(0.25, rawDt))
 
             let flags = NSEvent.modifierFlags
@@ -731,16 +841,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                     newBounds: Rect2(x: 0, y: 0, width: Double(targetFrame.width), height: Double(targetFrame.height))
                 )
             }
-            canvasView?.refreshLive()
+            refreshLiveOverlays()
             if let canvasView,
                webSnapshot.needsRedraw(
                    sim: simulation,
                    isDarkMode: canvasView.isDarkAppearance,
-                   size: canvasView.bounds.size,
+                   size: simulationFrame.size,
                    scale: canvasView.window?.backingScaleFactor ?? 1,
                    now: now
                ) {
-                canvasView.refreshWeb()
+                refreshWebOverlays()
             }
         } else {
             // Idle: nothing is drawn. Screen-share checks still run if enabled.
@@ -886,8 +996,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         if simulation.settings.isHidden || isAutoHiddenForFullscreen {
             cancelActiveDrag()
             window.orderOut(nil)
+            for sec in secondaryOverlays {
+                sec.window.orderOut(nil)
+            }
         } else {
             window.orderFrontRegardless()
+            for sec in secondaryOverlays {
+                sec.window.orderFrontRegardless()
+            }
         }
     }
 
