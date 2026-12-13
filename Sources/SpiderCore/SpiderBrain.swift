@@ -64,6 +64,10 @@ public struct SpiderAgent: Sendable {
     private var rippleCooldown: Double = 0
     private var isotopeCooldown: Double = 0
     private var stalkStationaryTimer: Double = 0
+    private var moveStallTimer: Double = 0
+    private var lastMoveCheckPos: Vec2 = .zero
+    private var currentOtherSpiders: [Vec2] = []
+    private var currentAvoidRadius: Double = 44.0
     private var headingAim: Double?
     private var headingAimTimer: Double = 0
     private var wrappingFacingAngle: Double?
@@ -532,25 +536,26 @@ public struct SpiderAgent: Sendable {
             gentleHoverTimer = max(0, gentleHoverTimer - dt * 2.0)
         }
 
-        // Keep spiders from piling up; curve around each other smoothly instead of ramming head-on.
-        let minSeparation = 46.0 * max(0.5, settings.sizeScale)
-        let isTaskFocused: Bool
+        // Keep spiders from piling up without creating a head-on brick wall.
+        let minSeparation = 44.0 * max(0.5, settings.sizeScale)
+        currentOtherSpiders = otherSpiders
+        currentAvoidRadius = minSeparation
+        let isIdleState: Bool
         switch activity {
-        case .weaving, .hunting, .pouncing, .feeding: isTaskFocused = true
-        default: isTaskFocused = false
+        case .perched, .grooming, .waving, .chomping: isIdleState = true
+        default: isIdleState = false
         }
         if !otherSpiders.isEmpty {
             var push = Vec2.zero
-            let isMovingNow = velocity.lengthSquared > 16.0
+            let pushRadius = isIdleState ? minSeparation : (minSeparation * 0.65)
+            let pushSpeed = isIdleState ? 75.0 : 36.0
             for other in otherSpiders {
                 let diff = position - other
                 let d = diff.length
-                if d < minSeparation {
+                if d < pushRadius {
                     let dir = d > 0.5 ? (diff / d) : Vec2.fromAngle(breathPhase * 3.1 + Double(agentIndex) * 2.1 + Double(other.x))
-                    let strength = (minSeparation - d) / minSeparation
-                    // Add a subtle right-hand tangential sidestep while moving so passing spiders curve around each other.
-                    let evade = isMovingNow ? (dir + dir.perpendicular() * 0.48).normalized : dir
-                    push += evade * (strength * (isTaskFocused ? 42.0 : 115.0))
+                    let strength = (pushRadius - d) / pushRadius
+                    push += dir * (strength * pushSpeed)
                 }
             }
             if push.lengthSquared > 1.0 {
@@ -1767,6 +1772,35 @@ public struct SpiderAgent: Sendable {
             activity = .homing(rest: 0.14, legs: homingLegs)
         }
 
+        // Watchdog: if a roaming/patrolling spider makes no progress for 0.75s, settle politely instead of stalling.
+        let isTravelActivity: Bool
+        switch activity {
+        case .roaming, .silkPatrol, .webZipping, .investigating:
+            isTravelActivity = true
+        default:
+            isTravelActivity = false
+        }
+        if isTravelActivity {
+            if position.distance(to: lastMoveCheckPos) > 12.0 {
+                lastMoveCheckPos = position
+                moveStallTimer = 0
+            } else {
+                moveStallTimer += dt
+                if moveStallTimer >= 0.75 {
+                    moveStallTimer = 0
+                    lastMoveCheckPos = position
+                    webZipLineEnd = nil
+                    velocity = .zero
+                    activity = .perched
+                    idleTimer = 0
+                    quirkCooldown = 4.0
+                }
+            }
+        } else {
+            moveStallTimer = 0
+            lastMoveCheckPos = position
+        }
+
         // The abdomen trails the front of the body.
         abdomenAngle = Math2D.lerpAngle(abdomenAngle, heading + abdomenSwing, t: min(1.0, dt * (abdomenSwing == 0 ? 6.0 : 16.0)))
         fangSpread = Math2D.lerp(fangSpread, desiredFangs, t: min(1.0, dt * 14.0))
@@ -2143,7 +2177,29 @@ public struct SpiderAgent: Sendable {
         }
 
         let effectiveSpeed = reduceMotion ? speed * 0.6 : speed
-        let dir = delta / dist
+        var dir = delta / dist
+
+        // Smooth right-hand-rule lateral steering around colony-mates in our path so passing spiders never collide head-on.
+        if !currentOtherSpiders.isEmpty && dist > 14.0 {
+            let avoidRange = currentAvoidRadius * 1.45
+            var steer = Vec2.zero
+            for other in currentOtherSpiders {
+                let toOther = other - position
+                let d = toOther.length
+                guard d > 0.5 && d < avoidRange && d < dist else { continue }
+                let forwardDot = (toOther / d).dot(dir)
+                if forwardDot > 0.1 {
+                    let weight = ((avoidRange - d) / avoidRange) * (0.65 + 0.75 * forwardDot)
+                    // Always steer to our own right (dir.perpendicular() * -1): two head-on spiders veer to opposite sides.
+                    let rightSide = Vec2(x: dir.y, y: -dir.x)
+                    steer += rightSide * weight
+                }
+            }
+            if steer.lengthSquared > 0.001 {
+                dir = (dir + steer).normalized
+            }
+        }
+
         let targetAngle = dir.angle
         let angleError = abs(Math2D.normalizeAngle(targetAngle - heading))
 

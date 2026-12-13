@@ -1080,4 +1080,31 @@ final class SpiderBrainTests: XCTestCase {
         XCTAssertFalse(primaryStillRoaming && companionStillRoaming, "Both spiders should not remain deadlocked roaming toward the exact same spot")
         XCTAssertGreaterThan(sim.spider.position.distance(to: sim.companions[0].agent.position), 20.0)
     }
+
+    func testTwoSpidersWalkingHeadOnPassEachOtherCleanly() {
+        var settings = SpiderSettings(
+            species: .orbWeaver,
+            homeCorner: .topRight,
+            ambientBugsEnabled: false
+        )
+        settings.activeRoster = [.builtIn(.orbWeaver), .builtIn(.jumpingSpider)]
+        var sim = WorldSimulation(
+            bounds: Rect2(x: 0, y: 0, width: 400, height: 400),
+            settings: settings,
+            prebuildWebFraction: 1.0
+        )
+        let leftPos = Vec2(x: 110, y: 200)
+        let rightPos = Vec2(x: 290, y: 200)
+        sim.spider.position = leftPos
+        sim.companions[0].agent.position = rightPos
+        sim.spider.activity = .roaming(target: rightPos)
+        sim.companions[0].agent.activity = .roaming(target: leftPos)
+
+        for _ in 0..<240 {
+            sim.step(dt: 1.0 / 60.0)
+        }
+
+        XCTAssertGreaterThan(sim.spider.position.x, 220, "Left spider should pass right spider and reach the right side")
+        XCTAssertLessThan(sim.companions[0].agent.position.x, 180, "Right spider should pass left spider and reach the left side")
+    }
 }
