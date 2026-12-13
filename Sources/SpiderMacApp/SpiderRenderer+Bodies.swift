@@ -317,9 +317,9 @@ extension SpiderRenderer {
         }
     }
 
-    // MARK: - Mossback
+    // MARK: - Blocky (Mossback)
 
-    /// Stone, accent and eye colors for one Mossback look, plus its back pattern.
+    /// Stone, accent and eye colors for one Blocky look, plus its back pattern.
     struct MossbackPalette {
         var stone = RGBColor(r: 0.24, g: 0.23, b: 0.24)
         var legs = RGBColor(r: 0.21, g: 0.20, b: 0.20)
@@ -341,42 +341,90 @@ extension SpiderRenderer {
     private static func mossbackAbdomen(_ marking: CustomMarking?) -> [String] {
         switch marking {
         case .bioSpots:
-            return ["   ###   ", "  #ABA#  ", " #AMMBA# ", " #BMmCB# ", " #ABCBA# ", " #BCMMB# ", " #ABMmA# ",
-                    " #BCBCB# ", " #AMMBA# ", " #BMmCB# ", " #ABCBA# ", "  #BCB#  ", "   ###   "]
+            return [
+                "##########",
+                "#DDABMMBH#",
+                "#DBMmCBAB#",
+                "#DABCBAHH#",
+                "#DBCMMBAB#",
+                "#DABMmAAH#",
+                "#DBCBCBAB#",
+                "#DAMMBAAH#",
+                "#DBMmCBAB#",
+                "#DDABCBHH#",
+                "##########"
+            ]
         case .chevrons:
-            return ["   ###   ", "  #ABM#  ", " #ABMmB# ", " #BMmBA# ", " #MmBAM# ", " #mBAMm# ", " #BAMmB# ",
-                    " #mBAMm# ", " #MmBAM# ", " #BMmBA# ", " #ABMmB# ", "  #ABM#  ", "   ###   "]
+            return [
+                "##########",
+                "#DDABMABH#",
+                "#DABMmBAH#",
+                "#DBMmBAHH#",
+                "#DMmBAMAB#",
+                "#DmBAMmAH#",
+                "#DMmBAMAB#",
+                "#DBMmBAHH#",
+                "#DABMmBAH#",
+                "#DDABMABH#",
+                "##########"
+            ]
         default:
-            return ["   ###   ", "  #ALA#  ", " #ABMMB# ", " #ABMmB# ", " #mABCB# ", " #AMBCB# ", " #ABmCB# ",
-                    " #ABCMB# ", " #ABCAM# ", " #ABCAL# ", " #ABCLB# ", "  #BCB#  ", "   ###   "]
+            return [
+                "##########",
+                "#DDABMMBH#",
+                "#DABMmBAB#",
+                "#DmABCBHH#",
+                "#DAMBCBAB#",
+                "#DABmCBAH#",
+                "#DABCMBAB#",
+                "#DABCAMAH#",
+                "#DABCALAB#",
+                "#DDABCBHH#",
+                "##########"
+            ]
         }
     }
 
     static func drawMossbackBody(in ctx: CGContext, s: CGFloat, breath _: CGFloat, look: Vec2, squint: CGFloat, headTurn: CGFloat, fangs: CGFloat, abdomenLag _: CGFloat, palette: MossbackPalette = MossbackPalette()) {
+        let highlight = CGColor(
+            srgbRed: min(1.0, CGFloat(palette.stone.r) + (1.0 - CGFloat(palette.stone.r)) * 0.14),
+            green: min(1.0, CGFloat(palette.stone.g) + (1.0 - CGFloat(palette.stone.g)) * 0.14),
+            blue: min(1.0, CGFloat(palette.stone.b) + (1.0 - CGFloat(palette.stone.b)) * 0.14),
+            alpha: 1.0
+        )
         let colors: [Character: CGColor] = [
-            "#": cgColor(palette.stone, darken: 0.36),
+            "#": cgColor(palette.stone, darken: 0.34),
             "A": cgColor(palette.stone),
             "B": cgColor(palette.stone, darken: 0.83),
             "C": cgColor(palette.stone, darken: 0.65),
+            "D": cgColor(palette.stone, darken: 0.50),
+            "H": highlight,
             "M": cgColor(palette.accent),
             "m": cgColor(palette.accent, darken: 0.77),
             "L": cgColor(palette.accent)
         ]
         let abdomen = mossbackAbdomen(palette.marking)
-        let head = [
-            "  ###  ",
-            " #ALA# ",
-            "#BCABB#",
-            "#BAAAB#",
-            "#CABAC#",
-            "#BBAAB#",
-            "#BCACB#",
-            " #BCB# ",
-            "  ###  "
+        let thorax = [
+            "####",
+            "#DA#",
+            "#BM#",
+            "#AB#",
+            "#MB#",
+            "#DA#",
+            "####"
         ]
-        let neck = ["#CC#", "#AA#", "#CC#"]
-        let cell = 1.1 * s
-        let abdomenCell = cell * 1.25
+        let head = [
+            "#######",
+            "#DDABH#",
+            "#DBAMH#",
+            "#DABAH#",
+            "#DAAAH#",
+            "#DABAH#",
+            "#DBAMH#",
+            "#DDABH#",
+            "#######"
+        ]
+        let cell = 1.28 * s
 
         ctx.saveGState()
         ctx.setShouldAntialias(false)
@@ -400,33 +448,32 @@ extension SpiderRenderer {
             }
         }
 
-        // The abdomen is a broad stepped slab with a one-cell stone rim.
-        let abdomenCenter = -5.0 * cell - 4.5 * abdomenCell
-        drawCells(abdomen, center: CGPoint(x: abdomenCenter, y: 0), size: abdomenCell)
-        drawCells(neck, center: CGPoint(x: -4.0 * cell, y: 0), size: cell)
+        // Sharp 3-box silhouette: stout abdomen cube, compact thorax, wide square head.
+        drawCells(abdomen, center: CGPoint(x: -7.5 * cell, y: 0), size: cell)
+        drawCells(thorax, center: CGPoint(x: -1.0 * cell, y: 0), size: cell)
 
         let headOffset = headTurn == 0 ? 0 : (headTurn > 0 ? cell : -cell)
         ctx.saveGState()
         ctx.translateBy(x: 0, y: headOffset)
-        drawCells(head, center: CGPoint(x: cell, y: 0), size: cell)
+        drawCells(head, center: CGPoint(x: 4.0 * cell, y: 0), size: cell)
 
         let eyeColor = cgColor(palette.eyes)
         let pupil = cgColor(palette.eyes, darken: 0.22)
         let blinking = squint >= 0.45
         let eyes = CGMutablePath()
         for side in [-1.0, 1.0] as [CGFloat] {
-            let eyeY = side > 0 ? cell : -3.0 * cell
-            eyes.addRect(CGRect(x: 2.0 * cell, y: eyeY, width: 2.0 * cell, height: blinking ? cell : 2.0 * cell))
-            let smallY = side > 0 ? 3.25 * cell : -4.25 * cell
-            eyes.addRect(CGRect(x: 0.75 * cell, y: smallY, width: cell, height: cell))
+            let eyeY = side > 0 ? 1.0 * cell : -3.0 * cell
+            eyes.addRect(CGRect(x: 5.2 * cell, y: eyeY, width: 2.0 * cell, height: blinking ? cell : 2.0 * cell))
+            let smallY = side > 0 ? 3.1 * cell : -4.1 * cell
+            eyes.addRect(CGRect(x: 4.0 * cell, y: smallY, width: cell, height: cell))
         }
         if !blinking {
             // A square glow around the two main eyes.
             let glow = CGMutablePath()
-            for eyeY in [cell, -3.0 * cell] {
-                glow.addRect(CGRect(x: 1.5 * cell, y: eyeY - 0.5 * cell, width: 3.0 * cell, height: 3.0 * cell))
+            for eyeY in [0.6 * cell, -3.4 * cell] {
+                glow.addRect(CGRect(x: 4.8 * cell, y: eyeY, width: 2.8 * cell, height: 2.8 * cell))
             }
-            ctx.setFillColor(cgColor(palette.eyes, alpha: 0.28))
+            ctx.setFillColor(cgColor(palette.eyes, alpha: 0.30))
             ctx.addPath(glow)
             ctx.fillPath()
         }
@@ -439,9 +486,9 @@ extension SpiderRenderer {
             let lookX: CGFloat = look.x >= 0 ? 1.0 : 0.0
             let lookY: CGFloat = look.y >= 0 ? 1.0 : 0.0
             for side in [-1.0, 1.0] as [CGFloat] {
-                let eyeY = side > 0 ? cell : -3.0 * cell
+                let eyeY = side > 0 ? 1.0 * cell : -3.0 * cell
                 pupils.addRect(CGRect(
-                    x: (2.0 + lookX) * cell,
+                    x: (5.2 + lookX) * cell,
                     y: eyeY + lookY * cell,
                     width: cell,
                     height: cell
@@ -452,22 +499,20 @@ extension SpiderRenderer {
             ctx.fillPath()
         }
 
-        // Stepped brows that dip toward the middle.
-        let brows = CGMutablePath()
-        for side in [-1.0, 1.0] as [CGFloat] {
-            brows.addRect(CGRect(x: 1.0 * cell, y: side > 0 ? cell : -3.5 * cell, width: cell, height: 2.5 * cell))
-            brows.addRect(CGRect(x: 2.0 * cell, y: side > 0 ? 0.5 * cell : -2.0 * cell, width: cell, height: 1.5 * cell))
-        }
+        // Chunky square fangs with dark outline.
+        let fangReach = fangs >= 0.45 ? 2.4 * cell : 1.7 * cell
+        let fangRim = CGMutablePath()
+        fangRim.addRect(CGRect(x: 7.4 * cell, y: 0.4 * cell, width: fangReach, height: 1.4 * cell))
+        fangRim.addRect(CGRect(x: 7.4 * cell, y: -1.8 * cell, width: fangReach, height: 1.4 * cell))
         ctx.setFillColor(colors["#"]!)
-        ctx.addPath(brows)
+        ctx.addPath(fangRim)
         ctx.fillPath()
 
-        let fangPath = CGMutablePath()
-        let fangReach = fangs >= 0.45 ? 3.0 * cell : 2.0 * cell
-        fangPath.addRect(CGRect(x: 4.0 * cell, y: 0.4 * cell, width: fangReach, height: cell))
-        fangPath.addRect(CGRect(x: 4.0 * cell, y: -1.4 * cell, width: fangReach, height: cell))
+        let fangCore = CGMutablePath()
+        fangCore.addRect(CGRect(x: 7.6 * cell, y: 0.6 * cell, width: fangReach - 0.5 * cell, height: 1.0 * cell))
+        fangCore.addRect(CGRect(x: 7.6 * cell, y: -1.6 * cell, width: fangReach - 0.5 * cell, height: 1.0 * cell))
         ctx.setFillColor(colors["C"]!)
-        ctx.addPath(fangPath)
+        ctx.addPath(fangCore)
         ctx.fillPath()
 
         ctx.restoreGState()

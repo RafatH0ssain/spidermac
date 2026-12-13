@@ -240,6 +240,7 @@ extension SpiderRenderer {
         in ctx: CGContext,
         isDarkMode: Bool
     ) {
+        if spider.isVanished { return }
         let profile = species.profile
         let ls = custom.map { customLegStyle(for: $0, scale: scale) } ?? legStyle(for: species, scale: scale, isDarkMode: isDarkMode)
         let spriteImage = custom.flatMap { cachedSpriteImage(for: $0) }
@@ -428,19 +429,10 @@ extension SpiderRenderer {
     }
 
     static func drawMossbackShadow(at position: Vec2, heading: Double, scale: Double, in ctx: CGContext) {
-        let cell = 2.2 * CGFloat(scale)
-        let rows = [4, 7, 9, 7, 4]
+        let cell = 1.28 * CGFloat(scale)
         let path = CGMutablePath()
-        for (row, count) in rows.enumerated() {
-            for column in 0..<count {
-                path.addRect(CGRect(
-                    x: (CGFloat(column) - CGFloat(count) * 0.5) * cell,
-                    y: (CGFloat(row) - 2.5) * cell,
-                    width: cell,
-                    height: cell
-                ))
-            }
-        }
+        path.addRect(CGRect(x: -12.6 * cell, y: -5.6 * cell, width: 10.2 * cell, height: 11.2 * cell))
+        path.addRect(CGRect(x: 0.4 * cell, y: -4.6 * cell, width: 7.2 * cell, height: 9.2 * cell))
         ctx.saveGState()
         ctx.translateBy(x: position.x + 2, y: position.y - 3)
         ctx.rotate(by: CGFloat(heading))
@@ -450,7 +442,7 @@ extension SpiderRenderer {
         ctx.restoreGState()
     }
 
-    /// Continuous stone bars aligned to each straight leg segment.
+    /// Chunky 2-segment bent blocky legs with bevel highlight and square knee joint.
     static func drawMossbackLegs(
         _ legs: [SpiderLeg],
         bodyPosition: Vec2,
@@ -462,11 +454,49 @@ extension SpiderRenderer {
         in ctx: CGContext
     ) {
         let bodyDrawPosition = Vec2(x: bodyPosition.x, y: bodyPosition.y + hop)
-        let colors = [cgColor(palette.legs), cgColor(palette.legs, darken: 0.68), cgColor(palette.legs, darken: 0.84)]
-        let moss = cgColor(palette.accent, darken: 0.82)
-        let rim = cgColor(palette.legs, darken: 0.4)
-        let width = 2.6 * CGFloat(scale)
-        let rimWidth = 0.65 * CGFloat(scale)
+        let colors = [cgColor(palette.legs), cgColor(palette.legs, darken: 0.72), cgColor(palette.legs, darken: 0.86)]
+        let bevelColor = CGColor(
+            srgbRed: min(1.0, CGFloat(palette.legs.r) + (1.0 - CGFloat(palette.legs.r)) * 0.16),
+            green: min(1.0, CGFloat(palette.legs.g) + (1.0 - CGFloat(palette.legs.g)) * 0.16),
+            blue: min(1.0, CGFloat(palette.legs.b) + (1.0 - CGFloat(palette.legs.b)) * 0.16),
+            alpha: 0.42
+        )
+        let jointColor = cgColor(palette.legs, darken: 0.78)
+        let footAccent = cgColor(palette.accent, darken: 0.82)
+        let rim = cgColor(palette.legs, darken: 0.32)
+        let width = 3.5 * CGFloat(scale)
+        let rimWidth = 0.72 * CGFloat(scale)
+
+        func drawSegment(from a: Vec2, to b: Vec2, legIndex: Int, isOuter: Bool) {
+            let delta = b - a
+            let length = CGFloat(delta.length)
+            guard length > 0.01 else { return }
+
+            ctx.saveGState()
+            ctx.translateBy(x: a.x, y: a.y)
+            ctx.rotate(by: CGFloat(delta.angle))
+            ctx.setFillColor(rim)
+            ctx.fill(CGRect(x: -rimWidth, y: -width * 0.5 - rimWidth, width: length + rimWidth * 2, height: width + rimWidth * 2))
+
+            let footLength = isOuter ? min(width * 0.9, length) : 0
+            let stoneLength = length - footLength
+            var x: CGFloat = 0
+            var block = isOuter ? 3 : 0
+            while x < stoneLength - 0.001 {
+                let end = min(x + width, stoneLength)
+                ctx.setFillColor(colors[(block + legIndex) % colors.count])
+                ctx.fill(CGRect(x: x, y: -width * 0.5, width: end - x, height: width))
+                ctx.setFillColor(bevelColor)
+                ctx.fill(CGRect(x: x, y: width * 0.5 - width * 0.26, width: end - x, height: width * 0.26))
+                x = end
+                block += 1
+            }
+            if isOuter && footLength > 0 {
+                ctx.setFillColor(footAccent)
+                ctx.fill(CGRect(x: stoneLength, y: -width * 0.5, width: footLength, height: width))
+            }
+            ctx.restoreGState()
+        }
 
         ctx.saveGState()
         ctx.translateBy(x: bodyDrawPosition.x, y: bodyDrawPosition.y)
@@ -478,32 +508,33 @@ extension SpiderRenderer {
             let lift = leg.liftAmount * 4.2 * scale
             let hipWorld = Vec2(x: leg.worldHip.x, y: leg.worldHip.y + hop)
             let footWorld = Vec2(x: leg.worldFoot.x, y: leg.worldFoot.y + hop * footHop + lift * 0.25)
-            let hip = (hipWorld - bodyDrawPosition).rotated(by: -heading)
+            let rawHip = (hipWorld - bodyDrawPosition).rotated(by: -heading)
+            // Anchor hips tightly to the compact thorax cube.
+            let hip = Vec2(
+                x: Math2D.clamp(rawHip.x * 0.55 - 0.6 * scale, min: -3.2 * scale, max: 2.2 * scale),
+                y: rawHip.y * 0.85
+            )
             let foot = (footWorld - bodyDrawPosition).rotated(by: -heading)
-            let delta = foot - hip
-            let length = CGFloat(delta.length)
-            guard length > 0.01 else { continue }
+            let mid = Vec2(x: (hip.x + foot.x) * 0.5, y: (hip.y + foot.y) * 0.5)
+            let sideSign = foot.y >= 0 ? 1.0 : -1.0
+            let knee = Vec2(
+                x: mid.x,
+                y: mid.y + sideSign * (2.4 * scale + lift * 0.35)
+            )
 
-            ctx.saveGState()
-            ctx.translateBy(x: hip.x, y: hip.y)
-            ctx.rotate(by: CGFloat(delta.angle))
+            drawSegment(from: hip, to: knee, legIndex: leg.index, isOuter: false)
+            drawSegment(from: knee, to: foot, legIndex: leg.index, isOuter: true)
+
+            let jw = width * 0.96
             ctx.setFillColor(rim)
-            ctx.fill(CGRect(x: -rimWidth, y: -width * 0.5 - rimWidth, width: length + rimWidth * 2, height: width + rimWidth * 2))
-
-            let footLength = min(width, length)
-            let stoneLength = length - footLength
-            var x: CGFloat = 0
-            var block = 0
-            while x < stoneLength - 0.001 {
-                let end = min(x + width, stoneLength)
-                ctx.setFillColor(colors[(block + leg.index) % colors.count])
-                ctx.fill(CGRect(x: x, y: -width * 0.5, width: end - x, height: width))
-                x = end
-                block += 1
-            }
-            ctx.setFillColor(moss)
-            ctx.fill(CGRect(x: stoneLength, y: -width * 0.5, width: footLength, height: width))
-            ctx.restoreGState()
+            ctx.fill(CGRect(
+                x: CGFloat(knee.x) - jw * 0.5 - rimWidth * 0.6,
+                y: CGFloat(knee.y) - jw * 0.5 - rimWidth * 0.6,
+                width: jw + rimWidth * 1.2,
+                height: jw + rimWidth * 1.2
+            ))
+            ctx.setFillColor(jointColor)
+            ctx.fill(CGRect(x: CGFloat(knee.x) - jw * 0.5, y: CGFloat(knee.y) - jw * 0.5, width: jw, height: jw))
         }
         ctx.restoreGState()
     }

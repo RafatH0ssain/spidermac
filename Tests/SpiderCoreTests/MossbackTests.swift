@@ -214,4 +214,37 @@ final class MossbackTests: XCTestCase {
         hunting.step(dt: 1.0 / 36.0)
         if case .wallClimbing = hunting.spider.activity { XCTFail("Caught bug did not abort the climb") }
     }
+
+    func testEnderBlockyVanishesAndReappearsInsteadOfJumping() {
+        var settings = SpiderSettings(
+            species: .mossback,
+            homeCorner: .topRight,
+            ambientBugsEnabled: false
+        )
+        settings.activeRoster = [.custom(CustomSpiderPreset.enderBlockyID)]
+        var sim = WorldSimulation(bounds: screen, settings: settings, prebuildWebFraction: 1.0)
+        XCTAssertTrue(sim.spider.teleportsInsteadOfJumping)
+
+        let start = Vec2(x: 340, y: 340)
+        let target = Vec2(x: 180, y: 260)
+        sim.spider.position = start
+        sim.spider.launchLeap(to: target)
+
+        var sawVanished = false
+        var sawParticles = false
+        var maxHop = 0.0
+        for _ in 0..<60 {
+            sim.step(dt: 1.0 / 60.0)
+            maxHop = max(maxHop, sim.spider.hopOffset)
+            if sim.spider.isVanished { sawVanished = true }
+            if !sim.spider.enderParticles.isEmpty { sawParticles = true }
+            if case .perched = sim.spider.activity, sawVanished { break }
+        }
+
+        XCTAssertTrue(sawVanished, "Ender Blocky should vanish mid-teleport")
+        XCTAssertTrue(sawParticles, "Ender Blocky should emit purple ender particles")
+        XCTAssertEqual(maxHop, 0.0, accuracy: 0.001, "Ender Blocky should teleport instead of arcing through the air")
+        XCTAssertEqual(sim.spider.position.distance(to: target), 0, accuracy: 0.5)
+        XCTAssertFalse(sim.spider.isVanished)
+    }
 }

@@ -292,25 +292,27 @@ public struct CustomSpiderPreset: Equatable, Identifiable, Codable, Sendable {
             behaviorSpecies: .mossback,
             bodyColor: RGBColor(r: 0.11, g: 0.33, b: 0.39),
             abdomenColor: RGBColor(r: 0.09, g: 0.27, b: 0.33),
-            legColor: RGBColor(r: 0.22, g: 0.24, b: 0.26),
+            legColor: RGBColor(r: 0.10, g: 0.29, b: 0.35),
             accentColor: RGBColor(r: 0.16, g: 0.18, b: 0.20),
             eyeColor: RGBColor(r: 0.96, g: 0.16, b: 0.14),
             marking: .bioSpots,
             legSilhouette: .stocky
         ),
         CustomSpiderPreset(
-            id: UUID(uuidString: "10000000-0000-0000-0000-000000000602")!,
-            name: "Copper",
+            id: CustomSpiderPreset.enderBlockyID,
+            name: "Ender",
             behaviorSpecies: .mossback,
-            bodyColor: RGBColor(r: 0.66, g: 0.36, b: 0.20),
-            abdomenColor: RGBColor(r: 0.66, g: 0.36, b: 0.20),
-            legColor: RGBColor(r: 0.49, g: 0.27, b: 0.15),
-            accentColor: RGBColor(r: 0.36, g: 0.76, b: 0.63),
-            eyeColor: RGBColor(r: 0.49, g: 1.0, b: 0.29),
+            bodyColor: RGBColor(r: 0.15, g: 0.13, b: 0.20),
+            abdomenColor: RGBColor(r: 0.13, g: 0.11, b: 0.18),
+            legColor: RGBColor(r: 0.13, g: 0.11, b: 0.18),
+            accentColor: RGBColor(r: 0.68, g: 0.22, b: 0.88),
+            eyeColor: RGBColor(r: 0.90, g: 0.32, b: 1.0),
             marking: .bioSpots,
             legSilhouette: .stocky
         )
     ]
+
+    public static let enderBlockyID = UUID(uuidString: "10000000-0000-0000-0000-000000000602")!
 
     public static func resolve(id: UUID, in userPresets: [CustomSpiderPreset]) -> CustomSpiderPreset? {
         userPresets.first(where: { $0.id == id }) ?? curatedPalettes.first(where: { $0.id == id })

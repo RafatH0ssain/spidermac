@@ -487,4 +487,36 @@ extension SpiderRenderer {
             ctx.strokeEllipse(in: CGRect(x: ripple.position.x - r, y: ripple.position.y - r, width: r * 2, height: r * 2))
         }
     }
+
+    static func drawEnderParticles(agent: SpiderAgent, in ctx: CGContext) {
+        guard !agent.enderParticles.isEmpty else { return }
+        ctx.saveGState()
+        ctx.setShouldAntialias(false)
+        for particle in agent.enderParticles {
+            let t = CGFloat(Math2D.clamp(particle.life / max(0.01, particle.maxLife), min: 0, max: 1))
+            let sz = CGFloat(particle.size) * (0.55 + 0.45 * t)
+            let rect = CGRect(
+                x: CGFloat(particle.position.x) - sz * 0.5,
+                y: CGFloat(particle.position.y) - sz * 0.5,
+                width: sz,
+                height: sz
+            )
+            let glowRect = rect.insetBy(dx: -sz * 0.35, dy: -sz * 0.35)
+            ctx.setFillColor(CGColor(srgbRed: 0.78, green: 0.24, blue: 0.96, alpha: t * 0.30))
+            ctx.fill(glowRect)
+
+            let color: CGColor
+            switch particle.shade {
+            case 0:
+                color = CGColor(srgbRed: 0.90, green: 0.32, blue: 1.0, alpha: t * 0.95)
+            case 1:
+                color = CGColor(srgbRed: 0.68, green: 0.22, blue: 0.88, alpha: t * 0.92)
+            default:
+                color = CGColor(srgbRed: 0.96, green: 0.72, blue: 1.0, alpha: t * 0.95)
+            }
+            ctx.setFillColor(color)
+            ctx.fill(rect)
+        }
+        ctx.restoreGState()
+    }
 }

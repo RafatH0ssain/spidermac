@@ -72,11 +72,11 @@ struct SpiderMiniIcon: View, Equatable {
                 var feet = Path()
                 for side in [-1.0, 1.0] {
                     let direction = CGFloat(side)
-                    for yOffset in [-5.0, -1.7, 1.7, 5.0] as [CGFloat] {
-                        let inner = cx + direction * 1.8
-                        let outer = cx + direction * 7.0
-                        bars.addRect(CGRect(x: min(inner, outer), y: cy + yOffset - 0.6, width: abs(outer - inner), height: 1.2))
-                        feet.addRect(CGRect(x: outer - 0.7, y: cy + yOffset - 0.7, width: 1.4, height: 1.4))
+                    for yOffset in [-4.8, -1.6, 1.6, 4.8] as [CGFloat] {
+                        let inner = cx + direction * 2.0
+                        let outer = cx + direction * 7.2
+                        bars.addRect(CGRect(x: min(inner, outer), y: cy + yOffset - 0.85, width: abs(outer - inner), height: 1.7))
+                        feet.addRect(CGRect(x: outer - 0.85, y: cy + yOffset - 0.85, width: 1.7, height: 1.7))
                     }
                 }
                 ctx.fill(bars, with: .color(legColor))
@@ -105,16 +105,10 @@ struct SpiderMiniIcon: View, Equatable {
             }
 
             if species == .mossback {
-                var abdomen = Path()
-                abdomen.addRect(CGRect(x: cx - 3.0, y: cy + 0.8, width: 6.0, height: 4.4))
-                abdomen.addRect(CGRect(x: cx - 3.8, y: cy + 1.6, width: 7.6, height: 2.8))
-                ctx.fill(abdomen, with: .color(abdColor))
-
-                ctx.fill(Path(CGRect(x: cx - 1.0, y: cy - 0.2, width: 2.0, height: 1.2)), with: .color(headColor))
-                var head = Path()
-                head.addRect(CGRect(x: cx - 2.4, y: cy - 3.4, width: 4.8, height: 3.4))
-                head.addRect(CGRect(x: cx - 3.0, y: cy - 2.6, width: 6.0, height: 1.8))
-                ctx.fill(head, with: .color(headColor))
+                // Sharp 3-box square silhouette: abdomen, thorax, head.
+                ctx.fill(Path(CGRect(x: cx - 3.6, y: cy + 1.1, width: 7.2, height: 5.0)), with: .color(abdColor))
+                ctx.fill(Path(CGRect(x: cx - 2.0, y: cy - 0.5, width: 4.0, height: 1.8)), with: .color(headColor))
+                ctx.fill(Path(CGRect(x: cx - 2.9, y: cy - 3.8, width: 5.8, height: 3.5)), with: .color(headColor))
             } else {
                 let abdW: CGFloat = species == .jumpingSpider ? 5.6 : 5.4
                 let abdH: CGFloat = species == .jumpingSpider ? 5.8 : 6.8
@@ -162,8 +156,8 @@ struct SpiderMiniIcon: View, Equatable {
                 let eyeColor = custom.map {
                     Color(red: $0.eyeColor.r, green: $0.eyeColor.g, blue: $0.eyeColor.b)
                 } ?? Color(red: 0.86, green: 0.10, blue: 0.18)
-                ctx.fill(Path(CGRect(x: cx - 1.5, y: cy - 2.8, width: 1.0, height: 1.0)), with: .color(eyeColor))
-                ctx.fill(Path(CGRect(x: cx + 0.5, y: cy - 2.8, width: 1.0, height: 1.0)), with: .color(eyeColor))
+                ctx.fill(Path(CGRect(x: cx - 1.9, y: cy - 3.1, width: 1.3, height: 1.3)), with: .color(eyeColor))
+                ctx.fill(Path(CGRect(x: cx + 0.6, y: cy - 3.1, width: 1.3, height: 1.3)), with: .color(eyeColor))
             }
         }
     }

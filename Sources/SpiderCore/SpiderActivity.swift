@@ -84,3 +84,12 @@ public struct InkRipple: Equatable, Sendable {
     public var life: Double
     public let maxLife: Double
 }
+
+public struct EnderParticle: Equatable, Sendable {
+    public var position: Vec2
+    public var velocity: Vec2
+    public let size: Double
+    public let shade: Int
+    public var life: Double
+    public let maxLife: Double
+}

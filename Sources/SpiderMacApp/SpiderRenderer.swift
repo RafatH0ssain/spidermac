@@ -102,9 +102,11 @@ enum SpiderRenderer {
 
         drawVenom(agent: sim.spider, in: ctx)
         drawInkRipples(agent: sim.spider, in: ctx, isDarkMode: isDarkMode)
+        drawEnderParticles(agent: sim.spider, in: ctx)
         for comp in sim.companions {
             drawVenom(agent: comp.agent, in: ctx)
             drawInkRipples(agent: comp.agent, in: ctx, isDarkMode: isDarkMode)
+            drawEnderParticles(agent: comp.agent, in: ctx)
         }
         if sim.isLureActive && sim.bounds.contains(sim.cursorPosition) {
             drawFireflyLure(at: sim.cursorPosition, time: sim.elapsedTime, in: ctx)

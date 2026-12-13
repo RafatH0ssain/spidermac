@@ -25,7 +25,10 @@ public struct SpiderAgent: Sendable {
     public var venomProjectiles: [VenomProjectile] = []
     public var venomSplatters: [VenomSplatter] = []
     public var inkRipples: [InkRipple] = []
+    public var enderParticles: [EnderParticle] = []
     public var bioPulse: Double = 0
+    /// When true (Ender Blocky), vanishes and reappears with purple particles instead of jumping.
+    public var teleportsInsteadOfJumping: Bool = false
 
     /// 0 with the fangs closed, 1 fully open.
     public var fangSpread: Double = 0
@@ -102,6 +105,18 @@ public struct SpiderAgent: Sendable {
         }
     }
 
+    /// True while Ender Blocky has vanished mid-teleport between departure and arrival.
+    public var isVanished: Bool {
+        guard teleportsInsteadOfJumping else { return false }
+        switch activity {
+        case .leaping(_, _, let progress, _, _),
+             .pouncing(_, _, _, let progress, _, _, _):
+            return progress >= 0 && progress < 1.0
+        default:
+            return false
+        }
+    }
+
     public var isSleeping: Bool {
         if case .sleeping = activity { return true }
         return false
@@ -111,7 +126,7 @@ public struct SpiderAgent: Sendable {
         if velocity.lengthSquared > 1.0 || hopOffset > 0.1 || isDangling {
             return true
         }
-        if !venomProjectiles.isEmpty || !venomSplatters.isEmpty || !inkRipples.isEmpty || bioPulse > 0.05 {
+        if !venomProjectiles.isEmpty || !venomSplatters.isEmpty || !inkRipples.isEmpty || !enderParticles.isEmpty || bioPulse > 0.05 || isVanished {
             return true
         }
         if headingAim != nil || headTurnTimer > 0 || abs(Math2D.normalizeAngle(heading - abdomenAngle)) > 0.03 {
@@ -174,6 +189,9 @@ public struct SpiderAgent: Sendable {
         }
         for i in inkRipples.indices {
             inkRipples[i].position += delta
+        }
+        for i in enderParticles.indices {
+            enderParticles[i].position += delta
         }
     }
 
@@ -248,11 +266,14 @@ public struct SpiderAgent: Sendable {
 
     private mutating func beginMossbackPounce(bugId: Int, target: Vec2, reduceMotion: Bool) {
         let dist = position.distance(to: target)
-        let duration = reduceMotion
-            ? Math2D.clamp(dist / 150.0, min: 0.35, max: 0.85)
-            : Math2D.clamp(dist / 430.0, min: 0.20, max: 0.42)
-        let arc = reduceMotion ? 0 : Math2D.clamp(dist * 0.38, min: 16, max: 54)
-        let progress = reduceMotion ? 0.0 : -Self.mossbackCrouchTime / duration
+        let isEnderBlink = teleportsInsteadOfJumping && !reduceMotion
+        let duration = isEnderBlink
+            ? 0.20
+            : (reduceMotion
+                ? Math2D.clamp(dist / 150.0, min: 0.35, max: 0.85)
+                : Math2D.clamp(dist / 430.0, min: 0.20, max: 0.42))
+        let arc = (reduceMotion || isEnderBlink) ? 0 : Math2D.clamp(dist * 0.38, min: 16, max: 54)
+        let progress = reduceMotion ? 0.0 : -(isEnderBlink ? 0.16 : Self.mossbackCrouchTime) / duration
         pounceBugId = bugId
         draglineAnchor = nil
         webZipLineEnd = nil
@@ -310,9 +331,15 @@ public struct SpiderAgent: Sendable {
             let dest = bounds.clamped(position + Vec2.fromAngle(heading, length: 95), inset: 48)
             launchLeap(to: dest)
         case .mossback:
-            web.shakeWebDefense(intensity: 2.0)
-            headTurnTimer = 0.12
-            headTurnStep = headTurnStep >= 0 ? -1 : 1
+            if teleportsInsteadOfJumping {
+                let blinkAngle = heading + .pi * 0.65 + sin(breathPhase * 3.7) * 0.9
+                let dest = bounds.clamped(position + Vec2.fromAngle(blinkAngle, length: 95), inset: 48)
+                launchLeap(to: dest, reduceMotion: reduceMotion)
+            } else {
+                web.shakeWebDefense(intensity: 2.0)
+                headTurnTimer = 0.12
+                headTurnStep = headTurnStep >= 0 ? -1 : 1
+            }
         }
     }
 
@@ -402,6 +429,7 @@ public struct SpiderAgent: Sendable {
 
         stepVenom(dt: dt)
         stepInkRipples(dt: dt)
+        stepEnderParticles(dt: dt)
 
         if hopOffset > 0 || hopVelocity > 0 {
             if case .leaping = activity {
@@ -679,17 +707,42 @@ public struct SpiderAgent: Sendable {
             webZipLineEnd = nil
             desiredSquint = 0.35
             lookTarget = target
-            progress = min(1.0, progress + dt / max(0.1, duration))
+            let previousProgress = progress
+            let effectiveDuration = teleportsInsteadOfJumping ? min(duration, 0.22) : duration
+            progress = min(1.0, progress + dt / max(0.1, effectiveDuration))
             if progress < 0 {
                 // Sink back over planted feet and line up before pushing off.
                 limbPosture = .crouching
-                let load = Math2D.smoothstep(1.0 + progress * duration / Self.crouchTime)
+                let load = Math2D.smoothstep(1.0 + progress * effectiveDuration / Self.crouchTime)
                 position = start - (target - start).normalized * (3.2 * settings.sizeScale * load)
                 velocity = .zero
                 turnToward((target - start).angle, maxRate: 16.0, dt: dt)
                 activity = .leaping(start: start, target: target, progress: progress, duration: duration, arcHeight: arcHeight)
                 break
             }
+
+            if teleportsInsteadOfJumping {
+                if previousProgress < 0 {
+                    spawnEnderBurst(at: start, scale: settings.sizeScale)
+                }
+                hopOffset = 0
+                velocity = .zero
+                if progress >= 1.0 {
+                    position = target
+                    heading = (target - start).lengthSquared > 1 ? (target - start).angle : heading
+                    abdomenAngle = heading
+                    ik.reset(bodyPosition: position, heading: heading, species: settings.species, sizeScale: settings.sizeScale, web: web)
+                    displayPose = nil
+                    spawnEnderBurst(at: target, scale: settings.sizeScale)
+                    activity = .perched
+                    idleTimer = 0
+                    quirkCooldown = 4.5
+                } else {
+                    activity = .leaping(start: start, target: target, progress: progress, duration: duration, arcHeight: arcHeight)
+                }
+                break
+            }
+
             limbPosture = .leaping
             ik.leapProgress = progress
             let prevPos = position
@@ -720,13 +773,15 @@ public struct SpiderAgent: Sendable {
                 break
             }
             lookTarget = bug.position
+            let previousProgress = progress
             if progress < 0 {
                 target = bounds.clamped(bug.position, inset: legSafeMargin)
             }
             progress = min(1.0, progress + dt / max(0.1, duration))
             if progress < 0 {
                 limbPosture = .crouching
-                let load = Math2D.smoothstep(1.0 + progress * duration / Self.mossbackCrouchTime)
+                let crouchDuration = (teleportsInsteadOfJumping && !reduceMotion) ? 0.16 : Self.mossbackCrouchTime
+                let load = Math2D.smoothstep(1.0 + progress * duration / crouchDuration)
                 position = start - (target - start).normalized * (4.0 * settings.sizeScale * load)
                 velocity = .zero
                 turnToward((target - start).angle, maxRate: 16.0, dt: dt)
@@ -734,16 +789,36 @@ public struct SpiderAgent: Sendable {
                 break
             }
 
-            limbPosture = reduceMotion ? .normal : .leaping
-            ik.leapProgress = progress
-            let previousPosition = position
-            position = Vec2.lerp(start, target, t: progress)
-            velocity = (position - previousPosition) / max(1e-5, dt)
-            hopOffset = reduceMotion ? 0 : sin(progress * .pi) * arcHeight
-            turnToward((target - start).angle, maxRate: 14.0, dt: dt)
-            if progress < 1.0 {
-                activity = .pouncing(bugId: bugId, start: start, target: target, progress: progress, duration: duration, arcHeight: arcHeight, hitCount: hitCount)
-                break
+            if teleportsInsteadOfJumping && !reduceMotion {
+                if previousProgress < 0 {
+                    spawnEnderBurst(at: start, scale: settings.sizeScale)
+                }
+                hopOffset = 0
+                velocity = .zero
+                if progress < 1.0 {
+                    activity = .pouncing(bugId: bugId, start: start, target: target, progress: progress, duration: duration, arcHeight: arcHeight, hitCount: hitCount)
+                    break
+                }
+                position = target
+                if (target - start).lengthSquared > 1 {
+                    heading = (target - start).angle
+                    abdomenAngle = heading
+                }
+                ik.reset(bodyPosition: position, heading: heading, species: settings.species, sizeScale: settings.sizeScale, web: web)
+                displayPose = nil
+                spawnEnderBurst(at: target, scale: settings.sizeScale)
+            } else {
+                limbPosture = reduceMotion ? .normal : .leaping
+                ik.leapProgress = progress
+                let previousPosition = position
+                position = Vec2.lerp(start, target, t: progress)
+                velocity = (position - previousPosition) / max(1e-5, dt)
+                hopOffset = reduceMotion ? 0 : sin(progress * .pi) * arcHeight
+                turnToward((target - start).angle, maxRate: 14.0, dt: dt)
+                if progress < 1.0 {
+                    activity = .pouncing(bugId: bugId, start: start, target: target, progress: progress, duration: duration, arcHeight: arcHeight, hitCount: hitCount)
+                    break
+                }
             }
 
             hopOffset = 0
@@ -1713,6 +1788,23 @@ public struct SpiderAgent: Sendable {
             idleTimer = 0
 
         case .mossback:
+            // Ender Blocky occasionally vanishes and reappears across the web like an Enderman.
+            if teleportsInsteadOfJumping && !reduceMotion && roll < 0.48 {
+                let dest: Vec2
+                if !web.patrolWaypoints.isEmpty {
+                    let idx = (Int(roll * 100.0) + agentIndex * 2) % web.patrolWaypoints.count
+                    dest = bounds.clamped(web.patrolWaypoints[idx], inset: 48)
+                } else {
+                    let angle = breathPhase * 2.3 + personalitySeed * 4.7
+                    dest = bounds.clamped(myPerch + Vec2.fromAngle(angle, length: 92.0), inset: 48)
+                }
+                if position.distance(to: dest) >= 24.0 {
+                    launchLeap(to: dest, reduceMotion: reduceMotion)
+                    quirkCooldown = 5.0 * perchedTimingFactor
+                    idleTimer = 0
+                    break
+                }
+            }
             // Still stone, with an occasional climb or head-turn step.
             if !reduceMotion && roll < 0.30 {
                 startWallClimb(bounds: bounds, returnPoint: myPerch, sizeScale: settings.sizeScale)
@@ -1864,6 +1956,41 @@ public struct SpiderAgent: Sendable {
             } else {
                 let p = 1.0 - (inkRipples[i].life / inkRipples[i].maxLife)
                 inkRipples[i].radius = Math2D.lerp(5, inkRipples[i].maxRadius, t: p)
+            }
+        }
+    }
+
+    private mutating func spawnEnderBurst(at center: Vec2, scale: Double) {
+        let count = 12
+        let s = max(0.6, scale)
+        for i in 0..<count {
+            let angle = (Double(i) / Double(count)) * 2.0 * .pi + sin(breathPhase * 3.1 + Double(i) * 1.7) * 0.25
+            let radius = (4.0 + Double((i * 5) % 9)) * s
+            let speed = (22.0 + Double((i * 7) % 24)) * s
+            let maxLife = 0.38 + Double(i % 4) * 0.08
+            let size = (2.4 + Double(i % 3) * 0.8) * s
+            enderParticles.append(EnderParticle(
+                position: center + Vec2.fromAngle(angle, length: radius),
+                velocity: Vec2.fromAngle(angle, length: speed) + Vec2(x: 0, y: 12.0 * s),
+                size: size,
+                shade: i % 3,
+                life: maxLife,
+                maxLife: maxLife
+            ))
+        }
+        if enderParticles.count > 36 {
+            enderParticles.removeFirst(enderParticles.count - 36)
+        }
+    }
+
+    private mutating func stepEnderParticles(dt: Double) {
+        for i in (0..<enderParticles.count).reversed() {
+            enderParticles[i].life -= dt
+            if enderParticles[i].life <= 0 {
+                enderParticles.remove(at: i)
+            } else {
+                enderParticles[i].position += enderParticles[i].velocity * dt
+                enderParticles[i].velocity = enderParticles[i].velocity * pow(0.90, dt * 60.0)
             }
         }
     }
