@@ -10,7 +10,7 @@ A spider that lives in the corner of your Mac's screen. It builds a web strand b
   <img src="assets/demo-canopy.gif" alt="Three spiders on a canopy web along the top of the screen, hunting bugs" width="640" />
 </p>
 
-There are six species that move and hunt differently, and you can have up to three spiders at once. The web sits in a corner or runs along the top of the screen, around the notch if you have one.
+There are six species that move and hunt differently, and you can have up to three spiders at once. Variants have their own quirks too — Ender Blocky teleports in purple particles, Symbiote zips on dark tendrils, Stealth cloaks before striking, and Radioactive spiders light up silk and interfere with your cursor. The web sits in a corner or runs along the top of the screen, around the notch if you have one.
 
 Each kind of bug gets caught and eaten differently, and a spider dragged away from its web makes its own way home.
 

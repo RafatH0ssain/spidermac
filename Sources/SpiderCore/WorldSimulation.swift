@@ -95,6 +95,7 @@ public struct WorldSimulation: Sendable {
             primaryCustomId = nil
         }
         spider.teleportsInsteadOfJumping = (primaryCustomId == CustomSpiderPreset.enderBlockyID)
+        spider.suitVariant = Self.suitVariant(for: primaryCustomId)
 
         let desiredCompanions: [(species: SpiderSpecies, customId: UUID?)] = resolvedSlots.dropFirst().map { slot in
             let sp = slot.resolvedSpecies(in: settings.customSpiders)
@@ -118,6 +119,7 @@ public struct WorldSimulation: Sendable {
             let h = Math2D.normalizeAngle(settings.homeCorner.inwardDiagonal.angle + Double(idx) * 0.85)
             var agent = SpiderAgent(position: wp, heading: h, agentIndex: idx)
             agent.teleportsInsteadOfJumping = (entry.customId == CustomSpiderPreset.enderBlockyID)
+            agent.suitVariant = Self.suitVariant(for: entry.customId)
             agent.ik.reset(
                 bodyPosition: wp,
                 heading: h,
@@ -128,6 +130,14 @@ public struct WorldSimulation: Sendable {
             companions.append((agent: agent, species: entry.species, customId: entry.customId))
         }
         resolveSpiderCollisions()
+    }
+
+    private static func suitVariant(for customId: UUID?) -> SuitVariant {
+        switch customId {
+        case CustomSpiderPreset.symbioteSuitID: return .symbiote
+        case CustomSpiderPreset.stealthCrimsonSuitID: return .stealth
+        default: return .classic
+        }
     }
 
     private func perchForSpider(index: Int, total: Int) -> Vec2 {

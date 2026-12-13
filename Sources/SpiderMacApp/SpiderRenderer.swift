@@ -22,10 +22,10 @@ enum SpiderRenderer {
     static let orbWeaverTibia = CGColor(srgbRed: 0.07, green: 0.05, blue: 0.04, alpha: 0.98)
     static let orbWeaverTarsus = CGColor(srgbRed: 0.04, green: 0.03, blue: 0.02, alpha: 0.95)
     static let orbWeaverJoint = CGColor(srgbRed: 0.46, green: 0.32, blue: 0.17, alpha: 0.92)
-    static let jumpingFemur = CGColor(srgbRed: 0.05, green: 0.07, blue: 0.09, alpha: 0.99)
-    static let jumpingTibia = CGColor(srgbRed: 0.08, green: 0.12, blue: 0.15, alpha: 0.99)
-    static let jumpingTarsus = CGColor(srgbRed: 0.04, green: 0.06, blue: 0.07, alpha: 0.98)
-    static let jumpingJoint = CGColor(srgbRed: 0.08, green: 0.42, blue: 0.39, alpha: 0.92)
+    static let jumpingFemur = CGColor(srgbRed: 0.16, green: 0.16, blue: 0.17, alpha: 0.99)
+    static let jumpingTibia = CGColor(srgbRed: 0.22, green: 0.22, blue: 0.23, alpha: 0.99)
+    static let jumpingTarsus = CGColor(srgbRed: 0.12, green: 0.12, blue: 0.13, alpha: 0.98)
+    static let jumpingJoint = CGColor(srgbRed: 0.86, green: 0.82, blue: 0.74, alpha: 0.92)
     static let legInkDark = CGColor(srgbRed: 0.94, green: 0.95, blue: 0.97, alpha: 0.95)
     static let legInkLight = CGColor(srgbRed: 0.07, green: 0.08, blue: 0.10, alpha: 0.95)
     static let radioactiveFemur = CGColor(srgbRed: 0.05, green: 0.17, blue: 0.48, alpha: 0.99)
@@ -87,14 +87,22 @@ enum SpiderRenderer {
             drawSilkLine(from: anchor, to: sim.spider.position, sim: sim, isDarkMode: isDarkMode, in: ctx)
         }
         if let zipEnd = sim.spider.webZipLineEnd {
-            drawSilkLine(from: sim.spider.position, to: zipEnd, sim: sim, isDarkMode: isDarkMode, in: ctx)
+            if sim.settings.species == .suitSpider && sim.spider.suitVariant == .symbiote {
+                drawSymbioteTendril(from: sim.spider.position, to: zipEnd, time: sim.elapsedTime, in: ctx)
+            } else {
+                drawSilkLine(from: sim.spider.position, to: zipEnd, sim: sim, isDarkMode: isDarkMode, in: ctx)
+            }
         }
         for comp in sim.companions {
             if let anchor = comp.agent.draglineAnchor {
                 drawSilkLine(from: anchor, to: comp.agent.position, sim: sim, isDarkMode: isDarkMode, in: ctx)
             }
             if let zipEnd = comp.agent.webZipLineEnd {
-                drawSilkLine(from: comp.agent.position, to: zipEnd, sim: sim, isDarkMode: isDarkMode, in: ctx)
+                if comp.species == .suitSpider && comp.agent.suitVariant == .symbiote {
+                    drawSymbioteTendril(from: comp.agent.position, to: zipEnd, time: sim.elapsedTime, in: ctx)
+                } else {
+                    drawSilkLine(from: comp.agent.position, to: zipEnd, sim: sim, isDarkMode: isDarkMode, in: ctx)
+                }
             }
         }
 

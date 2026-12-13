@@ -192,25 +192,25 @@ public struct CustomSpiderPreset: Equatable, Identifiable, Codable, Sendable {
         ),
         CustomSpiderPreset(
             id: UUID(uuidString: "10000000-0000-0000-0000-000000000201")!,
-            name: "Regal Cobalt",
+            name: "Regal Peach",
             behaviorSpecies: .jumpingSpider,
-            bodyColor: RGBColor(r: 0.06, g: 0.10, b: 0.22),
-            abdomenColor: RGBColor(r: 0.05, g: 0.08, b: 0.18),
-            legColor: RGBColor(r: 0.08, g: 0.13, b: 0.26),
-            accentColor: RGBColor(r: 0.24, g: 0.68, b: 1.0),
-            eyeColor: RGBColor(r: 0.30, g: 0.82, b: 1.0),
-            marking: .bioSpots,
+            bodyColor: RGBColor(r: 0.24, g: 0.16, b: 0.13),
+            abdomenColor: RGBColor(r: 0.78, g: 0.44, b: 0.32),
+            legColor: RGBColor(r: 0.26, g: 0.18, b: 0.14),
+            accentColor: RGBColor(r: 0.96, g: 0.90, b: 0.80),
+            eyeColor: RGBColor(r: 0.03, g: 0.03, b: 0.04),
+            marking: .chevrons,
             legSilhouette: .stocky
         ),
         CustomSpiderPreset(
             id: UUID(uuidString: "10000000-0000-0000-0000-000000000202")!,
-            name: "Amber Bold",
+            name: "Zebra",
             behaviorSpecies: .jumpingSpider,
-            bodyColor: RGBColor(r: 0.12, g: 0.09, b: 0.08),
-            abdomenColor: RGBColor(r: 0.09, g: 0.07, b: 0.06),
-            legColor: RGBColor(r: 0.16, g: 0.11, b: 0.09),
-            accentColor: RGBColor(r: 0.98, g: 0.56, b: 0.14),
-            eyeColor: RGBColor(r: 1.0, g: 0.72, b: 0.24),
+            bodyColor: RGBColor(r: 0.22, g: 0.22, b: 0.24),
+            abdomenColor: RGBColor(r: 0.18, g: 0.18, b: 0.20),
+            legColor: RGBColor(r: 0.26, g: 0.26, b: 0.28),
+            accentColor: RGBColor(r: 0.95, g: 0.95, b: 0.94),
+            eyeColor: RGBColor(r: 0.03, g: 0.03, b: 0.04),
             marking: .chevrons,
             legSilhouette: .stocky
         ),
@@ -263,7 +263,7 @@ public struct CustomSpiderPreset: Equatable, Identifiable, Codable, Sendable {
             legSilhouette: .slender
         ),
         CustomSpiderPreset(
-            id: UUID(uuidString: "10000000-0000-0000-0000-000000000501")!,
+            id: CustomSpiderPreset.symbioteSuitID,
             name: "Symbiote Black",
             behaviorSpecies: .suitSpider,
             bodyColor: RGBColor(r: 0.06, g: 0.06, b: 0.08),
@@ -275,7 +275,7 @@ public struct CustomSpiderPreset: Equatable, Identifiable, Codable, Sendable {
             legSilhouette: .slender
         ),
         CustomSpiderPreset(
-            id: UUID(uuidString: "10000000-0000-0000-0000-000000000502")!,
+            id: CustomSpiderPreset.stealthCrimsonSuitID,
             name: "Stealth Crimson",
             behaviorSpecies: .suitSpider,
             bodyColor: RGBColor(r: 0.07, g: 0.07, b: 0.09),
@@ -312,6 +312,8 @@ public struct CustomSpiderPreset: Equatable, Identifiable, Codable, Sendable {
         )
     ]
 
+    public static let symbioteSuitID = UUID(uuidString: "10000000-0000-0000-0000-000000000501")!
+    public static let stealthCrimsonSuitID = UUID(uuidString: "10000000-0000-0000-0000-000000000502")!
     public static let enderBlockyID = UUID(uuidString: "10000000-0000-0000-0000-000000000602")!
 
     public static func resolve(id: UUID, in userPresets: [CustomSpiderPreset]) -> CustomSpiderPreset? {

@@ -141,7 +141,7 @@ final class SpiderAppViewModel: ObservableObject {
             case .orbWeaver:
                 return (Color(red: 0.78, green: 0.60, blue: 0.34), Color(red: 0.14, green: 0.10, blue: 0.07))
             case .jumpingSpider:
-                return (Color(red: 0.12, green: 0.82, blue: 0.68), Color(red: 0.10, green: 0.14, blue: 0.18))
+                return (Color(red: 0.94, green: 0.90, blue: 0.82), Color(red: 0.16, green: 0.16, blue: 0.17))
             case .inkMinimal:
                 return (Color(white: 0.90), Color(white: 0.14))
             case .radioactiveOrigin:

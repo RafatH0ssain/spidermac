@@ -30,6 +30,14 @@ public struct SpiderAgent: Sendable {
     public var bioPulse: Double = 0
     /// When true (Ender Blocky), vanishes and reappears with purple particles instead of jumping.
     public var teleportsInsteadOfJumping: Bool = false
+    /// Distinguishes Classic Suit, Symbiote Black, and Stealth Crimson behaviors.
+    public var suitVariant: SuitVariant = .classic
+    /// 1.0 = fully visible, ~0.12 = Stealth Crimson active camouflage.
+    public var cloakAlpha: Double = 1.0
+    /// 0..1 decaying crimson-gold bio-electric crackle for Stealth Crimson.
+    public var venomStrikePulse: Double = 0
+    /// 0..1 decaying dark tendril surge for Symbiote Black.
+    public var symbioteSurge: Double = 0
 
     /// 0 with the fangs closed, 1 fully open.
     public var fangSpread: Double = 0
@@ -128,7 +136,7 @@ public struct SpiderAgent: Sendable {
         if velocity.lengthSquared > 1.0 || hopOffset > 0.1 || isDangling {
             return true
         }
-        if !venomProjectiles.isEmpty || !venomSplatters.isEmpty || !inkRipples.isEmpty || !enderParticles.isEmpty || !isotopeMotes.isEmpty || bioPulse > 0.05 || isVanished {
+        if !venomProjectiles.isEmpty || !venomSplatters.isEmpty || !inkRipples.isEmpty || !enderParticles.isEmpty || !isotopeMotes.isEmpty || bioPulse > 0.05 || venomStrikePulse > 0.05 || symbioteSurge > 0.05 || isVanished {
             return true
         }
         if headingAim != nil || headTurnTimer > 0 || abs(Math2D.normalizeAngle(heading - abdomenAngle)) > 0.03 {
@@ -333,8 +341,22 @@ public struct SpiderAgent: Sendable {
             bioPulse = 1.0
             hopVelocity = 115.0
         case .suitSpider:
-            let dest = bounds.clamped(position + Vec2.fromAngle(heading, length: 95), inset: 48)
-            launchLeap(to: dest)
+            switch suitVariant {
+            case .classic:
+                activity = .waving(timer: 1.4)
+                hopVelocity = 115.0
+            case .symbiote:
+                symbioteSurge = 1.0
+                fangSpread = 1.0
+                web.shakeWebDefense(intensity: 4.5)
+                let lunge = bounds.clamped(position + Vec2.fromAngle(heading, length: 82), inset: 48)
+                activity = .webZipping(target: lunge)
+            case .stealth:
+                cloakAlpha = 1.0
+                venomStrikePulse = 1.0
+                let dash = bounds.clamped(position + Vec2.fromAngle(heading + .pi * 0.7, length: 90), inset: 48)
+                activity = .roaming(target: dash)
+            }
         case .mossback:
             if teleportsInsteadOfJumping {
                 let blinkAngle = heading + .pi * 0.65 + sin(breathPhase * 3.7) * 0.9
@@ -436,6 +458,9 @@ public struct SpiderAgent: Sendable {
         stepInkRipples(dt: dt)
         stepEnderParticles(dt: dt)
         stepIsotopeMotes(dt: dt, species: settings.species, scale: settings.sizeScale, reduceMotion: reduceMotion)
+        venomStrikePulse = max(0, venomStrikePulse - dt * 1.9)
+        symbioteSurge = max(0, symbioteSurge - dt * 1.8)
+        updateSuitCloak(species: settings.species, cursor: cursor, cursorSpeed: cursorSpeed, bugs: bugs, dt: dt, reduceMotion: reduceMotion)
 
         if hopOffset > 0 || hopVelocity > 0 {
             if case .leaping = activity {
@@ -1356,11 +1381,20 @@ public struct SpiderAgent: Sendable {
                 }
                 break
             }
-            if profile.canHop && bugDist > 42 && bugDist < 140 {
+            if settings.species == .suitSpider && suitVariant == .symbiote && !reduceMotion && bugDist > 48 && bugDist < 155 {
+                // Symbiote lashes a dark tendril and lunges straight onto the bug.
+                webZipLineEnd = reachableBugPos
+                symbioteSurge = max(symbioteSurge, 0.85)
+                desiredFangs = 1.0
+                activity = .hunting(bugId: bugId, wrapProgress: 0)
+                moveSmooth(to: reachableBugPos, speed: profile.sprintSpeed * 1.65, dt: dt, species: settings.species, reduceMotion: reduceMotion)
+                break
+            }
+            if profile.canHop && bugDist > 42 && bugDist < 140 && !(settings.species == .suitSpider && suitVariant == .stealth) {
                 launchLeap(to: reachableBugPos, reduceMotion: reduceMotion)
                 break
             }
-            if profile.canWebZip && bugDist > 140 {
+            if profile.canWebZip && bugDist > 140 && !(settings.species == .suitSpider && suitVariant == .stealth) {
                 webZipLineEnd = reachableBugPos
             } else {
                 webZipLineEnd = nil
@@ -1382,6 +1416,10 @@ public struct SpiderAgent: Sendable {
                 activity = .feeding(bugId: bugId, carry: 0, progress: eaten)
                 wrappingFacingAngle = nil
             } else {
+                if settings.species == .suitSpider && suitVariant == .stealth && wrapProgress <= 0 {
+                    cloakAlpha = 1.0
+                    venomStrikePulse = 1.0
+                }
                 velocity = .zero
                 webZipLineEnd = nil
                 // The body holds one line to the prey; only the legs work.
@@ -1830,28 +1868,72 @@ public struct SpiderAgent: Sendable {
             idleTimer = 0
 
         case .suitSpider:
-            // Swings and zips across wide spans, leaps short ones.
-            if !web.patrolWaypoints.isEmpty {
-                let idx = (Int(roll * 100.0) + agentIndex * 2) % web.patrolWaypoints.count
-                let wp = web.patrolWaypoints[idx]
-                let dist = position.distance(to: wp)
-                if reduceMotion {
-                    activity = .silkPatrol(target: wp)
-                } else if dist >= 190 {
-                    activity = .webZipping(target: wp)
-                } else if dist > 45 {
-                    launchLeap(to: wp, reduceMotion: reduceMotion)
+            switch suitVariant {
+            case .classic:
+                // Classic Suit: occasional upside-down hang from the top edge, web-zips, short leaps.
+                if settings.homeCorner.isTop && !reduceMotion && roll < 0.30 {
+                    let dropDist = min(115.0, bounds.height * 0.28)
+                    let targetY = max(bounds.minY + 56, position.y - dropDist)
+                    activity = .rappelling(anchor: position, targetY: targetY, returning: false)
+                    quirkCooldown = 6.2 * perchedTimingFactor
+                } else if !web.patrolWaypoints.isEmpty {
+                    let idx = (Int(roll * 100.0) + agentIndex * 2) % web.patrolWaypoints.count
+                    let wp = web.patrolWaypoints[idx]
+                    let dist = position.distance(to: wp)
+                    if reduceMotion {
+                        activity = .silkPatrol(target: wp)
+                    } else if dist >= 190 {
+                        activity = .webZipping(target: wp)
+                    } else if dist > 45 {
+                        launchLeap(to: wp, reduceMotion: reduceMotion)
+                    } else {
+                        activity = .silkPatrol(target: wp)
+                    }
+                    quirkCooldown = 4.2 * perchedTimingFactor
                 } else {
-                    activity = .silkPatrol(target: wp)
+                    let sideToggle = (agentIndex % 2 == 0) ? (abs(position.x - bounds.minX) > abs(position.x - bounds.maxX)) : (abs(position.x - bounds.minX) <= abs(position.x - bounds.maxX))
+                    let farX = sideToggle ? bounds.minX + 64 : bounds.maxX - 64
+                    let farY = bounds.maxY - 52 - Double(agentIndex) * 28.0
+                    let farTarget = bounds.clamped(Vec2(x: farX, y: farY), inset: 48)
+                    activity = reduceMotion ? .silkPatrol(target: farTarget) : .webZipping(target: farTarget)
+                    quirkCooldown = 5.0 * perchedTimingFactor
                 }
-                quirkCooldown = 4.2 * perchedTimingFactor
-            } else {
-                let sideToggle = (agentIndex % 2 == 0) ? (abs(position.x - bounds.minX) > abs(position.x - bounds.maxX)) : (abs(position.x - bounds.minX) <= abs(position.x - bounds.maxX))
-                let farX = sideToggle ? bounds.minX + 64 : bounds.maxX - 64
-                let farY = bounds.maxY - 52 - Double(agentIndex) * 28.0
-                let farTarget = bounds.clamped(Vec2(x: farX, y: farY), inset: 48)
-                activity = reduceMotion ? .silkPatrol(target: farTarget) : .webZipping(target: farTarget)
-                quirkCooldown = 5.0 * perchedTimingFactor
+
+            case .symbiote:
+                // Symbiote Black: aggressive tendril-zips & fast predatory prowling.
+                if !web.patrolWaypoints.isEmpty {
+                    let idx = (Int(roll * 100.0) + agentIndex * 2) % web.patrolWaypoints.count
+                    let wp = web.patrolWaypoints[idx]
+                    if !reduceMotion && position.distance(to: wp) >= 95 {
+                        symbioteSurge = 0.85
+                        activity = .webZipping(target: wp)
+                    } else {
+                        activity = .roaming(target: wp)
+                    }
+                    quirkCooldown = 3.6 * perchedTimingFactor
+                } else {
+                    let sideToggle = (agentIndex % 2 == 0) ? (abs(position.x - bounds.minX) > abs(position.x - bounds.maxX)) : (abs(position.x - bounds.minX) <= abs(position.x - bounds.maxX))
+                    let farX = sideToggle ? bounds.minX + 64 : bounds.maxX - 64
+                    let farY = bounds.maxY - 52 - Double(agentIndex) * 28.0
+                    let farTarget = bounds.clamped(Vec2(x: farX, y: farY), inset: 48)
+                    if !reduceMotion { symbioteSurge = 0.85 }
+                    activity = reduceMotion ? .roaming(target: farTarget) : .webZipping(target: farTarget)
+                    quirkCooldown = 4.2 * perchedTimingFactor
+                }
+
+            case .stealth:
+                // Stealth Crimson: silent low-profile cloaked dashes along waypoints.
+                if !web.patrolWaypoints.isEmpty {
+                    let idx = (Int(roll * 100.0) + agentIndex * 2) % web.patrolWaypoints.count
+                    let wp = web.patrolWaypoints[idx]
+                    activity = roll < 0.55 ? .silkPatrol(target: wp) : .roaming(target: wp)
+                    quirkCooldown = 4.8 * perchedTimingFactor
+                } else {
+                    let driftAngle = breathPhase * 2.1 + personalitySeed * 4.5
+                    let dash = bounds.clamped(myPerch + Vec2.fromAngle(driftAngle, length: 84.0), inset: 48)
+                    activity = .roaming(target: dash)
+                    quirkCooldown = 4.8 * perchedTimingFactor
+                }
             }
             idleTimer = 0
         }
@@ -1999,6 +2081,42 @@ public struct SpiderAgent: Sendable {
                 enderParticles[i].velocity = enderParticles[i].velocity * pow(0.90, dt * 60.0)
             }
         }
+    }
+
+    private mutating func updateSuitCloak(
+        species: SpiderSpecies,
+        cursor: Vec2,
+        cursorSpeed: Double,
+        bugs: BugSystem,
+        dt: Double,
+        reduceMotion: Bool
+    ) {
+        guard species == .suitSpider && suitVariant == .stealth else {
+            cloakAlpha = 1.0
+            return
+        }
+        var shouldCloak = false
+        switch activity {
+        case .perched, .roaming, .silkPatrol, .stalking, .fleeing, .sleeping:
+            shouldCloak = true
+        case .hunting(let bugId, let wrapProgress):
+            if wrapProgress <= 0,
+               let bug = bugs.bugs.first(where: { $0.id == bugId }),
+               position.distance(to: bug.position) > 44.0 {
+                shouldCloak = true
+            }
+        default:
+            shouldCloak = false
+        }
+        if venomStrikePulse > 0.12 {
+            shouldCloak = false
+        }
+        if cursorSpeed > 180 && cursor.distance(to: position) < 160 {
+            shouldCloak = true
+        }
+        let target: Double = shouldCloak ? (reduceMotion ? 0.28 : 0.14) : 1.0
+        let rate = shouldCloak ? 3.5 : 14.0
+        cloakAlpha = Math2D.lerp(cloakAlpha, target, t: min(1.0, dt * rate))
     }
 
     private mutating func stepIsotopeMotes(dt: Double, species: SpiderSpecies, scale: Double, reduceMotion: Bool) {

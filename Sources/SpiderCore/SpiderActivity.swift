@@ -94,6 +94,12 @@ public struct EnderParticle: Equatable, Sendable {
     public let maxLife: Double
 }
 
+public enum SuitVariant: Equatable, Sendable {
+    case classic
+    case symbiote
+    case stealth
+}
+
 public struct IsotopeMote: Equatable, Sendable {
     public var position: Vec2
     public var velocity: Vec2

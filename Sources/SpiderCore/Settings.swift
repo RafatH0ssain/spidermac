@@ -24,7 +24,7 @@ public enum SpiderSpecies: String, CaseIterable, Identifiable, Codable, Sendable
     public var subtitle: String {
         switch self {
         case .orbWeaver: return "Midnight Cross • shakes web & caches prey"
-        case .jumpingSpider: return "Nocturne Emerald • roams, tilts head & hops"
+        case .jumpingSpider: return "Bold Velvet • roams, tilts head & hops"
         case .inkMinimal: return "Sumi-e Brush • calm glides, long rests"
         case .radioactiveOrigin: return "2002 Lab • rappels & shoots venom at threats"
         case .suitSpider: return "Classic Suit • web-zips, swings & squints"

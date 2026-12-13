@@ -35,10 +35,10 @@ struct SpiderMiniIcon: View, Equatable {
                     )
                 case .jumpingSpider:
                     return (
-                        Color(red: 0.14, green: 0.18, blue: 0.22),
-                        Color(red: 0.10, green: 0.13, blue: 0.16),
-                        Color(red: 0.08, green: 0.20, blue: 0.22),
-                        Color(red: 0.12, green: 0.82, blue: 0.68)
+                        Color(red: 0.18, green: 0.18, blue: 0.19),
+                        Color(red: 0.14, green: 0.14, blue: 0.15),
+                        Color(red: 0.16, green: 0.16, blue: 0.17),
+                        Color(red: 0.94, green: 0.90, blue: 0.82)
                     )
                 case .inkMinimal:
                     let ink = colorScheme == .dark ? Color.white.opacity(0.92) : Color.black.opacity(0.88)

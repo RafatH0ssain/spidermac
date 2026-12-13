@@ -82,22 +82,22 @@ extension SpiderRenderer {
         ctx.rotate(by: abdomenLag)
         ctx.translateBy(x: 4.0 * s, y: 0)
 
-        // Abdomen
+        // Abdomen (Bold Velvet matte charcoal)
         let abdRect = CGRect(x: abdX - abdLen * 0.5, y: -abdWid * 0.5, width: abdLen, height: abdWid)
-        ctx.setFillColor(CGColor(srgbRed: 0.06, green: 0.08, blue: 0.10, alpha: 0.99))
+        ctx.setFillColor(CGColor(srgbRed: 0.14, green: 0.14, blue: 0.15, alpha: 0.99))
         ctx.fillEllipse(in: abdRect)
-        ctx.setStrokeColor(CGColor(srgbRed: 0.03, green: 0.04, blue: 0.05, alpha: 0.95))
+        ctx.setStrokeColor(CGColor(srgbRed: 0.06, green: 0.06, blue: 0.07, alpha: 0.95))
         ctx.setLineWidth(0.9 * s)
         ctx.strokeEllipse(in: abdRect)
 
-        // Back marking
+        // Warm ivory/cream velvet back marking
         ctx.saveGState()
         ctx.addEllipse(in: abdRect)
         ctx.clip()
-        let emerald = CGColor(srgbRed: 0.08, green: 0.72, blue: 0.62, alpha: 0.92)
-        let brightTeal = CGColor(srgbRed: 0.24, green: 0.92, blue: 0.78, alpha: 0.90)
+        let ivory = CGColor(srgbRed: 0.94, green: 0.90, blue: 0.82, alpha: 0.94)
+        let cream = CGColor(srgbRed: 0.98, green: 0.95, blue: 0.88, alpha: 0.95)
 
-        ctx.setStrokeColor(emerald)
+        ctx.setStrokeColor(ivory)
         ctx.setLineWidth(1.45 * s)
         for xOff in [0.06, -0.18] {
             let cx = abdX + abdLen * CGFloat(xOff)
@@ -107,7 +107,7 @@ extension SpiderRenderer {
             ctx.addLine(to: CGPoint(x: cx - 2.4 * s, y: abdWid * 0.30))
             ctx.strokePath()
         }
-        ctx.setFillColor(brightTeal)
+        ctx.setFillColor(cream)
         let cr = 1.1 * s
         ctx.fillEllipse(in: CGRect(x: abdX + abdLen * 0.25 - cr, y: -cr, width: cr * 2, height: cr * 2))
         ctx.fillEllipse(in: CGRect(x: abdX + abdLen * 0.14 - cr * 0.8, y: -2.6 * s - cr * 0.8, width: cr * 1.6, height: cr * 1.6))
@@ -120,16 +120,16 @@ extension SpiderRenderer {
         ctx.rotate(by: headTilt)
         let headRect = CGRect(x: -4.2 * s, y: -7.4 * s, width: 12.2 * s, height: 14.8 * s)
         let headPath = CGPath(roundedRect: headRect, cornerWidth: 4.8 * s, cornerHeight: 4.8 * s, transform: nil)
-        ctx.setFillColor(CGColor(srgbRed: 0.05, green: 0.12, blue: 0.14, alpha: 0.99))
+        ctx.setFillColor(CGColor(srgbRed: 0.16, green: 0.16, blue: 0.17, alpha: 0.99))
         ctx.addPath(headPath)
         ctx.fillPath()
-        ctx.setStrokeColor(CGColor(srgbRed: 0.08, green: 0.36, blue: 0.34, alpha: 0.75))
+        ctx.setStrokeColor(CGColor(srgbRed: 0.28, green: 0.28, blue: 0.30, alpha: 0.72))
         ctx.setLineWidth(0.85 * s)
         ctx.addPath(headPath)
         ctx.strokePath()
 
-        // Fangs
-        ctx.setFillColor(CGColor(srgbRed: 0.06, green: 0.76, blue: 0.56, alpha: 0.96))
+        // Subtle metallic emerald-teal chelicerae
+        ctx.setFillColor(CGColor(srgbRed: 0.14, green: 0.62, blue: 0.52, alpha: 0.96))
         for side in [-1.0, 1.0] {
             ctx.fillEllipse(in: CGRect(x: 7.2 * s, y: CGFloat(side) * 2.1 * s - 1.5 * s, width: 2.8 * s, height: 3.0 * s))
         }

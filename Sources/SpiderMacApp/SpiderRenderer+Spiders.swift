@@ -241,6 +241,11 @@ extension SpiderRenderer {
         isDarkMode: Bool
     ) {
         if spider.isVanished { return }
+        let isCloaked = spider.cloakAlpha < 0.99
+        if isCloaked {
+            ctx.saveGState()
+            ctx.setAlpha(CGFloat(spider.cloakAlpha))
+        }
         let profile = species.profile
         let ls = custom.map { customLegStyle(for: $0, scale: scale) } ?? legStyle(for: species, scale: scale, isDarkMode: isDarkMode)
         let spriteImage = custom.flatMap { cachedSpriteImage(for: $0) }
@@ -442,6 +447,17 @@ extension SpiderRenderer {
 
         ctx.restoreGState()
 
+        if isCloaked {
+            ctx.restoreGState()
+        }
+
+        if species == .suitSpider && spider.suitVariant == .stealth && spider.venomStrikePulse > 0.05 {
+            drawVenomStrikeArcs(agent: spider, bodyPos: bodyPos, legs: renderLegs, hop: renderHop, scale: scale, elapsedTime: elapsedTime, in: ctx)
+        }
+        if species == .suitSpider && spider.suitVariant == .symbiote && spider.symbioteSurge > 0.05 {
+            drawSymbioteSurge(agent: spider, bodyPos: bodyPos, scale: scale, elapsedTime: elapsedTime, in: ctx)
+        }
+
         if species == .radioactiveOrigin {
             drawRadioactiveArcs(
                 agent: spider,
@@ -454,6 +470,89 @@ extension SpiderRenderer {
                 in: ctx
             )
         }
+    }
+
+    static func drawSymbioteTendril(from start: Vec2, to end: Vec2, time: Double, in ctx: CGContext) {
+        let delta = end - start
+        let len = delta.length
+        guard len > 1.0 else { return }
+        let perp = Vec2(x: -delta.y / len, y: delta.x / len)
+        let segments = 10
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: start.x, y: start.y))
+        for i in 1...segments {
+            let t = Double(i) / Double(segments)
+            let env = sin(t * .pi)
+            let wave = sin(t * 14.0 - time * 18.0) * 3.8 * env
+            let pt = Vec2.lerp(start, end, t: t) + perp * wave
+            path.addLine(to: CGPoint(x: pt.x, y: pt.y))
+        }
+        ctx.saveGState()
+        ctx.setLineCap(.round)
+        ctx.setLineJoin(.round)
+        ctx.setStrokeColor(CGColor(srgbRed: 0.14, green: 0.08, blue: 0.20, alpha: 0.42))
+        ctx.setLineWidth(4.4)
+        ctx.addPath(path)
+        ctx.strokePath()
+        ctx.setStrokeColor(CGColor(srgbRed: 0.04, green: 0.04, blue: 0.06, alpha: 0.96))
+        ctx.setLineWidth(2.1)
+        ctx.addPath(path)
+        ctx.strokePath()
+        ctx.restoreGState()
+    }
+
+    static func drawSymbioteSurge(agent: SpiderAgent, bodyPos: Vec2, scale: Double, elapsedTime: Double, in ctx: CGContext) {
+        let surge = CGFloat(agent.symbioteSurge)
+        ctx.saveGState()
+        ctx.setLineCap(.round)
+        for i in 0..<5 {
+            let angle = agent.heading + Double(i - 2) * 0.65 + sin(elapsedTime * 12.0 + Double(i)) * 0.2
+            let tip = bodyPos + Vec2.fromAngle(angle, length: (14.0 + Double(surge) * 14.0) * scale)
+            let mid = Vec2.lerp(bodyPos, tip, t: 0.5) + Vec2.fromAngle(angle + .pi * 0.5, length: sin(elapsedTime * 16.0 + Double(i) * 2.1) * 4.0 * scale)
+            let p = CGMutablePath()
+            p.move(to: CGPoint(x: bodyPos.x, y: bodyPos.y))
+            p.addQuadCurve(to: CGPoint(x: tip.x, y: tip.y), control: CGPoint(x: mid.x, y: mid.y))
+            ctx.setStrokeColor(CGColor(srgbRed: 0.05, green: 0.04, blue: 0.07, alpha: surge * 0.9))
+            ctx.setLineWidth(CGFloat(2.0 * scale) * surge)
+            ctx.addPath(p)
+            ctx.strokePath()
+        }
+        ctx.restoreGState()
+    }
+
+    static func drawVenomStrikeArcs(
+        agent: SpiderAgent,
+        bodyPos: Vec2,
+        legs: [SpiderLeg],
+        hop: Double,
+        scale: Double,
+        elapsedTime: Double,
+        in ctx: CGContext
+    ) {
+        guard !legs.isEmpty else { return }
+        let intensity = CGFloat(agent.venomStrikePulse)
+        let tick = floor(elapsedTime * 18.0)
+        let rgb: (r: CGFloat, g: CGFloat, b: CGFloat) = (1.0, 0.36, 0.14)
+        ctx.saveGState()
+        ctx.setLineCap(.round)
+        ctx.setLineJoin(.round)
+        for k in 0..<2 {
+            let leg = legs[(k + Int(tick)) % min(4, legs.count)]
+            let start = bodyPos + Vec2.fromAngle(agent.heading, length: 4.5 * scale)
+            let end = Vec2(x: leg.worldFoot.x, y: leg.worldFoot.y + hop)
+            drawJaggedArc(
+                from: start,
+                to: end,
+                segments: 4,
+                jitter: 4.2 * scale,
+                seed: tick * 5.3 + Double(k) * 11.7,
+                rgb: rgb,
+                alpha: intensity,
+                coreWidth: CGFloat(1.1 * scale),
+                in: ctx
+            )
+        }
+        ctx.restoreGState()
     }
 
     static func radioactiveGlowRGB(custom: CustomSpiderPreset?) -> (r: CGFloat, g: CGFloat, b: CGFloat) {
@@ -792,13 +891,22 @@ extension SpiderRenderer {
 
         let eyeX = headR * 0.68
         let eyeSpacing = (isStocky ? 2.4 : 1.9) * s
-        let eyeR = (isStocky ? 1.8 : 1.35) * s
+        let eyeR = (isStocky ? 2.1 : 1.35) * s
         let pupilOffset = CGPoint(x: CGFloat(look.x) * 0.45 * s, y: CGFloat(look.y) * 0.45 * s)
         ctx.setFillColor(cgColor(preset.eyeColor, alpha: 0.98))
         for side in [-1.0, 1.0] as [CGFloat] {
             let ex = eyeX + pupilOffset.x
             let ey = side * eyeSpacing + pupilOffset.y
             ctx.fillEllipse(in: CGRect(x: ex - eyeR, y: ey - eyeR, width: eyeR * 2, height: eyeR * 2))
+            if preset.behaviorSpecies == .jumpingSpider {
+                // Glossy white catchlight + small side eye for jumping spider presets.
+                ctx.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.95))
+                let cr = eyeR * 0.36
+                ctx.fillEllipse(in: CGRect(x: ex + 0.35 * s - cr, y: ey - 0.4 * s - cr, width: cr * 2, height: cr * 2))
+                ctx.setFillColor(cgColor(preset.eyeColor, alpha: 0.98))
+                let sideR = 1.1 * s
+                ctx.fillEllipse(in: CGRect(x: headR * 0.42 - sideR, y: side * 4.9 * s - sideR, width: sideR * 2, height: sideR * 2))
+            }
         }
     }
 }
