@@ -455,12 +455,12 @@ extension WebSystem {
         let profile = species.profile
         rngState = UInt64.random(in: 1...UInt64.max)
         hasStabilimentum = profile.hasStabilimentum
-        // Keep it far enough in that the legs are not cut off at the window edge.
-        let maxSafeRadius = max(55.0, min(bounds.width, bounds.height) * 0.5 - 52.0)
-        let radius = Math2D.clamp(profile.webRadius * 0.54 * (0.8 + 0.2 * sizeScale), min: 55, max: maxSafeRadius)
+        let maxSafeRadius = max(55.0, min(bounds.width, bounds.height) * 0.5 - 12.0)
+        let radius = Math2D.clamp(profile.webRadius * 0.56 * (0.45 + 0.55 * sizeScale), min: 42, max: maxSafeRadius)
         self.webRadius = radius
 
-        let hubPos = bounds.clamped(center, inset: 56)
+        let hubInset = max(10.0, 14.0 * sizeScale)
+        let hubPos = bounds.clamped(center, inset: hubInset)
         self.cornerAnchor = hubPos
         self.retreatPosition = hubPos
 
@@ -477,7 +477,7 @@ extension WebSystem {
         for s in 0..<spokeCount {
             let angle = (Double(s) / Double(spokeCount)) * 2.0 * .pi + randRange(-0.14, 0.14)
             let dir = Vec2.fromAngle(angle)
-            let outerPos = bounds.clamped(hubPos + dir * (radius * randRange(0.78, 1.08)), inset: 46)
+            let outerPos = bounds.clamped(hubPos + dir * (radius * randRange(0.78, 1.08)), inset: 2)
 
             var prevIdx = hubNodeIndex
             for r in 1...ringCount {
