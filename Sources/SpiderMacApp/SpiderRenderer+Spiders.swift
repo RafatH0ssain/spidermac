@@ -245,20 +245,22 @@ extension SpiderRenderer {
         let spriteImage = custom.flatMap { cachedSpriteImage(for: $0) }
         let drawLegs = spriteImage == nil || (custom?.spriteDrawsProceduralLegs ?? true)
 
+        let drawsBlocks = species == .mossback && custom?.spritePNGData == nil
+        let mossPalette = custom.map { MossbackPalette($0) } ?? MossbackPalette()
         let pose = species == .mossback ? spider.displayPose : nil
         let renderPosition = pose?.position ?? spider.position
         let renderHeading = pose?.heading ?? spider.heading
         let renderHop = pose?.hopOffset ?? spider.hopOffset
         let renderLegs = pose?.legs ?? spider.ik.legs
         let bodyPos = Vec2(x: renderPosition.x, y: renderPosition.y + renderHop)
-        let breath = species == .mossback && custom == nil
+        let breath = drawsBlocks
             ? 1.0
             : 1.0 + sin(spider.breathPhase) * 0.03 + spider.pump * 0.035 + spider.fullness * 0.07
 
         if ls.shadow {
             let shadowAlpha = CGFloat(Math2D.clamp(0.24 - renderHop * 0.004, min: 0.06, max: 0.24))
             ctx.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: shadowAlpha))
-            if species == .mossback && custom == nil {
+            if drawsBlocks {
                 drawMossbackShadow(at: renderPosition, heading: renderHeading, scale: scale, in: ctx)
             } else {
                 let sr = CGFloat((profile.bodyRadius + 5.5) * scale)
@@ -281,8 +283,8 @@ extension SpiderRenderer {
         }
 
         // All eight legs in five strokes.
-        if drawLegs && species == .mossback && custom == nil {
-            drawMossbackLegs(renderLegs, bodyPosition: renderPosition, heading: renderHeading, hop: renderHop, scale: scale, isLeaping: spider.isLeaping, in: ctx)
+        if drawLegs && drawsBlocks {
+            drawMossbackLegs(renderLegs, bodyPosition: renderPosition, heading: renderHeading, hop: renderHop, scale: scale, isLeaping: spider.isLeaping, palette: mossPalette, in: ctx)
         } else if drawLegs {
             let shadowPath = CGMutablePath()
             let femurPath = CGMutablePath()
@@ -360,14 +362,14 @@ extension SpiderRenderer {
             }
         }
 
-        if spider.isCombingSilk && !(species == .mossback && custom == nil) {
+        if spider.isCombingSilk && !(drawsBlocks) {
             drawCombedSilk(agent: spider, scale: scale, in: ctx, isDarkMode: isDarkMode)
         }
 
         ctx.saveGState()
         ctx.translateBy(x: bodyPos.x, y: bodyPos.y)
         ctx.rotate(by: CGFloat(renderHeading))
-        if species == .mossback && custom == nil {
+        if drawsBlocks {
             if case .wallClimbing(_, _, _, .landing(_)) = spider.activity {
                 ctx.scaleBy(x: 1.12, y: 0.82)
             } else if renderHop > 0 {
@@ -382,7 +384,7 @@ extension SpiderRenderer {
         let abdomenLag = CGFloat(Math2D.clamp(Math2D.normalizeAngle(renderAbdomenAngle - renderHeading), min: -0.45, max: 0.45))
         let s = CGFloat(scale)
 
-        if spriteImage == nil && !(species == .mossback && custom == nil) {
+        if spriteImage == nil && !(drawsBlocks) {
             drawMouthparts(agent: spider, species: species, style: ls, s: s, in: ctx)
         }
         if let sprite = spriteImage {
@@ -393,7 +395,7 @@ extension SpiderRenderer {
             ctx.rotate(by: -.pi * 0.5)
             ctx.interpolationQuality = .high
             ctx.draw(sprite, in: CGRect(x: -drawW * 0.5, y: -drawH * 0.5, width: drawW, height: drawH))
-        } else if let custom {
+        } else if let custom, !drawsBlocks {
             drawCustomSpiderBody(in: ctx, preset: custom, s: s, breath: CGFloat(breath), look: localLook, abdomenLag: abdomenLag)
         } else {
             switch species {
@@ -416,7 +418,8 @@ extension SpiderRenderer {
                     squint: CGFloat(pose?.eyeSquint ?? spider.eyeSquint),
                     headTurn: CGFloat(pose?.headTilt ?? spider.headTilt),
                     fangs: CGFloat(pose?.fangSpread ?? spider.fangSpread),
-                    abdomenLag: 0
+                    abdomenLag: 0,
+                    palette: mossPalette
                 )
             }
         }
@@ -455,16 +458,13 @@ extension SpiderRenderer {
         hop: Double,
         scale: Double,
         isLeaping: Bool,
+        palette: MossbackPalette,
         in ctx: CGContext
     ) {
         let bodyDrawPosition = Vec2(x: bodyPosition.x, y: bodyPosition.y + hop)
-        let colors = [
-            CGColor(srgbRed: 169.0 / 255.0, green: 167.0 / 255.0, blue: 156.0 / 255.0, alpha: 1),
-            CGColor(srgbRed: 110.0 / 255.0, green: 108.0 / 255.0, blue: 102.0 / 255.0, alpha: 1),
-            CGColor(srgbRed: 141.0 / 255.0, green: 139.0 / 255.0, blue: 130.0 / 255.0, alpha: 1)
-        ]
-        let moss = CGColor(srgbRed: 94.0 / 255.0, green: 130.0 / 255.0, blue: 64.0 / 255.0, alpha: 1)
-        let rim = CGColor(srgbRed: 0.20, green: 0.22, blue: 0.20, alpha: 1)
+        let colors = [cgColor(palette.legs), cgColor(palette.legs, darken: 0.68), cgColor(palette.legs, darken: 0.84)]
+        let moss = cgColor(palette.accent, darken: 0.82)
+        let rim = cgColor(palette.legs, darken: 0.4)
         let width = 2.6 * CGFloat(scale)
         let rimWidth = 0.65 * CGFloat(scale)
 

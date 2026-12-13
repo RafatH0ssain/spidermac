@@ -106,7 +106,7 @@ extension SpiderRenderer {
             case .suitSpider:
                 return isDarkMode ? (0.95, 0.97, 1.0) : (0.24, 0.26, 0.32)
             case .mossback:
-                return isDarkMode ? (0.78, 0.84, 0.69) : (0.43, 0.51, 0.38)
+                return isDarkMode ? (0.97, 0.98, 1.0) : (0.42, 0.43, 0.45)
             case .orbWeaver, .jumpingSpider:
                 return isDarkMode ? (0.90, 0.93, 0.97) : (0.38, 0.41, 0.46)
             }

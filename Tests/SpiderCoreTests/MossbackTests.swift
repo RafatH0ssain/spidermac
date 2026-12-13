@@ -133,6 +133,9 @@ final class MossbackTests: XCTestCase {
             )
             let home = sim.spider.position
             sim.spider.startWallClimb(bounds: bounds, returnPoint: home)
+            // The return point is kept clear of the screen edge.
+            guard case .wallClimbing(_, _, let perch, _) = sim.spider.activity else { return XCTFail("no climb") }
+            XCTAssertLessThan(perch.distance(to: home), 45.0)
             var sawEdge = false
             var sawTop = false
             var sawFall = false
@@ -180,7 +183,7 @@ final class MossbackTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(topY - lowestY, 60.0, "\(corner)/\(span) drop was too short")
             XCTAssertTrue(sawLanding, "\(corner)/\(span) never landed")
             XCTAssertTrue(returned, "\(corner)/\(span) never returned to its web")
-            XCTAssertEqual(sim.spider.position.distance(to: home), 0, accuracy: 0.01)
+            XCTAssertEqual(sim.spider.position.distance(to: perch), 0, accuracy: 0.01)
         }
     }
 

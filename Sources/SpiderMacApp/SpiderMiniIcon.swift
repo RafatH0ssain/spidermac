@@ -59,9 +59,9 @@ struct SpiderMiniIcon: View, Equatable {
                     )
                 case .mossback:
                     return (
-                        Color(red: 110.0 / 255.0, green: 108.0 / 255.0, blue: 102.0 / 255.0),
-                        Color(red: 141.0 / 255.0, green: 139.0 / 255.0, blue: 130.0 / 255.0),
-                        Color(red: 169.0 / 255.0, green: 167.0 / 255.0, blue: 156.0 / 255.0),
+                        Color(red: 0.27, green: 0.25, blue: 0.24),
+                        Color(red: 0.30, green: 0.26, blue: 0.23),
+                        Color(red: 0.36, green: 0.31, blue: 0.27),
                         Color(red: 127.0 / 255.0, green: 166.0 / 255.0, blue: 80.0 / 255.0)
                     )
                 }

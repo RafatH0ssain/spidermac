@@ -151,7 +151,7 @@ final class SpiderAppViewModel: ObservableObject {
             case .mossback:
                 return (
                     Color(red: 127.0 / 255.0, green: 166.0 / 255.0, blue: 80.0 / 255.0),
-                    Color(red: 110.0 / 255.0, green: 108.0 / 255.0, blue: 102.0 / 255.0)
+                    Color(red: 0.36, green: 0.31, blue: 0.27)
                 )
             }
         }()
