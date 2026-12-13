@@ -91,12 +91,12 @@ extension SpiderRenderer {
 
     static func silkBaseColor(for sim: WorldSimulation, isDarkMode: Bool) -> (r: CGFloat, g: CGFloat, b: CGFloat) {
         switch sim.settings.silkTint {
-        case .golden:
-            return isDarkMode ? (0.98, 0.84, 0.42) : (0.68, 0.48, 0.14)
-        case .cyan:
-            return isDarkMode ? (0.45, 0.90, 1.0) : (0.14, 0.50, 0.68)
-        case .crimson:
-            return isDarkMode ? (1.0, 0.48, 0.54) : (0.68, 0.16, 0.22)
+        case .dewdrop:
+            return isDarkMode ? (0.88, 0.95, 1.0) : (0.34, 0.44, 0.54)
+        case .cobweb:
+            return isDarkMode ? (0.78, 0.76, 0.72) : (0.44, 0.42, 0.39)
+        case .gossamer:
+            return isDarkMode ? (0.96, 0.85, 0.56) : (0.66, 0.50, 0.20)
         case .natural:
             switch sim.settings.species {
             case .inkMinimal:
@@ -124,12 +124,14 @@ extension SpiderRenderer {
         }
 
         let baseColor = silkBaseColor(for: sim, isDarkMode: isDarkMode)
+        let silkType = sim.settings.silkTint
 
         // Batch still strands by kind; one path each is much faster than one per strand.
         let anchorAlpha = CGFloat(Math2D.clamp(opacity * 0.68, min: 0.08, max: 0.92))
         let spokeAlpha = CGFloat(Math2D.clamp(opacity * 0.58, min: 0.08, max: 0.90))
         let spiralAlpha = CGFloat(Math2D.clamp(opacity * 0.44, min: 0.08, max: 0.85))
-        let spokeWidth: CGFloat = 0.85
+        let widthMult: CGFloat = silkType == .cobweb ? 1.28 : (silkType == .gossamer ? 0.86 : 1.0)
+        let spokeWidth: CGFloat = 0.85 * widthMult
         let spiralWidth = spokeWidth * 0.70
 
         let anchorPath = CGMutablePath()
@@ -137,6 +139,11 @@ extension SpiderRenderer {
         let spiralPath = CGMutablePath()
         let spiralBeadPath = CGMutablePath()
         let bridgePath = CGMutablePath()
+        let cobwebWispPath = CGMutablePath()
+        let cobwebDustPath = CGMutablePath()
+        let dewBodyPath = CGMutablePath()
+        let dewGlintPath = CGMutablePath()
+        let gossamerGlintPath = CGMutablePath()
 
         for i in web.strands.indices {
             let strand = web.strands[i]
@@ -159,6 +166,56 @@ extension SpiderRenderer {
                     spiralBeadPath.addEllipse(in: CGRect(x: point.x - r, y: point.y - r, width: r * 2, height: r * 2))
                 }
             }
+
+            switch silkType {
+            case .dewdrop:
+                if strand.kind == .spiral || strand.kind == .spoke {
+                    let chord = a.distance(to: b)
+                    let dropCount = max(1, Int(chord / 22.0))
+                    for d in 0..<dropCount {
+                        let hash = sin(Double(i) * 12.9898 + Double(d) * 78.233) * 43758.5453
+                        let frac = hash - floor(hash)
+                        if frac < 0.32 { continue }
+                        let t = (Double(d) + 0.25 + frac * 0.5) / Double(dropCount)
+                        let omt = 1.0 - t
+                        let pt = a * (omt * omt) + ctrl * (2.0 * omt * t) + b * (t * t)
+                        let r = 1.15 + frac * 1.15
+                        dewBodyPath.addEllipse(in: CGRect(x: pt.x - r, y: pt.y - r, width: r * 2, height: r * 2))
+                        let gr = max(0.45, r * 0.36)
+                        dewGlintPath.addEllipse(in: CGRect(x: pt.x - r * 0.32 - gr, y: pt.y + r * 0.28 - gr, width: gr * 2, height: gr * 2))
+                    }
+                }
+            case .cobweb:
+                // Faint frayed double-fiber + caught dust motes.
+                let sagCtrl = Vec2(x: ctrl.x + sin(Double(i) * 2.7) * 2.2, y: ctrl.y - 2.6 - abs(cos(Double(i) * 1.9)) * 2.4)
+                cobwebWispPath.move(to: CGPoint(x: a.x, y: a.y))
+                cobwebWispPath.addQuadCurve(to: CGPoint(x: b.x, y: b.y), control: CGPoint(x: sagCtrl.x, y: sagCtrl.y))
+                if i % 3 == 0 {
+                    let t = 0.35 + 0.3 * abs(sin(Double(i) * 4.3))
+                    let omt = 1.0 - t
+                    let pt = a * (omt * omt) + sagCtrl * (2.0 * omt * t) + b * (t * t)
+                    let r = 1.0 + 0.9 * abs(cos(Double(i) * 3.1))
+                    cobwebDustPath.addEllipse(in: CGRect(x: pt.x - r, y: pt.y - r, width: r * 2.2, height: r * 1.6))
+                }
+            case .gossamer:
+                if strand.kind == .spiral || strand.kind == .anchor {
+                    let hash = sin(Double(i) * 19.13) * 43758.5453
+                    let frac = hash - floor(hash)
+                    if frac > 0.58 {
+                        let t = 0.2 + frac * 0.6
+                        let omt = 1.0 - t
+                        let pt = a * (omt * omt) + ctrl * (2.0 * omt * t) + b * (t * t)
+                        let r = 1.1 + frac * 0.8
+                        gossamerGlintPath.move(to: CGPoint(x: pt.x - r, y: pt.y))
+                        gossamerGlintPath.addLine(to: CGPoint(x: pt.x + r, y: pt.y))
+                        gossamerGlintPath.move(to: CGPoint(x: pt.x, y: pt.y - r))
+                        gossamerGlintPath.addLine(to: CGPoint(x: pt.x, y: pt.y + r))
+                    }
+                }
+            case .natural:
+                break
+            }
+
             let p: CGMutablePath
             switch strand.kind {
             case .anchor: p = anchorPath
@@ -168,6 +225,27 @@ extension SpiderRenderer {
             }
             p.move(to: CGPoint(x: a.x, y: a.y))
             p.addQuadCurve(to: CGPoint(x: b.x, y: b.y), control: CGPoint(x: ctrl.x, y: ctrl.y))
+        }
+
+        if silkType == .gossamer {
+            // Soft warm champagne sheen behind the fine golden silk.
+            ctx.saveGState()
+            ctx.setStrokeColor(CGColor(srgbRed: 1.0, green: 0.86, blue: 0.46, alpha: CGFloat(opacity * 0.16)))
+            ctx.setLineWidth(spokeWidth + 1.8)
+            ctx.addPath(anchorPath)
+            ctx.addPath(spokePath)
+            ctx.addPath(spiralPath)
+            ctx.strokePath()
+            ctx.restoreGState()
+        }
+
+        if silkType == .cobweb && !cobwebWispPath.isEmpty {
+            ctx.saveGState()
+            ctx.setStrokeColor(CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: CGFloat(opacity * 0.24)))
+            ctx.setLineWidth(spokeWidth * 1.35)
+            ctx.addPath(cobwebWispPath)
+            ctx.strokePath()
+            ctx.restoreGState()
         }
 
         if !anchorPath.isEmpty {
@@ -233,6 +311,32 @@ extension SpiderRenderer {
             ctx.setStrokeColor(CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: spokeAlpha * 0.9))
             ctx.setLineWidth(0.95)
             ctx.addPath(bridgePath)
+            ctx.strokePath()
+        }
+
+        if silkType == .dewdrop && !dewBodyPath.isEmpty {
+            ctx.setFillColor(CGColor(srgbRed: 0.78, green: 0.94, blue: 1.0, alpha: CGFloat(opacity * 0.62)))
+            ctx.addPath(dewBodyPath)
+            ctx.fillPath()
+            ctx.setStrokeColor(CGColor(srgbRed: 0.52, green: 0.76, blue: 0.92, alpha: CGFloat(opacity * 0.42)))
+            ctx.setLineWidth(0.55)
+            ctx.addPath(dewBodyPath)
+            ctx.strokePath()
+            ctx.setFillColor(CGColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: CGFloat(min(0.95, opacity * 0.95))))
+            ctx.addPath(dewGlintPath)
+            ctx.fillPath()
+        }
+
+        if silkType == .cobweb && !cobwebDustPath.isEmpty {
+            ctx.setFillColor(CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: CGFloat(opacity * 0.38)))
+            ctx.addPath(cobwebDustPath)
+            ctx.fillPath()
+        }
+
+        if silkType == .gossamer && !gossamerGlintPath.isEmpty {
+            ctx.setStrokeColor(CGColor(srgbRed: 1.0, green: 0.96, blue: 0.78, alpha: CGFloat(min(0.9, opacity * 0.85))))
+            ctx.setLineWidth(0.75)
+            ctx.addPath(gossamerGlintPath)
             ctx.strokePath()
         }
 

@@ -405,17 +405,28 @@ private struct FailableDecodable<T: Decodable>: Decodable {
 
 public enum SilkTint: String, CaseIterable, Identifiable, Codable, Sendable {
     case natural
-    case golden
-    case cyan
-    case crimson
+    case dewdrop
+    case cobweb
+    case gossamer
 
     public var id: String { rawValue }
     public var displayName: String {
         switch self {
-        case .natural: return "Natural"
-        case .golden: return "Gold"
-        case .cyan: return "Cyan"
-        case .crimson: return "Crimson"
+        case .natural: return "Normal"
+        case .dewdrop: return "Dewdrop"
+        case .cobweb: return "Cobweb"
+        case .gossamer: return "Gossamer"
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        switch raw {
+        case "natural": self = .natural
+        case "dewdrop", "cyan": self = .dewdrop
+        case "cobweb", "crimson": self = .cobweb
+        case "gossamer", "golden": self = .gossamer
+        default: self = .natural
         }
     }
 }
