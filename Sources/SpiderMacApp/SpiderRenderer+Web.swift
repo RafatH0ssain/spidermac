@@ -100,15 +100,15 @@ extension SpiderRenderer {
         case .natural:
             switch sim.settings.species {
             case .inkMinimal:
-                return isDarkMode ? (0.86, 0.88, 0.92) : (0.14, 0.16, 0.20)
+                return isDarkMode ? (0.88, 0.88, 0.88) : (0.16, 0.16, 0.16)
             case .radioactiveOrigin:
-                return isDarkMode ? (0.76, 0.92, 1.0) : (0.34, 0.46, 0.62)
+                return isDarkMode ? (0.92, 0.92, 0.92) : (0.40, 0.40, 0.40)
             case .suitSpider:
-                return isDarkMode ? (0.95, 0.97, 1.0) : (0.24, 0.26, 0.32)
+                return isDarkMode ? (0.96, 0.96, 0.96) : (0.28, 0.28, 0.28)
             case .mossback:
-                return isDarkMode ? (0.97, 0.98, 1.0) : (0.42, 0.43, 0.45)
+                return isDarkMode ? (0.97, 0.97, 0.97) : (0.42, 0.42, 0.42)
             case .orbWeaver, .jumpingSpider:
-                return isDarkMode ? (0.90, 0.93, 0.97) : (0.38, 0.41, 0.46)
+                return isDarkMode ? (0.93, 0.93, 0.93) : (0.40, 0.40, 0.40)
             }
         }
     }
@@ -377,9 +377,9 @@ extension SpiderRenderer {
                 dewPath.addEllipse(in: CGRect(x: node.position.x - r, y: node.position.y - r, width: r * 2, height: r * 2))
             }
             if !dewPath.isEmpty {
-                let dewColor: CGColor = sim.settings.species == .radioactiveOrigin
-                    ? CGColor(srgbRed: 0.25, green: 0.88, blue: 1.0, alpha: CGFloat(opacity * 0.42))
-                    : CGColor(srgbRed: 0.94, green: 0.98, blue: 1.0, alpha: CGFloat(opacity * (isMorning ? 0.44 : 0.28)))
+                let dewColor: CGColor = silkType == .dewdrop
+                    ? CGColor(srgbRed: 0.90, green: 0.97, blue: 1.0, alpha: CGFloat(opacity * (isMorning ? 0.48 : 0.32)))
+                    : CGColor(srgbRed: 0.96, green: 0.96, blue: 0.96, alpha: CGFloat(opacity * (isMorning ? 0.40 : 0.24)))
                 ctx.setFillColor(dewColor)
                 ctx.addPath(dewPath)
                 ctx.fillPath()
