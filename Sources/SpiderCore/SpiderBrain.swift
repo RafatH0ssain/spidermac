@@ -32,7 +32,9 @@ public struct SpiderAgent: Sendable {
     public var teleportsInsteadOfJumping: Bool = false
     /// When true (Cave Blocky), spits Minecraft-style pixelated poison droplets at threats.
     public var spitsBlockyVenom: Bool = false
-    /// Distinguishes Classic Suit, Symbiote Black, and Stealth Crimson behaviors.
+    /// Distinguishes the 3 curated variants of any species (0 = classic, 1 = alt 1, 2 = alt 2).
+    public var variantIndex: Int = 0
+    /// Distinguishes Origami Spider variants (classic, shadow fold, gilded crane).
     public var suitVariant: SuitVariant = .classic
     /// 1.0 = fully visible, ~0.12 = Stealth Crimson active camouflage.
     public var cloakAlpha: Double = 1.0
@@ -40,6 +42,10 @@ public struct SpiderAgent: Sendable {
     public var venomStrikePulse: Double = 0
     /// 0..1 decaying dark tendril surge for Symbiote Black.
     public var symbioteSurge: Double = 0
+    /// 0..1 smoothly decaying post-arrival materialization shimmer for Phantom Warp.
+    public var warpArrivePulse: Double = 0
+    /// Preserves hunted bug ownership across a hop leap so colony-mates don't steal the same prey.
+    private var leapHuntBugId: Int? = nil
 
     /// 0 with the fangs closed, 1 fully open.
     public var fangSpread: Double = 0
@@ -116,6 +122,7 @@ public struct SpiderAgent: Sendable {
     public var preyId: Int? {
         switch activity {
         case .hunting(let bugId, _), .pouncing(let bugId, _, _, _, _, _, _), .feeding(let bugId, _, _): return bugId
+        case .leaping: return leapHuntBugId
         default: return nil
         }
     }
@@ -127,15 +134,27 @@ public struct SpiderAgent: Sendable {
         }
     }
 
-    /// True while Ender Blocky has vanished mid-teleport between departure and arrival.
+    /// True while Phantom Warp has vanished mid-teleport between departure and arrival.
     public var isVanished: Bool {
-        guard teleportsInsteadOfJumping else { return false }
+        guard teleportsInsteadOfJumping && !ik.holdsPoseStill else { return false }
         switch activity {
         case .leaping(_, _, let progress, _, _),
              .pouncing(_, _, _, let progress, _, _, _):
             return progress >= 0 && progress < 1.0
         default:
             return false
+        }
+    }
+
+    /// Active Phantom Warp phase info (progress < 0 is phase-charge; 0..<1 is departure/transit/materialize).
+    public var warpState: (start: Vec2, target: Vec2, progress: Double)? {
+        guard teleportsInsteadOfJumping && !ik.holdsPoseStill else { return nil }
+        switch activity {
+        case .leaping(let start, let target, let progress, _, _),
+             .pouncing(_, let start, let target, let progress, _, _, _):
+            return (start, target, progress)
+        default:
+            return nil
         }
     }
 
@@ -148,7 +167,7 @@ public struct SpiderAgent: Sendable {
         if velocity.lengthSquared > 1.0 || hopOffset > 0.1 || isDangling {
             return true
         }
-        if !venomProjectiles.isEmpty || !venomSplatters.isEmpty || !inkRipples.isEmpty || !enderParticles.isEmpty || !isotopeMotes.isEmpty || bioPulse > 0.05 || venomStrikePulse > 0.05 || symbioteSurge > 0.05 || isVanished {
+        if !venomProjectiles.isEmpty || !venomSplatters.isEmpty || !inkRipples.isEmpty || !enderParticles.isEmpty || !isotopeMotes.isEmpty || bioPulse > 0.05 || venomStrikePulse > 0.05 || symbioteSurge > 0.05 || warpArrivePulse > 0.02 || isVanished {
             return true
         }
         if headingAim != nil || headTurnTimer > 0 || abs(Math2D.normalizeAngle(heading - abdomenAngle)) > 0.03 {
@@ -168,6 +187,8 @@ public struct SpiderAgent: Sendable {
         lookTarget += delta
         if let anchor = draglineAnchor { draglineAnchor = anchor + delta }
         if let zip = webZipLineEnd { webZipLineEnd = zip + delta }
+        if let rt = reactionTarget { reactionTarget = rt + delta }
+        lastMoveCheckPos += delta
         displayPose = nil
         displayPoseClock = 0
 
@@ -227,6 +248,9 @@ public struct SpiderAgent: Sendable {
         webZipLineEnd = nil
         position = cursor
         velocity = .zero
+        hopOffset = 0
+        hopVelocity = 0
+        leapHuntBugId = nil
         displayPose = nil
         displayPoseClock = 0
         pounceBugId = nil
@@ -269,12 +293,13 @@ public struct SpiderAgent: Sendable {
     }
 
     /// Jumps without trailing silk.
-    public mutating func launchLeap(to target: Vec2, reduceMotion: Bool = false) {
+    public mutating func launchLeap(to target: Vec2, reduceMotion: Bool = false, huntBugId: Int? = nil) {
         let dist = position.distance(to: target)
         guard dist > 18 else { return }
         if reduceMotion {
             draglineAnchor = nil
             webZipLineEnd = nil
+            leapHuntBugId = nil
             activity = .roaming(target: target)
             return
         }
@@ -282,6 +307,7 @@ public struct SpiderAgent: Sendable {
         let arcHeight = Math2D.clamp(dist * 0.24, min: 18, max: 58)
         draglineAnchor = nil
         webZipLineEnd = nil
+        leapHuntBugId = huntBugId
         // Negative progress is the crouch before takeoff.
         activity = .leaping(start: position, target: target, progress: -Self.crouchTime / duration, duration: duration, arcHeight: arcHeight)
     }
@@ -476,6 +502,7 @@ public struct SpiderAgent: Sendable {
         stepVenom(dt: dt)
         stepInkRipples(dt: dt)
         stepEnderParticles(dt: dt)
+        if warpArrivePulse > 0 { warpArrivePulse = max(0, warpArrivePulse - dt * 3.8) }
         stepIsotopeMotes(dt: dt, species: settings.species, scale: settings.sizeScale, reduceMotion: reduceMotion)
         venomStrikePulse = max(0, venomStrikePulse - dt * 1.9)
         symbioteSurge = max(0, symbioteSurge - dt * 1.8)
@@ -544,6 +571,7 @@ public struct SpiderAgent: Sendable {
 
         // Keep spiders from piling up without creating a head-on brick wall.
         if case .weaving = activity {} else { weavingEndpoints = nil }
+        if case .leaping = activity {} else { leapHuntBugId = nil }
         let baseScale = settings.sizeScale / max(0.5, scaleMultiplier)
         let minSeparation = 46.0 * max(0.5, baseScale)
         currentOtherSpiders = otherSpiders
@@ -623,8 +651,8 @@ public struct SpiderAgent: Sendable {
             }
         }
 
-        // A fast swipe startles, unless the lure is on.
-        if !isLureActive && distToCursor < dangerRadius && cursorSpeed > fleeSpeedThreshold {
+        // A fast swipe startles, unless the lure is on or the spider is vanished mid-warp.
+        if !isLureActive && !isVanished && distToCursor < dangerRadius && cursorSpeed > fleeSpeedThreshold {
             if settings.species == .inkMinimal {
                 let away = (position - cursor).normalized
                 spawnInkRipple(reduceMotion: reduceMotion)
@@ -634,6 +662,9 @@ public struct SpiderAgent: Sendable {
                 activity = .fleeing(timer: 1.9)
                 draglineAnchor = nil
                 webZipLineEnd = nil
+                pounceBugId = nil
+                pounceHitCount = 0
+                leapHuntBugId = nil
                 reactionDelay = 0
                 reactionBugId = nil
                 reactionTarget = nil
@@ -650,8 +681,12 @@ public struct SpiderAgent: Sendable {
         if case .fleeing = activity {
         } else if case .peeking = activity {
         } else if case .leaping = activity {
+        } else if case .sleeping = activity {
+        } else if case .pendulumSwing = activity {
+        } else if case .rappelling = activity {
+        } else if case .menuBarPeeking = activity {
         } else if let currentId = preyId,
-                  bugs.bugs.contains(where: { $0.id == currentId && $0.state != .consumed }) {
+                  bugs.bugs.contains(where: { $0.id == currentId && $0.state != .consumed && $0.state != .dragged && !$0.isRejected }) {
         } else if isHeadingHome && !isLureActive {
             // Nothing distracts it until it is back.
         } else if reactionDelay <= 0, let trappedBug = bugs.nearestTrappedBug(to: position, excluding: claimedBugIds) {
@@ -659,10 +694,12 @@ public struct SpiderAgent: Sendable {
             reactionBugId = trappedBug.id
             reactionTimer = 0
             reactionIsHunt = true
-        } else if (settings.species == .jumpingSpider || settings.species == .suitSpider || settings.species == .mossback),
-                  let nearbyFlyingBug = bugs.bugs.first(where: {
-                      $0.state == .flying && !$0.isRejected && !claimedBugIds.contains($0.id) && $0.position.distance(to: position) < 145
-                  }) {
+        } else if !isLureActive, let nearbyFlyingBug = bugs.bugs
+            .filter({
+                $0.state == .flying && !$0.isRejected && !claimedBugIds.contains($0.id)
+                    && $0.position.distance(to: position) < 175.0 * max(0.85, settings.sizeScale)
+            })
+            .min(by: { $0.position.distanceSquared(to: position) < $1.position.distanceSquared(to: position) }) {
             activity = .hunting(bugId: nearbyFlyingBug.id, wrapProgress: 0)
             pounceBugId = nil
             pounceHitCount = 0
@@ -869,6 +906,7 @@ public struct SpiderAgent: Sendable {
                     ik.reset(bodyPosition: position, heading: heading, species: settings.species, sizeScale: settings.sizeScale, web: web)
                     displayPose = nil
                     spawnEnderBurst(at: clampedTarget, scale: settings.sizeScale)
+                    warpArrivePulse = 1.0
                     activity = .perched
                     idleTimer = 0
                     quirkCooldown = 4.5
@@ -889,7 +927,14 @@ public struct SpiderAgent: Sendable {
             if progress >= 1.0 {
                 hopOffset = 0
                 velocity = .zero
-                activity = .perched
+                if let huntId = leapHuntBugId,
+                   bugs.bugs.contains(where: { $0.id == huntId && $0.state != .consumed && $0.state != .dragged && !$0.isRejected }) {
+                    leapHuntBugId = nil
+                    activity = .hunting(bugId: huntId, wrapProgress: 0)
+                } else {
+                    leapHuntBugId = nil
+                    activity = .perched
+                }
                 idleTimer = 0
                 quirkCooldown = 4.5
             } else {
@@ -944,6 +989,7 @@ public struct SpiderAgent: Sendable {
                 displayPose = nil
                 if !isShortStrike {
                     spawnEnderBurst(at: target, scale: settings.sizeScale)
+                    warpArrivePulse = 1.0
                 }
             } else {
                 limbPosture = reduceMotion ? .normal : .leaping
@@ -1498,14 +1544,23 @@ public struct SpiderAgent: Sendable {
         case .hunting(let bugId, var wrapProgress):
             desiredSquint = 0.60
             draglineAnchor = nil
-            guard let bug = bugs.bugs.first(where: { $0.id == bugId }) else {
+            guard let bug = bugs.bugs.first(where: { $0.id == bugId }),
+                  bug.state != .dragged, bug.state != .consumed, !bug.isRejected else {
                 webZipLineEnd = nil
+                wrappingFacingAngle = nil
                 activity = .perched
                 idleTimer = 0
                 break
             }
             lookTarget = bug.position
             let realBugDist = position.distance(to: bounds.clamped(bug.position, inset: legSafeMargin))
+            if case .flying = bug.state, wrapProgress <= 0, realBugDist > 260.0 * max(0.85, settings.sizeScale) {
+                webZipLineEnd = nil
+                wrappingFacingAngle = nil
+                activity = .perched
+                idleTimer = 0
+                break
+            }
             let reachableBugPos: Vec2
             switch bug.state {
             case .flying:
@@ -1538,8 +1593,8 @@ public struct SpiderAgent: Sendable {
                 moveSmooth(to: reachableBugPos, speed: profile.sprintSpeed * 1.65, dt: dt, species: settings.species, reduceMotion: reduceMotion)
                 break
             }
-            if profile.canHop && bugDist > 42 && bugDist < 140 && !(settings.species == .suitSpider && suitVariant == .stealth) {
-                launchLeap(to: reachableBugPos, reduceMotion: reduceMotion)
+            if profile.canHop && !reduceMotion && bugDist > 42 && bugDist < 140 && !(settings.species == .suitSpider && suitVariant == .stealth) {
+                launchLeap(to: reachableBugPos, reduceMotion: reduceMotion, huntBugId: bugId)
                 break
             }
             if profile.canWebZip && bugDist > 140 && !(settings.species == .suitSpider && suitVariant == .stealth) {
@@ -1833,6 +1888,8 @@ public struct SpiderAgent: Sendable {
         let isTravelActivity: Bool
         switch activity {
         case .roaming, .silkPatrol, .webZipping, .investigating, .rappelling:
+            isTravelActivity = true
+        case .hunting(_, let wp) where wp <= 0:
             isTravelActivity = true
         case .weaving(_, _, .movingToStart), .weaving(_, _, .spinningToEnd):
             isTravelActivity = true
@@ -2319,7 +2376,14 @@ public struct SpiderAgent: Sendable {
         guard !reduceMotion else { return }
         rippleCooldown = 0.55
         if inkRipples.count < 6 {
-            inkRipples.append(InkRipple(position: position, radius: 5, maxRadius: 24, life: 0.85, maxLife: 0.85))
+            let isSeal = (variantIndex == 1)
+            inkRipples.append(InkRipple(
+                position: position,
+                radius: 5,
+                maxRadius: isSeal ? 28 : 24,
+                life: isSeal ? 1.0 : 0.85,
+                maxLife: isSeal ? 1.0 : 0.85
+            ))
         }
     }
 
@@ -2336,25 +2400,25 @@ public struct SpiderAgent: Sendable {
     }
 
     private mutating func spawnEnderBurst(at center: Vec2, scale: Double) {
-        let count = 12
-        let s = max(0.6, scale)
+        let count = 20
+        let s = max(0.65, scale)
         for i in 0..<count {
-            let angle = (Double(i) / Double(count)) * 2.0 * .pi + sin(breathPhase * 3.1 + Double(i) * 1.7) * 0.25
-            let radius = (4.0 + Double((i * 5) % 9)) * s
-            let speed = (22.0 + Double((i * 7) % 24)) * s
-            let maxLife = 0.38 + Double(i % 4) * 0.08
-            let size = (2.4 + Double(i % 3) * 0.8) * s
+            let angle = (Double(i) / Double(count)) * 2.0 * .pi + sin(breathPhase * 3.1 + Double(i) * 1.7) * 0.22
+            let radius = (4.0 + Double((i * 5) % 10)) * s
+            let speed = (48.0 + Double((i * 11) % 48)) * s
+            let maxLife = 0.56 + Double(i % 4) * 0.08
+            let size = (3.2 + Double(i % 3) * 1.1) * s
             enderParticles.append(EnderParticle(
                 position: center + Vec2.fromAngle(angle, length: radius),
-                velocity: Vec2.fromAngle(angle, length: speed) + Vec2(x: 0, y: 12.0 * s),
+                velocity: Vec2.fromAngle(angle, length: speed),
                 size: size,
                 shade: i % 3,
                 life: maxLife,
                 maxLife: maxLife
             ))
         }
-        if enderParticles.count > 36 {
-            enderParticles.removeFirst(enderParticles.count - 36)
+        if enderParticles.count > 56 {
+            enderParticles.removeFirst(enderParticles.count - 56)
         }
     }
 
@@ -2378,6 +2442,40 @@ public struct SpiderAgent: Sendable {
         dt: Double,
         reduceMotion: Bool
     ) {
+        // Ink Minimal -> Indigo Mist (variant 2): dissolves into translucent mist when cursor approaches.
+        if species == .inkMinimal && variantIndex == 2 {
+            let nearCursor = cursor.distance(to: position) < 145
+            let target: Double = nearCursor ? (reduceMotion ? 0.36 : 0.24) : 1.0
+            let rate = nearCursor ? 4.0 : 2.6
+            cloakAlpha = Math2D.lerp(cloakAlpha, target, t: min(1.0, dt * rate))
+            return
+        }
+
+        // Cyber Stealth Bot -> Carbon Crimson (variant 0): optical cloak while stalking or hunting at range.
+        if species == .mossback && variantIndex == 0 {
+            var shouldCloak = false
+            switch activity {
+            case .stalking, .fleeing:
+                shouldCloak = true
+            case .hunting(let bugId, let wrapProgress):
+                if wrapProgress <= 0,
+                   let bug = bugs.bugs.first(where: { $0.id == bugId }),
+                   position.distance(to: bug.position) > 42.0 {
+                    shouldCloak = true
+                }
+            default:
+                shouldCloak = false
+            }
+            if cursorSpeed > 220 && cursor.distance(to: position) < 150 {
+                shouldCloak = true
+            }
+            let target: Double = shouldCloak ? (reduceMotion ? 0.32 : 0.16) : 1.0
+            let rate = shouldCloak ? 4.2 : 14.0
+            cloakAlpha = Math2D.lerp(cloakAlpha, target, t: min(1.0, dt * rate))
+            return
+        }
+
+        // Origami Spider -> Gilded Crane (variant 2 / .stealth): stealth shimmer while stalking & hunting.
         guard species == .suitSpider && suitVariant == .stealth else {
             cloakAlpha = 1.0
             return

@@ -98,18 +98,7 @@ extension SpiderRenderer {
         case .gossamer:
             return isDarkMode ? (0.96, 0.85, 0.56) : (0.66, 0.50, 0.20)
         case .natural:
-            switch sim.settings.species {
-            case .inkMinimal:
-                return isDarkMode ? (0.88, 0.88, 0.88) : (0.16, 0.16, 0.16)
-            case .radioactiveOrigin:
-                return isDarkMode ? (0.92, 0.92, 0.92) : (0.40, 0.40, 0.40)
-            case .suitSpider:
-                return isDarkMode ? (0.96, 0.96, 0.96) : (0.28, 0.28, 0.28)
-            case .mossback:
-                return isDarkMode ? (0.97, 0.97, 0.97) : (0.42, 0.42, 0.42)
-            case .orbWeaver, .jumpingSpider:
-                return isDarkMode ? (0.93, 0.93, 0.93) : (0.40, 0.40, 0.40)
-            }
+            return isDarkMode ? (0.92, 0.92, 0.92) : (0.40, 0.40, 0.40)
         }
     }
 
@@ -118,11 +107,6 @@ extension SpiderRenderer {
         let opacity = sim.settings.webOpacity
         guard opacity > 0.01 else { return }
 
-        if sim.settings.species == .mossback {
-            drawMossbackWeb(sim: sim, in: ctx, isDarkMode: isDarkMode)
-            return
-        }
-
         let baseColor = silkBaseColor(for: sim, isDarkMode: isDarkMode)
         let silkType = sim.settings.silkTint
 
@@ -130,7 +114,7 @@ extension SpiderRenderer {
         let anchorAlpha = CGFloat(Math2D.clamp(opacity * 0.68, min: 0.08, max: 0.92))
         let spokeAlpha = CGFloat(Math2D.clamp(opacity * 0.58, min: 0.08, max: 0.90))
         let spiralAlpha = CGFloat(Math2D.clamp(opacity * 0.44, min: 0.08, max: 0.85))
-        let widthMult: CGFloat = (silkType == .cobweb ? 1.28 : (silkType == .gossamer ? 0.86 : 1.0)) * CGFloat(sim.settings.sizeScale)
+        let widthMult: CGFloat = (silkType == .cobweb ? 1.25 : (silkType == .gossamer ? 0.72 : 1.0)) * CGFloat(sim.settings.sizeScale)
         let spokeWidth: CGFloat = 0.85 * widthMult
         let spiralWidth = spokeWidth * 0.70
 
@@ -141,9 +125,10 @@ extension SpiderRenderer {
         let bridgePath = CGMutablePath()
         let cobwebWispPath = CGMutablePath()
         let cobwebDustPath = CGMutablePath()
+        let dewBasePath = CGMutablePath()
         let dewBodyPath = CGMutablePath()
         let dewGlintPath = CGMutablePath()
-        let gossamerGlintPath = CGMutablePath()
+        let knotPath = CGMutablePath()
 
         for i in web.strands.indices {
             let strand = web.strands[i]
@@ -169,20 +154,22 @@ extension SpiderRenderer {
 
             switch silkType {
             case .dewdrop:
-                if strand.kind == .spiral || strand.kind == .spoke {
+                // Delicate real morning micro-dew beads strung finely along spiral silk.
+                if strand.kind == .spiral {
                     let chord = a.distance(to: b)
-                    let dropCount = max(1, Int(chord / 22.0))
+                    let dropCount = max(2, Int(chord / 11.0))
                     for d in 0..<dropCount {
                         let hash = sin(Double(i) * 12.9898 + Double(d) * 78.233) * 43758.5453
                         let frac = hash - floor(hash)
-                        if frac < 0.32 { continue }
+                        if frac < 0.28 { continue }
                         let t = (Double(d) + 0.25 + frac * 0.5) / Double(dropCount)
                         let omt = 1.0 - t
                         let pt = a * (omt * omt) + ctrl * (2.0 * omt * t) + b * (t * t)
-                        let r = 1.15 + frac * 1.15
+                        let r = (0.52 + frac * 0.55) * sim.settings.sizeScale
+                        dewBasePath.addEllipse(in: CGRect(x: pt.x - r, y: pt.y - r - 0.28, width: r * 2, height: r * 2))
                         dewBodyPath.addEllipse(in: CGRect(x: pt.x - r, y: pt.y - r, width: r * 2, height: r * 2))
-                        let gr = max(0.45, r * 0.36)
-                        dewGlintPath.addEllipse(in: CGRect(x: pt.x - r * 0.32 - gr, y: pt.y + r * 0.28 - gr, width: gr * 2, height: gr * 2))
+                        let gr = max(0.22, r * 0.34)
+                        dewGlintPath.addEllipse(in: CGRect(x: pt.x - r * 0.28 - gr, y: pt.y + r * 0.24 - gr, width: gr * 2, height: gr * 2))
                     }
                 }
             case .cobweb:
@@ -194,26 +181,17 @@ extension SpiderRenderer {
                     let t = 0.35 + 0.3 * abs(sin(Double(i) * 4.3))
                     let omt = 1.0 - t
                     let pt = a * (omt * omt) + sagCtrl * (2.0 * omt * t) + b * (t * t)
-                    let r = 1.0 + 0.9 * abs(cos(Double(i) * 3.1))
-                    cobwebDustPath.addEllipse(in: CGRect(x: pt.x - r, y: pt.y - r, width: r * 2.2, height: r * 1.6))
+                    let r = 0.9 + 0.7 * abs(cos(Double(i) * 3.1))
+                    cobwebDustPath.addEllipse(in: CGRect(x: pt.x - r, y: pt.y - r, width: r * 2.1, height: r * 1.5))
                 }
             case .gossamer:
-                if strand.kind == .spiral || strand.kind == .anchor {
-                    let hash = sin(Double(i) * 19.13) * 43758.5453
-                    let frac = hash - floor(hash)
-                    if frac > 0.58 {
-                        let t = 0.2 + frac * 0.6
-                        let omt = 1.0 - t
-                        let pt = a * (omt * omt) + ctrl * (2.0 * omt * t) + b * (t * t)
-                        let r = 1.1 + frac * 0.8
-                        gossamerGlintPath.move(to: CGPoint(x: pt.x - r, y: pt.y))
-                        gossamerGlintPath.addLine(to: CGPoint(x: pt.x + r, y: pt.y))
-                        gossamerGlintPath.move(to: CGPoint(x: pt.x, y: pt.y - r))
-                        gossamerGlintPath.addLine(to: CGPoint(x: pt.x, y: pt.y + r))
-                    }
-                }
-            case .natural:
+                // Real sunlit gossamer: no fake sparkle stars; continuous grazing sunlight sheen is drawn below.
                 break
+            case .natural:
+                if strand.kind == .spiral {
+                    let kr: CGFloat = 0.85 * CGFloat(sim.settings.sizeScale)
+                    knotPath.addEllipse(in: CGRect(x: a.x - kr, y: a.y - kr, width: kr * 2, height: kr * 2))
+                }
             }
 
             let p: CGMutablePath
@@ -228,12 +206,17 @@ extension SpiderRenderer {
         }
 
         if silkType == .gossamer {
-            // Soft warm champagne sheen behind the fine golden silk.
+            // Subtle warm backlit golden-hour sheen + fine grazing highlight along silk curves.
             ctx.saveGState()
-            ctx.setStrokeColor(CGColor(srgbRed: 1.0, green: 0.86, blue: 0.46, alpha: CGFloat(opacity * 0.16)))
-            ctx.setLineWidth(spokeWidth + 1.8)
+            ctx.setStrokeColor(CGColor(srgbRed: 1.0, green: 0.88, blue: 0.56, alpha: CGFloat(opacity * 0.14)))
+            ctx.setLineWidth(spokeWidth + 1.5)
             ctx.addPath(anchorPath)
             ctx.addPath(spokePath)
+            ctx.addPath(spiralPath)
+            ctx.strokePath()
+            ctx.translateBy(x: -0.35, y: 0.35)
+            ctx.setStrokeColor(CGColor(srgbRed: 1.0, green: 0.96, blue: 0.84, alpha: CGFloat(opacity * 0.24)))
+            ctx.setLineWidth(max(0.35, spiralWidth * 0.65))
             ctx.addPath(spiralPath)
             ctx.strokePath()
             ctx.restoreGState()
@@ -315,14 +298,19 @@ extension SpiderRenderer {
             ctx.strokePath()
         }
 
+        if silkType == .natural && !knotPath.isEmpty {
+            ctx.setFillColor(CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: CGFloat(opacity * 0.55)))
+            ctx.addPath(knotPath)
+            ctx.fillPath()
+        }
+
         if silkType == .dewdrop && !dewBodyPath.isEmpty {
-            ctx.setFillColor(CGColor(srgbRed: 0.78, green: 0.94, blue: 1.0, alpha: CGFloat(opacity * 0.62)))
+            ctx.setFillColor(CGColor(srgbRed: 0.10, green: 0.14, blue: 0.18, alpha: CGFloat(opacity * 0.38)))
+            ctx.addPath(dewBasePath)
+            ctx.fillPath()
+            ctx.setFillColor(CGColor(srgbRed: 0.90, green: 0.95, blue: 0.98, alpha: CGFloat(opacity * 0.62)))
             ctx.addPath(dewBodyPath)
             ctx.fillPath()
-            ctx.setStrokeColor(CGColor(srgbRed: 0.52, green: 0.76, blue: 0.92, alpha: CGFloat(opacity * 0.42)))
-            ctx.setLineWidth(0.55)
-            ctx.addPath(dewBodyPath)
-            ctx.strokePath()
             ctx.setFillColor(CGColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: CGFloat(min(0.95, opacity * 0.95))))
             ctx.addPath(dewGlintPath)
             ctx.fillPath()
@@ -332,13 +320,6 @@ extension SpiderRenderer {
             ctx.setFillColor(CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: CGFloat(opacity * 0.38)))
             ctx.addPath(cobwebDustPath)
             ctx.fillPath()
-        }
-
-        if silkType == .gossamer && !gossamerGlintPath.isEmpty {
-            ctx.setStrokeColor(CGColor(srgbRed: 1.0, green: 0.96, blue: 0.78, alpha: CGFloat(min(0.9, opacity * 0.85))))
-            ctx.setLineWidth(0.75)
-            ctx.addPath(gossamerGlintPath)
-            ctx.strokePath()
         }
 
         // The Orb Weaver's zig-zag through the hub.
@@ -386,18 +367,7 @@ extension SpiderRenderer {
             }
         }
 
-        for molt in web.shedMolts {
-            let alpha = Math2D.clamp(molt.life / molt.maxLife, min: 0, max: 1) * 0.38
-            ctx.saveGState()
-            ctx.translateBy(x: molt.position.x, y: molt.position.y)
-            ctx.rotate(by: CGFloat(molt.heading))
-            ctx.scaleBy(x: scale, y: scale)
-            ctx.setStrokeColor(CGColor(srgbRed: 0.86, green: 0.88, blue: 0.92, alpha: CGFloat(alpha)))
-            ctx.setLineWidth(0.9)
-            ctx.strokeEllipse(in: CGRect(x: -11, y: -4.5, width: 10, height: 9))
-            ctx.strokeEllipse(in: CGRect(x: -2, y: -3.5, width: 7, height: 7))
-            ctx.restoreGState()
-        }
+        // Shed molts are intentionally not rendered (avoids stray "8" double-circle artifacts on the web).
 
         for cocoon in web.cachedCocoons {
             let fade = Math2D.clamp(cocoon.life / 30.0, min: 0.2, max: 1.0)
@@ -474,12 +444,6 @@ extension SpiderRenderer {
         let opacity = sim.settings.webOpacity
         guard opacity > 0.01 else { return }
 
-        if sim.settings.species == .mossback {
-            drawMossbackLiveWeb(sim: sim, in: ctx, isDarkMode: isDarkMode)
-            drawIrradiatedWebStrands(sim: sim, in: ctx)
-            return
-        }
-
         let baseColor = silkBaseColor(for: sim, isDarkMode: isDarkMode)
         let spokeWidth: CGFloat = 0.85 * CGFloat(sim.settings.sizeScale)
         let spiralWidth = spokeWidth * 0.70
@@ -512,8 +476,6 @@ extension SpiderRenderer {
             ctx.strokePath()
         }
 
-        drawIrradiatedWebStrands(sim: sim, in: ctx)
-
         for thread in web.danglingThreads {
             guard thread.anchorNode < web.nodes.count else { continue }
             let anchor = web.nodes[thread.anchorNode].position
@@ -535,72 +497,7 @@ extension SpiderRenderer {
         }
     }
 
-    /// Softly lights up web strands right underneath any active Radioactive Origin spider.
-    private static func drawIrradiatedWebStrands(sim: WorldSimulation, in ctx: CGContext) {
-        var sources: [(pos: Vec2, radius: Double, rgb: (r: CGFloat, g: CGFloat, b: CGFloat))] = []
-        if sim.settings.species == .radioactiveOrigin {
-            let custom = sim.primaryCustomId.flatMap { CustomSpiderPreset.resolve(id: $0, in: sim.settings.customSpiders) }
-            let r = (40.0 + sim.spider.bioPulse * 14.0) * max(0.75, sim.settings.sizeScale)
-            sources.append((sim.spider.position, r, radioactiveGlowRGB(custom: custom)))
-        }
-        for comp in sim.companions where comp.species == .radioactiveOrigin {
-            let custom = comp.customId.flatMap { CustomSpiderPreset.resolve(id: $0, in: sim.settings.customSpiders) }
-            let r = (40.0 + comp.agent.bioPulse * 14.0) * max(0.75, sim.settings.sizeScale * comp.agent.scaleMultiplier)
-            sources.append((comp.agent.position, r, radioactiveGlowRGB(custom: custom)))
-        }
-        guard !sources.isEmpty else { return }
-
-        let web = sim.web
-        ctx.saveGState()
-        for strand in web.strands where strand.isActive {
-            let a = web.nodes[strand.a].position
-            let b = web.nodes[strand.b].position
-            let mid = Vec2(x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5)
-
-            var bestGlow = 0.0
-            var bestRGB: (r: CGFloat, g: CGFloat, b: CGFloat) = (0.16, 0.88, 1.0)
-            for src in sources {
-                let d = min(mid.distance(to: src.pos), min(a.distance(to: src.pos), b.distance(to: src.pos)))
-                if d < src.radius {
-                    let g = pow(1.0 - d / src.radius, 1.75)
-                    if g > bestGlow {
-                        bestGlow = g
-                        bestRGB = src.rgb
-                    }
-                }
-            }
-            guard bestGlow > 0.06 else { continue }
-
-            let ctrl = web.controlPoint(for: strand)
-            let path = CGMutablePath()
-            path.move(to: CGPoint(x: a.x, y: a.y))
-            path.addQuadCurve(to: CGPoint(x: b.x, y: b.y), control: CGPoint(x: ctrl.x, y: ctrl.y))
-
-            let g = CGFloat(bestGlow)
-            ctx.setStrokeColor(CGColor(srgbRed: bestRGB.r, green: bestRGB.g, blue: bestRGB.b, alpha: g * 0.12))
-            ctx.setLineWidth(2.2)
-            ctx.addPath(path)
-            ctx.strokePath()
-
-            ctx.setStrokeColor(CGColor(
-                srgbRed: min(1.0, bestRGB.r + (1.0 - bestRGB.r) * 0.45),
-                green: min(1.0, bestRGB.g + (1.0 - bestRGB.g) * 0.45),
-                blue: min(1.0, bestRGB.b + (1.0 - bestRGB.b) * 0.45),
-                alpha: g * 0.38
-            ))
-            ctx.setLineWidth(0.85)
-            ctx.addPath(path)
-            ctx.strokePath()
-        }
-        ctx.restoreGState()
-    }
-
     static func drawSilkLine(from a: Vec2, to b: Vec2, sim: WorldSimulation, isDarkMode: Bool, in ctx: CGContext) {
-        if sim.settings.species == .mossback {
-            drawMossbackSilkLine(from: a, to: b, sim: sim, isDarkMode: isDarkMode, in: ctx)
-            return
-        }
-
         let baseColor = silkBaseColor(for: sim, isDarkMode: isDarkMode)
         let alpha = CGFloat(Math2D.clamp(sim.settings.webOpacity * 0.62, min: 0.16, max: 0.88))
         ctx.setStrokeColor(CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: alpha))
@@ -791,23 +688,7 @@ extension SpiderRenderer {
             )
         }
 
-        // Molts are bodies rather than silk, so retain their smooth rendering.
-        let scale = CGFloat(sim.settings.sizeScale)
-        ctx.saveGState()
-        ctx.setShouldAntialias(true)
-        for molt in web.shedMolts {
-            let alpha = Math2D.clamp(molt.life / molt.maxLife, min: 0, max: 1) * 0.38
-            ctx.saveGState()
-            ctx.translateBy(x: molt.position.x, y: molt.position.y)
-            ctx.rotate(by: CGFloat(molt.heading))
-            ctx.scaleBy(x: scale, y: scale)
-            ctx.setStrokeColor(CGColor(srgbRed: 0.86, green: 0.88, blue: 0.92, alpha: CGFloat(alpha)))
-            ctx.setLineWidth(0.9)
-            ctx.strokeEllipse(in: CGRect(x: -11, y: -4.5, width: 10, height: 9))
-            ctx.strokeEllipse(in: CGRect(x: -2, y: -3.5, width: 7, height: 7))
-            ctx.restoreGState()
-        }
-        ctx.restoreGState()
+        // Molts are not rendered.
 
         for cocoon in web.cachedCocoons {
             let fade = Math2D.clamp(cocoon.life / 30.0, min: 0.2, max: 1.0)

@@ -11,7 +11,14 @@ struct MenuPopoverView: View {
     @FocusState private var isBugIntervalFocused: Bool
 
     private let menuWidth: CGFloat = 324
-    private let menuHeight: CGFloat = 368
+    private let menuHeight: CGFloat = 414
+
+    private var isLowRes: Bool { viewModel.settings.lowResMode }
+    private var uiCornerRadius: CGFloat { isLowRes ? 0 : 10 }
+    private var uiInnerRadius: CGFloat { isLowRes ? 0 : 8 }
+    private var uiPillRadius: CGFloat { isLowRes ? 0 : 5 }
+    private var uiAccent: Color { isLowRes ? Color(red: 0.24, green: 0.90, blue: 0.56) : Color.accentColor }
+    private var uiFontDesign: Font.Design { isLowRes ? .monospaced : .default }
 
     var body: some View {
         ZStack {
@@ -25,6 +32,18 @@ struct MenuPopoverView: View {
         }
         .animation(.easeOut(duration: 0.16), value: showingSettings)
         .frame(width: menuWidth, height: menuHeight)
+        .overlay(alignment: .topLeading) { if isLowRes { pixelCornerTick } }
+        .overlay(alignment: .topTrailing) { if isLowRes { pixelCornerTick } }
+        .overlay(alignment: .bottomLeading) { if isLowRes { pixelCornerTick } }
+        .overlay(alignment: .bottomTrailing) { if isLowRes { pixelCornerTick } }
+        .overlay {
+            if isLowRes {
+                Rectangle()
+                    .stroke(Color.primary.opacity(0.22), lineWidth: 1.5)
+                    .allowsHitTesting(false)
+            }
+        }
+        .fontDesign(uiFontDesign)
         .onAppear {
             launchAtLogin = MacOSSystemBridge.isLaunchAtLoginEnabled
             bugIntervalText = "\(Int(viewModel.settings.ambientBugInterval.rounded()))"
@@ -34,6 +53,14 @@ struct MenuPopoverView: View {
                 bugIntervalText = "\(Int(viewModel.settings.ambientBugInterval.rounded()))"
             } else {
                 commitBugInterval()
+            }
+        }
+        .onChange(of: viewModel.selectedColonyIndex) { _, _ in
+            activePickerSlot = nil
+        }
+        .onChange(of: viewModel.hasSecondColony) { _, hasSecond in
+            if !hasSecond {
+                activePickerSlot = nil
             }
         }
     }
@@ -55,19 +82,66 @@ struct MenuPopoverView: View {
 
     private var colonyCard: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("Colony")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                if viewModel.stats.bugsCaught > 0 {
-                    Text("\(viewModel.stats.bugsCaught) caught")
-                        .font(.system(size: 10).monospacedDigit())
-                        .foregroundStyle(.tertiary)
+            HStack(spacing: 6) {
+                if viewModel.hasSecondColony {
+                    HStack(spacing: 3) {
+                        colonyTabPill(title: "Colony 1", index: 0)
+                        colonyTabPill(title: "Colony 2", index: 1)
+                    }
+                    Spacer()
+                    Button {
+                        activePickerSlot = nil
+                        viewModel.removeSecondColony()
+                    } label: {
+                        HStack(spacing: 3) {
+                            Image(systemName: "minus.circle")
+                                .font(.system(size: 10, weight: .medium))
+                            Text("Remove 2nd")
+                                .font(.system(size: 10, weight: .medium))
+                        }
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 6)
+                        .frame(height: 20)
+                        .background(
+                            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                .fill(Color.primary.opacity(0.06))
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .help("Remove second colony")
                 } else {
-                    Text("Tap slot to swap")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.tertiary)
+                    Text("Colony")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                    if viewModel.stats.bugsCaught > 0 {
+                        Text("· \(viewModel.stats.bugsCaught) caught")
+                            .font(.system(size: 10).monospacedDigit())
+                            .foregroundStyle(.tertiary)
+                    }
+                    Spacer()
+                    Button {
+                        activePickerSlot = nil
+                        viewModel.addSecondColony()
+                    } label: {
+                        HStack(spacing: 3) {
+                            Image(systemName: "plus")
+                                .font(.system(size: 9.5, weight: .semibold))
+                            Text("2nd Colony")
+                                .font(.system(size: 10, weight: .medium))
+                        }
+                        .foregroundStyle(viewModel.canAddSecondColony ? Color.primary : Color.secondary.opacity(0.45))
+                        .padding(.horizontal, 7)
+                        .frame(height: 20)
+                        .background(
+                            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                .fill(Color.primary.opacity(viewModel.canAddSecondColony ? 0.08 : 0.035))
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!viewModel.canAddSecondColony)
+                    .help(viewModel.canAddSecondColony
+                          ? "Add a second independent spider colony"
+                          : "Switch Area from Full/All (or connect a 2nd monitor) to add a 2nd colony")
                 }
             }
 
@@ -81,74 +155,111 @@ struct MenuPopoverView: View {
         .background(bentoCardBackground)
     }
 
+    private func colonyTabPill(title: String, index: Int) -> some View {
+        let selected = viewModel.selectedColonyIndex == index
+        return Button {
+            activePickerSlot = nil
+            viewModel.selectedColonyIndex = index
+        } label: {
+            Text(title)
+                .font(.system(size: 10.5, weight: selected ? .semibold : .medium))
+                .foregroundStyle(selected ? Color.white : Color.secondary)
+                .padding(.horizontal, 8)
+                .frame(height: 20)
+                .background(
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .fill(selected ? Color.accentColor : Color.primary.opacity(0.06))
+                )
+        }
+        .buttonStyle(.plain)
+    }
+
     private func colonySlotButton(_ index: Int) -> some View {
-        let roster = viewModel.settings.activeRoster
+        let roster = viewModel.activeRoster
         let isFilled = roster.indices.contains(index)
         let isPicking = activePickerSlot == index
 
-        return Button {
-            activePickerSlot = (activePickerSlot == index) ? nil : index
-        } label: {
-            if isFilled {
-                let slot = roster[index]
-                let custom = slot.resolvedCustom(in: viewModel.settings.customSpiders)
-                let species = slot.resolvedSpecies(in: viewModel.settings.customSpiders)
-                let title = custom?.name ?? species.displayName
-                let subtitle = custom != nil ? species.displayName : "Classic"
+        return ZStack(alignment: .topTrailing) {
+            Button {
+                activePickerSlot = (activePickerSlot == index) ? nil : index
+            } label: {
+                if isFilled {
+                    let slot = roster[index]
+                    let custom = slot.resolvedCustom(in: viewModel.settings.customSpiders)
+                    let species = slot.resolvedSpecies(in: viewModel.settings.customSpiders)
+                    let title = custom?.name ?? species.classicVariantName
+                    let subtitle = species.displayName
 
-                VStack(spacing: 2) {
-                    SpiderMiniIcon(species: species, custom: custom)
-                        .equatable()
-                        .frame(width: 18, height: 18)
-                        .scaleEffect(1.25)
-                    Text(title)
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                    Text(subtitle)
-                        .font(.system(size: 9))
-                        .foregroundStyle(.tertiary)
-                        .lineLimit(1)
+                    VStack(spacing: 2) {
+                        SpiderMiniIcon(species: species, custom: custom, lowRes: isLowRes)
+                            .equatable()
+                            .frame(width: 18, height: 18)
+                            .scaleEffect(1.25)
+                        Text(title)
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                        Text(subtitle)
+                            .font(.system(size: 9))
+                            .foregroundStyle(.tertiary)
+                            .lineLimit(1)
+                    }
+                    .padding(.horizontal, 4)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 54)
+                    .background(
+                        RoundedRectangle(cornerRadius: uiInnerRadius, style: .continuous)
+                            .fill(Color.primary.opacity(isPicking ? 0.12 : 0.065))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: uiInnerRadius, style: .continuous)
+                            .stroke(isPicking ? uiAccent : Color.primary.opacity(isLowRes ? 0.16 : 0.08), lineWidth: isPicking ? 1.4 : (isLowRes ? 1.0 : 0.7))
+                    )
+                    .contentShape(Rectangle())
+                } else {
+                    VStack(spacing: 2) {
+                        Image(systemName: "plus")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(.tertiary)
+                        Text("Add")
+                            .font(.system(size: 9.5))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 54)
+                    .background(
+                        RoundedRectangle(cornerRadius: uiInnerRadius, style: .continuous)
+                            .fill(Color.primary.opacity(isPicking ? 0.08 : 0.03))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: uiInnerRadius, style: .continuous)
+                            .strokeBorder(
+                                isPicking ? uiAccent : Color.primary.opacity(0.20),
+                                style: StrokeStyle(lineWidth: isPicking ? 1.4 : 1, dash: (isPicking || isLowRes) ? [] : [3, 3])
+                            )
+                    )
+                    .contentShape(Rectangle())
                 }
-                .padding(.horizontal, 4)
-                .frame(maxWidth: .infinity)
-                .frame(height: 54)
-                .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(Color.primary.opacity(isPicking ? 0.12 : 0.065))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .stroke(isPicking ? Color.accentColor : Color.primary.opacity(0.08), lineWidth: isPicking ? 1.4 : 0.7)
-                )
-                .contentShape(Rectangle())
-            } else {
-                VStack(spacing: 2) {
-                    Image(systemName: "plus")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.tertiary)
-                    Text("Add")
-                        .font(.system(size: 9.5))
-                        .foregroundStyle(.tertiary)
+            }
+            .buttonStyle(.plain)
+
+            if isFilled {
+                Button {
+                    if activePickerSlot == index { activePickerSlot = nil }
+                    viewModel.removeSlot(at: index)
+                } label: {
+                    Image(systemName: "minus.circle.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(.white, Color.secondary.opacity(0.75))
+                        .padding(3)
+                        .contentShape(Rectangle())
                 }
-                .frame(maxWidth: .infinity)
-                .frame(height: 54)
-                .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(Color.primary.opacity(isPicking ? 0.08 : 0.03))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(
-                            isPicking ? Color.accentColor : Color.primary.opacity(0.20),
-                            style: StrokeStyle(lineWidth: isPicking ? 1.4 : 1, dash: isPicking ? [] : [3, 3])
-                        )
-                )
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .help("Remove spider")
             }
         }
-        .buttonStyle(.plain)
         .popover(isPresented: Binding(
             get: { activePickerSlot == index },
             set: { open in
@@ -166,7 +277,7 @@ struct MenuPopoverView: View {
             // Split Spawn Bug pill: tap left for random bug, tap chevron for specific bug.
             HStack(spacing: 0) {
                 Button {
-                    viewModel.onSpawnBug?(nil)
+                    viewModel.onSpawnBug?(nil, viewModel.selectedColonyIndex)
                 } label: {
                     HStack(spacing: 5) {
                         Image(systemName: "ant")
@@ -190,11 +301,11 @@ struct MenuPopoverView: View {
                         .frame(width: 26, height: 28)
 
                     Menu {
-                        Button("Random Bug") { viewModel.onSpawnBug?(nil) }
+                        Button("Random Bug") { viewModel.onSpawnBug?(nil, viewModel.selectedColonyIndex) }
                         Divider()
                         ForEach(BugKind.allCases) { kind in
                             Button(kind.displayName) {
-                                viewModel.onSpawnBug?(kind)
+                                viewModel.onSpawnBug?(kind, viewModel.selectedColonyIndex)
                             }
                         }
                     } label: {
@@ -240,29 +351,70 @@ struct MenuPopoverView: View {
 
     private var webCard: some View {
         VStack(spacing: 10) {
-            // Header + 4 inline corner arrows
-            HStack {
-                Text("Web")
+            // Header + Display pill (when 2+ monitors & Colony 2) + 4 inline corner arrows
+            HStack(spacing: 6) {
+                Text(viewModel.hasSecondColony ? "Web \(viewModel.selectedColonyIndex + 1)" : "Web")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.secondary)
+
+                if viewModel.isEditingSecondary && viewModel.monitorCount >= 2 {
+                    Menu {
+                        ForEach(0..<viewModel.monitorCount, id: \.self) { idx in
+                            let blocked = (idx == 0 && viewModel.settings.territorySpan == .fullTop)
+                            Button {
+                                viewModel.setSecondaryDisplayIndex(idx)
+                            } label: {
+                                if viewModel.activeDisplayIndex == idx {
+                                    Label("Display \(idx + 1)", systemImage: "checkmark")
+                                } else {
+                                    Text("Display \(idx + 1)")
+                                }
+                            }
+                            .disabled(blocked)
+                        }
+                    } label: {
+                        HStack(spacing: 3) {
+                            Image(systemName: "display")
+                                .font(.system(size: 9))
+                            Text("Display \(viewModel.activeDisplayIndex + 1)")
+                                .font(.system(size: 10, weight: .medium))
+                        }
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 6)
+                        .frame(height: 20)
+                        .background(
+                            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                .fill(Color.primary.opacity(0.07))
+                        )
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                }
+
                 Spacer()
                 HStack(spacing: 4) {
+                    let occupiedByOther = viewModel.occupiedCornerByOtherColony
                     ForEach(HomeCorner.allCases) { corner in
-                        let selected = viewModel.settings.homeCorner == corner
+                        let selected = viewModel.activeHomeCorner == corner
+                        let isOther = occupiedByOther == corner
                         Button {
-                            viewModel.update { $0.homeCorner = corner }
+                            viewModel.setActiveCorner(corner)
                         } label: {
                             Image(systemName: cornerSymbol(corner))
                                 .font(.system(size: 9.5, weight: .semibold))
                                 .frame(width: 24, height: 20)
                                 .background(
                                     RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                        .fill(selected ? Color.accentColor : Color.primary.opacity(0.07))
+                                        .fill(selected ? Color.accentColor : Color.primary.opacity(isOther ? 0.03 : 0.07))
                                 )
-                                .foregroundStyle(selected ? Color.white : Color.primary)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                        .stroke(isOther ? Color.primary.opacity(0.18) : Color.clear, style: StrokeStyle(lineWidth: 0.7, dash: [2, 2]))
+                                )
+                                .foregroundStyle(selected ? Color.white : (isOther ? Color.secondary : Color.primary))
                         }
                         .buttonStyle(.plain)
-                        .help(corner.displayName)
+                        .help(isOther ? "\(corner.displayName) (swap with other colony)" : corner.displayName)
                         .accessibilityLabel(corner.displayName)
                     }
                 }
@@ -271,13 +423,13 @@ struct MenuPopoverView: View {
             // Area & Silk dropdown pills — visual SwiftUI pill + transparent native Menu overlay for exact alignment.
             HStack(spacing: 8) {
                 ZStack {
-                    dropdownPill(label: "Area", value: shortSpanName(viewModel.settings.territorySpan))
+                    dropdownPill(label: "Area", value: shortSpanName(viewModel.activeTerritorySpan))
                     Menu {
-                        ForEach(TerritorySpan.allCases) { span in
+                        ForEach(viewModel.allowedSpansForActiveColony) { span in
                             Button {
-                                viewModel.update { $0.territorySpan = span }
+                                viewModel.setActiveTerritorySpan(span)
                             } label: {
-                                if viewModel.settings.territorySpan == span {
+                                if viewModel.activeTerritorySpan == span {
                                     Label(span.displayName, systemImage: "checkmark")
                                 } else {
                                     Text(span.displayName)
@@ -296,13 +448,13 @@ struct MenuPopoverView: View {
                 .frame(height: 26)
 
                 ZStack {
-                    dropdownPill(label: "Silk", value: viewModel.settings.silkTint.displayName)
+                    dropdownPill(label: "Silk", value: viewModel.activeSilkTint.displayName)
                     Menu {
                         ForEach(SilkTint.allCases) { tint in
                             Button {
-                                viewModel.update(animated: false) { $0.silkTint = tint }
+                                viewModel.setActiveSilkTint(tint)
                             } label: {
-                                if viewModel.settings.silkTint == tint {
+                                if viewModel.activeSilkTint == tint {
                                     Label(tint.displayName, systemImage: "checkmark")
                                 } else {
                                     Text(tint.displayName)
@@ -331,7 +483,7 @@ struct MenuPopoverView: View {
                 HStack(spacing: 4) {
                     ForEach([(0.0, "0%"), (0.25, "25%"), (0.5, "50%"), (1.0, "100%")], id: \.1) { frac, label in
                         Button {
-                            viewModel.onSetWebFill?(frac)
+                            viewModel.onSetWebFill?(frac, viewModel.selectedColonyIndex)
                         } label: {
                             Text(label)
                                 .font(.system(size: 10.5, weight: .medium))
@@ -349,15 +501,25 @@ struct MenuPopoverView: View {
 
             // Size slider + live readout
             HStack(spacing: 8) {
-                Text("Size")
-                    .font(.system(size: 11.5))
+                Text(isLowRes ? "SIZE" : "Size")
+                    .font(.system(size: isLowRes ? 10 : 11.5))
                     .foregroundStyle(.secondary)
                     .frame(width: 46, alignment: .leading)
-                Slider(value: Binding(
-                    get: { viewModel.settings.sizeScale },
-                    set: { v in viewModel.update(animated: false) { $0.sizeScale = v } }
-                ), in: 0.5...1.5)
-                .controlSize(.mini)
+                if isLowRes {
+                    pixelSegmentedSlider(
+                        value: Binding(
+                            get: { viewModel.settings.sizeScale },
+                            set: { v in viewModel.update(animated: false) { $0.sizeScale = v } }
+                        ),
+                        range: 0.5...1.5
+                    )
+                } else {
+                    Slider(value: Binding(
+                        get: { viewModel.settings.sizeScale },
+                        set: { v in viewModel.update(animated: false) { $0.sizeScale = v } }
+                    ), in: 0.5...1.5)
+                    .controlSize(.mini)
+                }
                 Text(String(format: "%.1f×", viewModel.settings.sizeScale))
                     .font(.system(size: 10.5).monospacedDigit())
                     .foregroundStyle(.tertiary)
@@ -366,20 +528,68 @@ struct MenuPopoverView: View {
 
             // Opacity slider + live readout
             HStack(spacing: 8) {
-                Text("Opacity")
-                    .font(.system(size: 11.5))
+                Text(isLowRes ? "OPAC" : "Opacity")
+                    .font(.system(size: isLowRes ? 10 : 11.5))
                     .foregroundStyle(.secondary)
                     .frame(width: 46, alignment: .leading)
-                Slider(value: Binding(
-                    get: { viewModel.settings.webOpacity },
-                    set: { v in viewModel.update(animated: false) { $0.webOpacity = v } }
-                ), in: 0.15...1.0)
-                .controlSize(.mini)
+                if isLowRes {
+                    pixelSegmentedSlider(
+                        value: Binding(
+                            get: { viewModel.settings.webOpacity },
+                            set: { v in viewModel.update(animated: false) { $0.webOpacity = v } }
+                        ),
+                        range: 0.15...1.0
+                    )
+                } else {
+                    Slider(value: Binding(
+                        get: { viewModel.settings.webOpacity },
+                        set: { v in viewModel.update(animated: false) { $0.webOpacity = v } }
+                    ), in: 0.15...1.0)
+                    .controlSize(.mini)
+                }
                 Text("\(Int((viewModel.settings.webOpacity * 100).rounded()))%")
                     .font(.system(size: 10.5).monospacedDigit())
                     .foregroundStyle(.tertiary)
                     .frame(width: 32, alignment: .trailing)
             }
+
+            // 1-Click Low-Res Pixel Mode Bar
+            Button {
+                viewModel.update { $0.lowResMode.toggle() }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "square.grid.3x3.fill")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(isLowRes ? uiAccent : .secondary)
+                    Text(isLowRes ? "LOW-RES PIXEL MODE" : "Low-Res Pixel Mode")
+                        .font(.system(size: isLowRes ? 10 : 11, weight: .semibold))
+                        .foregroundStyle(isLowRes ? uiAccent : .primary)
+                    Spacer()
+                    ZStack(alignment: isLowRes ? .trailing : .leading) {
+                        RoundedRectangle(cornerRadius: isLowRes ? 0 : 7, style: .continuous)
+                            .fill(isLowRes ? uiAccent : Color.primary.opacity(0.16))
+                            .frame(width: 28, height: 14)
+                        RoundedRectangle(cornerRadius: isLowRes ? 0 : 5, style: .continuous)
+                            .fill(isLowRes ? Color.black.opacity(0.85) : Color.white)
+                            .frame(width: 10, height: 10)
+                            .padding(2)
+                    }
+                }
+                .padding(.horizontal, 8)
+                .frame(height: 26)
+                .background(
+                    RoundedRectangle(cornerRadius: uiPillRadius, style: .continuous)
+                        .fill(isLowRes ? uiAccent.opacity(0.10) : Color.primary.opacity(0.055))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: uiPillRadius, style: .continuous)
+                        .stroke(isLowRes ? uiAccent.opacity(0.85) : Color.primary.opacity(0.08), lineWidth: isLowRes ? 1.1 : 0.7)
+                )
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Toggle retro voxel spiders, pixel webs, 16-bit bugs & pixel UI")
+        .accessibilityLabel("Low-Res Mode")
         }
         .padding(10)
         .background(bentoCardBackground)
@@ -453,9 +663,9 @@ struct MenuPopoverView: View {
     // MARK: - Window 2: Colony Slot Picker Popup (Draft B Visual 2×3 Grid)
 
     private func slotPickerPopover(for index: Int) -> some View {
-        let roster = viewModel.settings.activeRoster
+        let roster = viewModel.activeRoster
         let currentSlot: SpiderSlot? = roster.indices.contains(index) ? roster[index] : nil
-        let canRemove = roster.count > 1 && currentSlot != nil
+        let canRemove = currentSlot != nil
         let columns = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
 
         return VStack(alignment: .leading, spacing: 10) {
@@ -494,7 +704,7 @@ struct MenuPopoverView: View {
                                 activePickerSlot = nil
                             } label: {
                                 HStack(spacing: 5) {
-                                    SpiderMiniIcon(species: preset.behaviorSpecies, custom: preset)
+                                    SpiderMiniIcon(species: preset.behaviorSpecies, custom: preset, lowRes: isLowRes)
                                         .equatable()
                                         .frame(width: 16, height: 16)
                                     Text(preset.name)
@@ -554,7 +764,7 @@ struct MenuPopoverView: View {
                 activePickerSlot = nil
             } label: {
                 VStack(spacing: 3) {
-                    SpiderMiniIcon(species: species, custom: previewCustom)
+                    SpiderMiniIcon(species: species, custom: previewCustom, lowRes: isLowRes)
                         .equatable()
                         .frame(width: 20, height: 20)
                         .scaleEffect(1.2)
@@ -863,12 +1073,40 @@ struct MenuPopoverView: View {
     // MARK: - Helpers
 
     private var bentoCardBackground: some View {
-        RoundedRectangle(cornerRadius: 10, style: .continuous)
-            .fill(Color.primary.opacity(0.045))
+        RoundedRectangle(cornerRadius: uiCornerRadius, style: .continuous)
+            .fill(Color.primary.opacity(isLowRes ? 0.065 : 0.045))
             .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .stroke(Color.primary.opacity(0.08), lineWidth: 0.7)
+                RoundedRectangle(cornerRadius: uiCornerRadius, style: .continuous)
+                    .stroke(Color.primary.opacity(isLowRes ? 0.18 : 0.08), lineWidth: isLowRes ? 1.2 : 0.7)
             )
+    }
+
+    private var pixelCornerTick: some View {
+        Rectangle()
+            .fill(uiAccent)
+            .frame(width: 5, height: 5)
+            .allowsHitTesting(false)
+    }
+
+    private func pixelSegmentedSlider(value: Binding<Double>, range: ClosedRange<Double>) -> some View {
+        let segments = 10
+        let frac = (value.wrappedValue - range.lowerBound) / max(0.0001, range.upperBound - range.lowerBound)
+        return HStack(spacing: 3) {
+            ForEach(0..<segments, id: \.self) { idx in
+                let threshold = Double(idx) / Double(segments - 1)
+                let filled = frac + 0.04 >= threshold
+                Button {
+                    let target = range.lowerBound + threshold * (range.upperBound - range.lowerBound)
+                    value.wrappedValue = min(range.upperBound, max(range.lowerBound, target))
+                } label: {
+                    Rectangle()
+                        .fill(filled ? uiAccent : Color.primary.opacity(0.14))
+                        .frame(height: 8)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .frame(maxWidth: .infinity)
     }
 
     private func shortSpanName(_ span: TerritorySpan) -> String {
@@ -912,6 +1150,7 @@ struct MenuPopoverView: View {
                 .toggleStyle(.switch)
                 .labelsHidden()
                 .controlSize(.mini)
+                .accessibilityLabel(label)
         }
         .frame(height: 17)
     }

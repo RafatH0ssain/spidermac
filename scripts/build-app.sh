@@ -61,12 +61,16 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
   <string>$VERSION</string>
   <key>CFBundleVersion</key>
   <string>$(git -C "$ROOT_DIR" rev-list --count HEAD 2>/dev/null || echo 1)</string>
+  <key>LSApplicationCategoryType</key>
+  <string>public.app-category.entertainment</string>
   <key>LSMinimumSystemVersion</key>
   <string>14.0</string>
   <key>LSUIElement</key>
   <true/>
   <key>NSHighResolutionCapable</key>
   <true/>
+  <key>NSHumanReadableCopyright</key>
+  <string>Copyright © 2026 SpiderMac. All rights reserved.</string>
 </dict>
 </plist>
 EOF

@@ -3,7 +3,7 @@ import AppKit
 import ImageIO
 import UniformTypeIdentifiers
 
-/// Draws the app icon, so there is no binary in the repo.
+/// Draws the L3 Apple Minimal Drop app icon so there is no binary in the repo.
 let args = CommandLine.arguments
 guard args.count >= 2 else {
     fputs("Usage: make-icon.swift <output-iconset-dir>\n", stderr)
@@ -38,77 +38,74 @@ for (px, filename) in sizes {
         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
     ) else { continue }
 
-    // Background
+    // Matte-graphite Apple-native squircle
     let inset = s * 0.08
     let rect = CGRect(x: inset, y: inset, width: s - inset * 2, height: s - inset * 2)
     let cornerR = rect.width * 0.225
     let bgPath = CGPath(roundedRect: rect, cornerWidth: cornerR, cornerHeight: cornerR, transform: nil)
+    ctx.saveGState()
     ctx.addPath(bgPath)
     ctx.clip()
 
     let grad = CGGradient(
         colorsSpace: cs,
         colors: [
-            CGColor(srgbRed: 0.14, green: 0.16, blue: 0.22, alpha: 1.0),
-            CGColor(srgbRed: 0.06, green: 0.07, blue: 0.10, alpha: 1.0)
+            CGColor(srgbRed: 0.21, green: 0.23, blue: 0.27, alpha: 1.0),
+            CGColor(srgbRed: 0.10, green: 0.11, blue: 0.14, alpha: 1.0)
         ] as CFArray,
         locations: [0.0, 1.0]
     )!
-    ctx.drawLinearGradient(grad, start: CGPoint(x: s * 0.5, y: s), end: CGPoint(x: s * 0.5, y: 0), options: [])
+    ctx.drawLinearGradient(grad, start: CGPoint(x: rect.midX, y: rect.maxY), end: CGPoint(x: rect.midX, y: rect.minY), options: [])
 
-    // Web in the top-right corner
-    ctx.setStrokeColor(CGColor(srgbRed: 0.85, green: 0.90, blue: 0.98, alpha: 0.22))
-    ctx.setLineWidth(max(1.0, s * 0.008))
-    let webOrigin = CGPoint(x: rect.maxX, y: rect.maxY)
-    for i in 0..<5 {
-        let ang = CGFloat.pi + CGFloat(i) * (CGFloat.pi * 0.5 / 4.0)
-        ctx.beginPath()
-        ctx.move(to: webOrigin)
-        ctx.addLine(to: CGPoint(x: webOrigin.x + cos(ang) * rect.width * 0.85, y: webOrigin.y + sin(ang) * rect.height * 0.85))
-        ctx.strokePath()
-    }
-    for rFrac in [0.25, 0.48, 0.72] as [CGFloat] {
-        ctx.beginPath()
-        ctx.addArc(center: webOrigin, radius: rect.width * rFrac, startAngle: .pi, endAngle: 1.5 * .pi, clockwise: false)
-        ctx.strokePath()
-    }
+    // Single crisp vertical silk thread descending from top edge
+    let cx = rect.midX
+    let cy = rect.midY
+    ctx.setStrokeColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.56))
+    ctx.setLineWidth(max(1.0, rect.width * 0.011))
+    ctx.beginPath()
+    ctx.move(to: CGPoint(x: cx, y: rect.maxY))
+    ctx.addLine(to: CGPoint(x: cx, y: cy - rect.height * 0.04))
+    ctx.strokePath()
 
-    // Spider
-    let cx = s * 0.5, cy = s * 0.49
-    ctx.setStrokeColor(CGColor(srgbRed: 0.94, green: 0.95, blue: 0.98, alpha: 0.96))
+    // Crisp white descending spider silhouette
+    ctx.saveGState()
+    ctx.translateBy(x: cx, y: cy - rect.height * 0.05)
+    ctx.rotate(by: .pi)
+    let u = rect.width / 96.0
+    let legPairs: [(CGFloat, CGFloat, CGFloat, CGFloat, CGFloat, CGFloat)] = [
+        (3.5, 4.0, 14.0, 17.5, 22.0, 26.5),
+        (4.0, 1.5, 19.5, 8.5, 29.0, 11.5),
+        (4.0, -2.0, 20.0, -7.5, 29.5, -12.5),
+        (3.2, -5.0, 15.5, -18.5, 22.5, -29.0)
+    ]
     ctx.setLineCap(.round)
     ctx.setLineJoin(.round)
-    ctx.setLineWidth(max(1.2, s * 0.032))
-
-    let legPairs: [(CGFloat, CGFloat, CGFloat, CGFloat)] = [
-        (0.05, 0.17, 0.23, 0.26),
-        (0.01, 0.06, 0.27, 0.09),
-        (-0.04, -0.06, 0.26, -0.10),
-        (-0.09, -0.18, 0.21, -0.27)
-    ]
-    for side in [-1.0, 1.0] as [CGFloat] {
-        for (hy, ky, fx, fy) in legPairs {
+    ctx.setStrokeColor(CGColor(srgbRed: 0.94, green: 0.95, blue: 0.98, alpha: 0.96))
+    for side in [-1.0 as CGFloat, 1.0 as CGFloat] {
+        for (hx, hy, kx, ky, fx, fy) in legPairs {
+            ctx.setLineWidth(max(1.2, 3.2 * u))
             ctx.beginPath()
-            ctx.move(to: CGPoint(x: cx + side * s * 0.05, y: cy + hy * s))
-            ctx.addLine(to: CGPoint(x: cx + side * fx * 0.62 * s, y: cy + ky * s))
-            ctx.addLine(to: CGPoint(x: cx + side * fx * s, y: cy + fy * s))
+            ctx.move(to: CGPoint(x: side * hx * u, y: hy * u))
+            ctx.addLine(to: CGPoint(x: side * kx * u, y: ky * u))
+            ctx.strokePath()
+            ctx.setLineWidth(max(0.9, 2.1 * u))
+            ctx.beginPath()
+            ctx.move(to: CGPoint(x: side * kx * u, y: ky * u))
+            ctx.addLine(to: CGPoint(x: side * fx * u, y: fy * u))
             ctx.strokePath()
         }
     }
+    ctx.setFillColor(CGColor(srgbRed: 0.96, green: 0.97, blue: 0.99, alpha: 0.99))
+    ctx.fillEllipse(in: CGRect(x: -10.5 * u, y: -23.5 * u, width: 21.0 * u, height: 24.0 * u))
+    ctx.fillEllipse(in: CGRect(x: -6.8 * u, y: -1.5 * u, width: 13.6 * u, height: 13.2 * u))
+    ctx.restoreGState()
 
-    ctx.setFillColor(CGColor(srgbRed: 0.94, green: 0.95, blue: 0.98, alpha: 0.98))
-    ctx.fillEllipse(in: CGRect(x: cx - s * 0.10, y: cy - s * 0.20, width: s * 0.20, height: s * 0.23))
-    ctx.fillEllipse(in: CGRect(x: cx - s * 0.075, y: cy + s * 0.01, width: s * 0.15, height: s * 0.14))
-
-    // Hourglass
-    ctx.setFillColor(CGColor(srgbRed: 0.92, green: 0.14, blue: 0.20, alpha: 1.0))
-    ctx.beginPath()
-    ctx.move(to: CGPoint(x: cx, y: cy - s * 0.03))
-    ctx.addLine(to: CGPoint(x: cx + s * 0.045, y: cy - s * 0.085))
-    ctx.addLine(to: CGPoint(x: cx, y: cy - s * 0.14))
-    ctx.addLine(to: CGPoint(x: cx - s * 0.045, y: cy - s * 0.085))
-    ctx.closePath()
-    ctx.fillPath()
+    // Subtle glass rim highlight
+    ctx.setStrokeColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.20))
+    ctx.setLineWidth(max(1.0, rect.width * 0.010))
+    ctx.addPath(bgPath)
+    ctx.strokePath()
+    ctx.restoreGState()
 
     if let cgImage = ctx.makeImage(),
        let dest = CGImageDestinationCreateWithURL(outDir.appendingPathComponent(filename) as CFURL, UTType.png.identifier as CFString, 1, nil) {

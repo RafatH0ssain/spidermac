@@ -1,4 +1,5 @@
 import AppKit
+import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
 import SpiderCore
@@ -41,7 +42,7 @@ final class SpiderStudioWindowController: NSObject, NSWindowDelegate {
     /// A menu bar app is often refused activation, which would leave the window behind other apps.
     private func bringToFront(_ window: NSWindow) {
         if window.isMiniaturized { window.deminiaturize(nil) }
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
         window.makeKeyAndOrderFront(nil)
         window.orderFrontRegardless()
     }
@@ -58,17 +59,20 @@ final class SpiderStudioWindowController: NSObject, NSWindowDelegate {
 private struct LiveSpiderPreviewCanvas: NSViewRepresentable {
     let preset: CustomSpiderPreset
     let darkBackdrop: Bool
+    let lowResMode: Bool
 
     func makeNSView(context: Context) -> LivePreviewNSView {
         let view = LivePreviewNSView()
         view.preset = preset
         view.darkBackdrop = darkBackdrop
+        view.lowResMode = lowResMode
         return view
     }
 
     func updateNSView(_ nsView: LivePreviewNSView, context: Context) {
         nsView.preset = preset
         nsView.darkBackdrop = darkBackdrop
+        nsView.lowResMode = lowResMode
         nsView.needsDisplay = true
     }
 }
@@ -76,6 +80,7 @@ private struct LiveSpiderPreviewCanvas: NSViewRepresentable {
 private final class LivePreviewNSView: NSView {
     var preset: CustomSpiderPreset = .starterTemplate()
     var darkBackdrop: Bool = true
+    var lowResMode: Bool = false
     private var timer: Timer?
     private var phase: Double = 0
     private var previewAgent: SpiderAgent?
@@ -124,6 +129,15 @@ private final class LivePreviewNSView: NSView {
         timer = nil
     }
 
+    override func removeFromSuperview() {
+        stopTimer()
+        for tok in windowObservers {
+            NotificationCenter.default.removeObserver(tok)
+        }
+        windowObservers.removeAll()
+        super.removeFromSuperview()
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         let bg = darkBackdrop
@@ -134,6 +148,36 @@ private final class LivePreviewNSView: NSView {
 
         resetAgentIfNeeded()
         guard var previewAgent else { return }
+
+        if lowResMode {
+            // Subtle pixel grid backdrop in Spider Studio when Low-Res Mode is active
+            ctx.saveGState()
+            ctx.setStrokeColor(darkBackdrop
+                ? CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.05)
+                : CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.06))
+            ctx.setLineWidth(1.0)
+            for gx in stride(from: CGFloat(0), through: bounds.width, by: 12) {
+                ctx.move(to: CGPoint(x: gx, y: 0)); ctx.addLine(to: CGPoint(x: gx, y: bounds.height))
+            }
+            for gy in stride(from: CGFloat(0), through: bounds.height, by: 12) {
+                ctx.move(to: CGPoint(x: 0, y: gy)); ctx.addLine(to: CGPoint(x: bounds.width, y: gy))
+            }
+            ctx.strokePath()
+            ctx.restoreGState()
+
+            SpiderRenderer.drawLowResSpider(
+                agent: previewAgent,
+                species: preset.behaviorSpecies,
+                custom: preset,
+                scale: 2.6,
+                elapsedTime: phase,
+                in: ctx,
+                isDarkMode: darkBackdrop,
+                forceCustomRendering: true
+            )
+            self.previewAgent = previewAgent
+            return
+        }
 
         SpiderRenderer.renderCustomPreview(
             preset: preset,
@@ -263,7 +307,7 @@ private struct SpiderStudioView: View {
     @State private var appearanceTab: AppearanceTab = .procedural
     @State private var statusBanner: String? = nil
     @State private var nameCommitPending = false
-    @State private var colorCommitScheduled = false
+    @State private var colorCommitWorkItem: DispatchWorkItem? = nil
     @State private var colorPanelCoordinator = ColorPanelCoordinator()
     @FocusState private var nameFocused: Bool
 
@@ -274,7 +318,16 @@ private struct SpiderStudioView: View {
             inspectorPane
         }
         .frame(width: 660, height: 448)
-        .onDisappear { colorPanelCoordinator.detach() }
+        .onDisappear {
+            let hadPendingColor = (colorCommitWorkItem != nil)
+            colorCommitWorkItem?.cancel()
+            colorCommitWorkItem = nil
+            if nameCommitPending || hadPendingColor {
+                commitDraft()
+            }
+            colorPanelCoordinator.detach()
+            NSColorPanel.shared.orderOut(nil)
+        }
         .onAppear {
             if let first = viewModel.settings.customSpiders.first {
                 selectPreset(first)
@@ -292,7 +345,7 @@ private struct SpiderStudioView: View {
     private var leftRail: some View {
         VStack(alignment: .leading, spacing: 12) {
             ZStack {
-                LiveSpiderPreviewCanvas(preset: draft, darkBackdrop: darkPreview)
+                LiveSpiderPreviewCanvas(preset: draft, darkBackdrop: darkPreview, lowResMode: viewModel.settings.lowResMode)
                     .frame(height: 196)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .overlay(
@@ -365,7 +418,7 @@ private struct SpiderStudioView: View {
                                 selectPreset(preset)
                             } label: {
                                 HStack(spacing: 8) {
-                                    SpiderMiniIcon(species: preset.behaviorSpecies, custom: preset)
+                                    SpiderMiniIcon(species: preset.behaviorSpecies, custom: preset, lowRes: viewModel.settings.lowResMode)
                                         .equatable()
                                         .frame(width: 20, height: 20)
                                     Text(preset.name)
@@ -484,13 +537,14 @@ private struct SpiderStudioView: View {
             .labelsHidden()
             .controlSize(.small)
 
-            if appearanceTab == .procedural {
-                proceduralControls
-            } else {
-                spriteControls
+            ScrollView(.vertical, showsIndicators: false) {
+                if appearanceTab == .procedural {
+                    proceduralControls
+                } else {
+                    spriteControls
+                }
             }
-
-            Spacer(minLength: 0)
+            .frame(maxHeight: .infinity)
 
             Divider()
 
@@ -524,8 +578,9 @@ private struct SpiderStudioView: View {
 
                 Button {
                     commitDraft()
-                    if viewModel.settings.activeRoster.count < 3 && !viewModel.settings.activeRoster.contains(.custom(draft.id)) {
-                        viewModel.setSlot(.custom(draft.id), at: viewModel.settings.activeRoster.count)
+                    let currentRoster = viewModel.activeRoster
+                    if currentRoster.count < 3 && !currentRoster.contains(.custom(draft.id)) {
+                        viewModel.setSlot(.custom(draft.id), at: currentRoster.count)
                     } else {
                         viewModel.selectSlot(.custom(draft.id))
                     }
@@ -661,7 +716,7 @@ private struct SpiderStudioView: View {
                         Button {
                             applyStartFrom(species)
                         } label: {
-                            SpiderMiniIcon(species: species)
+                            SpiderMiniIcon(species: species, lowRes: viewModel.settings.lowResMode)
                                 .equatable()
                                 .frame(width: 18, height: 18)
                                 .frame(maxWidth: .infinity)
@@ -738,10 +793,12 @@ private struct SpiderStudioView: View {
     // MARK: - Actions
 
     private func selectPreset(_ preset: CustomSpiderPreset) {
+        let hadPendingColor = (colorCommitWorkItem != nil)
+        colorCommitWorkItem?.cancel()
+        colorCommitWorkItem = nil
         colorPanelCoordinator.detach()
-        if nameCommitPending {
+        if nameCommitPending || hadPendingColor {
             commitDraft()
-            nameCommitPending = false
         }
         selectedId = preset.id
         draft = preset
@@ -749,7 +806,17 @@ private struct SpiderStudioView: View {
     }
 
     private func createNewSpider() {
+        guard viewModel.settings.customSpiders.count < 50 else {
+            flashStatus("Max 50 custom spiders reached")
+            return
+        }
+        let hadPendingColor = (colorCommitWorkItem != nil)
+        colorCommitWorkItem?.cancel()
+        colorCommitWorkItem = nil
         colorPanelCoordinator.detach()
+        if nameCommitPending || hadPendingColor {
+            commitDraft()
+        }
         var next = CustomSpiderPreset.starterTemplate()
         let count = viewModel.settings.customSpiders.count
         if count > 0 {
@@ -760,20 +827,33 @@ private struct SpiderStudioView: View {
     }
 
     private func commitDraft() {
+        nameCommitPending = false
+        colorCommitWorkItem?.cancel()
+        colorCommitWorkItem = nil
+        let trimmed = draft.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            draft.name = "Untitled Spider"
+        } else if trimmed.count > 64 {
+            draft.name = String(trimmed.prefix(64))
+        }
         selectedId = draft.id
         viewModel.saveCustomSpider(draft)
     }
 
     private func scheduleColorCommit() {
-        guard !colorCommitScheduled else { return }
-        colorCommitScheduled = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-            colorCommitScheduled = false
+        colorCommitWorkItem?.cancel()
+        let item = DispatchWorkItem {
+            colorCommitWorkItem = nil
             commitDraft()
         }
+        colorCommitWorkItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: item)
     }
 
     private func deleteSelected() {
+        colorCommitWorkItem?.cancel()
+        colorCommitWorkItem = nil
+        nameCommitPending = false
         colorPanelCoordinator.detach()
         guard let id = selectedId else { return }
         viewModel.deleteCustomSpider(id: id)
@@ -792,49 +872,44 @@ private struct SpiderStudioView: View {
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
         if panel.runModal() == .OK, let url = panel.url {
-            // Turn away huge files before decoding them.
-            let bytes = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-            guard bytes <= 20_000_000, let img = NSImage(contentsOf: url) else {
+            // Fail closed on file size and safely downsample via CGImageSource to prevent decompression bombs.
+            guard let bytes = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize,
+                  bytes > 0, bytes <= 20_000_000,
+                  let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+                  let png = safeDownscaledPNGData(from: source, maxDimension: 160) else {
                 flashStatus("Image is too large or unreadable")
                 return
             }
-            if let png = downscaledPNGData(from: img, maxDimension: 160) {
-                draft.spritePNGData = png
-                commitDraft()
-                flashStatus("Loaded sprite")
-            }
+            draft.spritePNGData = png
+            commitDraft()
+            flashStatus("Loaded sprite")
         }
     }
 
-    private func downscaledPNGData(from image: NSImage, maxDimension: CGFloat) -> Data? {
-        guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
-        let origW = CGFloat(cg.width)
-        let origH = CGFloat(cg.height)
-        guard origW > 0, origH > 0 else { return nil }
-        let scale = min(1.0, maxDimension / max(origW, origH))
-        let w = max(16, Int(round(origW * scale)))
-        let h = max(16, Int(round(origH * scale)))
-
-        guard let cs = CGColorSpace(name: CGColorSpace.sRGB),
-              let ctx = CGContext(
-                data: nil, width: w, height: h,
-                bitsPerComponent: 8, bytesPerRow: 0, space: cs,
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-              ) else {
+    private func safeDownscaledPNGData(from source: CGImageSource, maxDimension: CGFloat) -> Data? {
+        guard let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let pw = props[kCGImagePropertyPixelWidth] as? Int,
+              let ph = props[kCGImagePropertyPixelHeight] as? Int,
+              pw > 0, ph > 0, pw <= 8192, ph <= 8192, pw * ph <= 64_000_000 else {
             return nil
         }
-        ctx.interpolationQuality = .high
-        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
-        guard let scaled = ctx.makeImage() else { return nil }
-        let rep = NSBitmapImageRep(cgImage: scaled)
+        let opts: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceThumbnailMaxPixelSize: Int(maxDimension),
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true
+        ]
+        guard let thumb = CGImageSourceCreateThumbnailAtIndex(source, 0, opts as CFDictionary) else { return nil }
+        let rep = NSBitmapImageRep(cgImage: thumb)
         return rep.representation(using: .png, properties: [:])
     }
 
     private func sanitizedImportedPreset(_ preset: CustomSpiderPreset) -> CustomSpiderPreset {
         var clean = preset
         if let data = clean.spritePNGData {
-            if let img = NSImage(data: data) {
-                clean.spritePNGData = downscaledPNGData(from: img, maxDimension: 160)
+            if data.count <= 2 * 1024 * 1024,
+               let source = CGImageSourceCreateWithData(data as CFData, nil) {
+                clean.spritePNGData = safeDownscaledPNGData(from: source, maxDimension: 160)
             } else {
                 clean.spritePNGData = nil
             }
@@ -874,7 +949,12 @@ private struct SpiderStudioView: View {
     }
 
     private func importFromClipboard() {
+        guard viewModel.settings.customSpiders.count < 50 else {
+            flashStatus("Max 50 custom spiders reached")
+            return
+        }
         guard let str = NSPasteboard.general.string(forType: .string),
+              str.utf8.count <= 2 * 1024 * 1024,
               let imported = try? CustomSpiderPreset.importJSON(str) else {
             flashStatus("Invalid JSON in clipboard")
             return
@@ -886,12 +966,16 @@ private struct SpiderStudioView: View {
     }
 
     private func importFromFile() {
+        guard viewModel.settings.customSpiders.count < 50 else {
+            flashStatus("Max 50 custom spiders reached")
+            return
+        }
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.json]
         panel.allowsMultipleSelection = false
         if panel.runModal() == .OK, let url = panel.url {
-            let fileSize = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-            if fileSize > 2 * 1024 * 1024 {
+            guard let fileSize = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize,
+                  fileSize > 0, fileSize <= 2 * 1024 * 1024 else {
                 flashStatus("JSON file too large (max 2 MB)")
                 return
             }

@@ -3,18 +3,78 @@ import SwiftUI
 import SpiderCore
 
 @MainActor
+private final class ColonyInstance {
+    let index: Int
+    var displayIndex: Int
+    var simulation: WorldSimulation
+    var overlayWindow: OverlayWindow?
+    var canvasView: SpiderCanvasView?
+    /// Extra per-monitor windows used only by Colony 0 when `territorySpan == .allMonitors`.
+    var secondaryOverlays: [(window: OverlayWindow, canvas: SpiderCanvasView)] = []
+    var simulationFrame: NSRect = .zero
+    var webSnapshot = SpiderRenderer.WebSnapshot()
+    var isDraggingSpider: Bool = false
+    var isGlobalTwoFingerDragging: Bool = false
+    var isExpandedForDrag: Bool = false
+    var isSettledAtDropPoint: Bool = false
+    var preDragWindowFrame: NSRect? = nil
+    var lastReportedStats: SpiderStats
+
+    init(index: Int, displayIndex: Int, simulation: WorldSimulation) {
+        self.index = index
+        self.displayIndex = displayIndex
+        self.simulation = simulation
+        self.lastReportedStats = simulation.stats
+    }
+
+    var allWindows: [OverlayWindow] {
+        var result: [OverlayWindow] = []
+        if let w = overlayWindow { result.append(w) }
+        for sec in secondaryOverlays { result.append(sec.window) }
+        return result
+    }
+
+    func refreshAll() {
+        canvasView?.refreshAll()
+        for sec in secondaryOverlays { sec.canvas.refreshAll() }
+    }
+
+    func refreshLive() {
+        canvasView?.refreshLive()
+        for sec in secondaryOverlays { sec.canvas.refreshLive() }
+    }
+
+    func refreshWeb() {
+        canvasView?.refreshWeb()
+        for sec in secondaryOverlays { sec.canvas.refreshWeb() }
+    }
+
+    func teardownWindows() {
+        canvasView?.cancelActiveDrag()
+        overlayWindow?.ignoresMouseEvents = true
+        overlayWindow?.orderOut(nil)
+        overlayWindow?.contentView = nil
+        overlayWindow = nil
+        canvasView = nil
+        for sec in secondaryOverlays {
+            sec.canvas.cancelActiveDrag()
+            sec.window.ignoresMouseEvents = true
+            sec.window.orderOut(nil)
+            sec.window.contentView = nil
+        }
+        secondaryOverlays.removeAll()
+    }
+}
+
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var statusItem: NSStatusItem?
     private var popover: NSPopover?
     private var studioController: SpiderStudioWindowController?
-    private var overlayWindow: OverlayWindow?
-    private var canvasView: SpiderCanvasView?
-    private var secondaryOverlays: [(window: OverlayWindow, canvas: SpiderCanvasView)] = []
-    private var simulationFrame: NSRect = .zero
-    private var webSnapshot = SpiderRenderer.WebSnapshot()
     private var pendingSaveWorkItem: DispatchWorkItem?
 
-    private var simulation: WorldSimulation!
+    private var primaryColony: ColonyInstance!
+    private var secondaryColony: ColonyInstance?
     private var viewModel: SpiderAppViewModel!
     private var tickTimer: Timer?
     private var screenShareTimer: Timer?
@@ -22,10 +82,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var lastTickTime: CFTimeInterval = CACurrentMediaTime()
     private var statsSyncCounter: Int = 0
     private var isAutoHiddenForFullscreen: Bool = false
-    private var isDraggingSpider: Bool = false
-    private var isGlobalTwoFingerDragging: Bool = false
-    private var isExpandedForDrag: Bool = false
-    private var preDragWindowFrame: NSRect? = nil
+    private var isScreenAsleep: Bool = false
     private var observerTokens: [NSObjectProtocol] = []
     private var trackpadMonitor: Any? = nil
     private var lastSavedStats: SpiderStats = SpiderStats()
@@ -35,29 +92,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private let settingsKey = "spidermac.settings.v2"
     private let statsKey = "spidermac.stats.v2"
 
+    private var allColonies: [ColonyInstance] {
+        if let sec = secondaryColony {
+            return [primaryColony, sec]
+        }
+        return primaryColony.map { [$0] } ?? []
+    }
+
+    private var anyColonyDragging: Bool {
+        allColonies.contains { $0.isDraggingSpider }
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
 
-        let savedSettings = loadSettings()
+        let monitorCount = max(1, NSScreen.screens.count)
+        var savedSettings = loadSettings()
+        ColonyRules.sanitize(&savedSettings, monitorCount: monitorCount)
         let savedStats = loadStats()
         self.lastSavedStats = savedStats
-        let overlayRect = computeOverlayFrame(for: savedSettings) ?? NSRect(x: 0, y: 0, width: 400, height: 400)
-        let localBounds = Rect2(x: 0, y: 0, width: Double(overlayRect.width), height: Double(overlayRect.height))
-        let notchRect = computeNotchRect(in: overlayRect, territorySpan: savedSettings.territorySpan)
 
-        simulation = WorldSimulation(
+        let clamping = layoutClampingForDisplay0(savedSettings)
+        let primaryRect = computeOverlayFrame(
+            for: savedSettings,
+            displayIndex: 0,
+            clamping: clamping
+        ) ?? NSRect(x: 0, y: 0, width: 400, height: 400)
+        let localBounds = Rect2(x: 0, y: 0, width: Double(primaryRect.width), height: Double(primaryRect.height))
+        let notchRect = computeNotchRect(in: primaryRect, territorySpan: savedSettings.territorySpan, displayIndex: 0)
+
+        var primarySim = WorldSimulation(
             bounds: localBounds,
             settings: savedSettings,
             stats: savedStats,
             prebuildWebFraction: 0.75,
             notchRect: notchRect
         )
-        simulation.reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        primarySim.reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
 
-        viewModel = SpiderAppViewModel(settings: savedSettings, stats: savedStats)
+        primaryColony = ColonyInstance(index: 0, displayIndex: 0, simulation: primarySim)
+        viewModel = SpiderAppViewModel(settings: savedSettings, stats: savedStats, monitorCount: monitorCount)
         studioController = SpiderStudioWindowController(viewModel: viewModel)
         setupViewModelCallbacks()
-        setupOverlayWindow(frame: overlayRect)
+        setupOverlayWindow(for: primaryColony, frame: primaryRect)
+        syncSecondaryColony(with: savedSettings)
         setupMenuBarItem()
         setupGlobalHotkeys()
         setupTrackpadMonitor()
@@ -83,28 +161,64 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         observerTokens.removeAll()
         pendingSaveWorkItem?.cancel()
         pendingSaveWorkItem = nil
-        if let sim = simulation {
-            saveSettings(sim.settings)
-            saveStats(sim.stats)
+        foldSecondaryStatsIntoPrimary()
+        if let primary = primaryColony {
+            saveSettings(viewModel?.settings ?? primary.simulation.settings)
+            saveStats(primary.simulation.stats)
         }
     }
 
-    // MARK: - Overlay frame
+    // MARK: - Multi-Colony Geometry Helpers
 
-    private func computeOverlayFrame(for settings: SpiderSettings) -> NSRect? {
-        guard let mainScreen = overlayWindow?.screen ?? NSScreen.screens.first ?? NSScreen.main else { return nil }
-        let vf = mainScreen.visibleFrame
+    private struct ColonyLayoutClamping {
+        let clampWidth: Bool
+        let clampHeight: Bool
+        static let none = ColonyLayoutClamping(clampWidth: false, clampHeight: false)
+    }
+
+    /// Computes width/height clamping when two colonies share Display 0 so their windows
+    /// can never overlap horizontally, vertically, or diagonally on any screen size.
+    private func layoutClampingForDisplay0(_ settings: SpiderSettings) -> ColonyLayoutClamping {
+        guard let sec = settings.secondaryColony else { return .none }
+        let screens = max(1, NSScreen.screens.count)
+        let secDisplay = min(max(0, sec.displayIndex), screens - 1)
+        guard secDisplay == 0 else { return .none }
+        if settings.homeCorner.isTop == sec.homeCorner.isTop {
+            // Same horizontal edge (topLeft+topRight or bottomLeft+bottomRight)
+            return ColonyLayoutClamping(clampWidth: true, clampHeight: false)
+        } else {
+            // Opposite horizontal edges (vertical pair or diagonal pair)
+            return ColonyLayoutClamping(clampWidth: true, clampHeight: true)
+        }
+    }
+
+    private func screen(forDisplayIndex displayIndex: Int) -> NSScreen? {
+        let screens = NSScreen.screens
+        guard !screens.isEmpty else { return NSScreen.main }
+        let clamped = min(max(0, displayIndex), screens.count - 1)
+        return screens[clamped]
+    }
+
+    private func computeOverlayFrame(
+        for settings: SpiderSettings,
+        displayIndex: Int,
+        clamping: ColonyLayoutClamping
+    ) -> NSRect? {
+        guard let targetScreen = screen(forDisplayIndex: displayIndex) else { return nil }
+        let vf = targetScreen.visibleFrame
 
         switch settings.territorySpan {
         case .corner:
-            let size = min(400.0, min(vf.width, vf.height) * 0.65)
+            let maxW = clamping.clampWidth ? min(400.0, vf.width * 0.46) : 400.0
+            let maxH = clamping.clampHeight ? min(400.0, vf.height * 0.46) : 400.0
+            let size = min(min(maxW, maxH), min(vf.width, vf.height) * 0.65)
             let x = settings.homeCorner.isLeft ? vf.minX : (vf.maxX - size)
             let y = settings.homeCorner.isTop ? (vf.maxY - size) : vf.minY
             return NSRect(x: x, y: y, width: size, height: size)
 
         case .halfTop:
-            let w = vf.width * 0.54
-            let h = min(380.0, vf.height * 0.52)
+            let w = vf.width * (clamping.clampWidth ? 0.48 : 0.54)
+            let h = min(380.0, vf.height * (clamping.clampHeight ? 0.46 : 0.52))
             let x = settings.homeCorner.isLeft ? vf.minX : (vf.maxX - w)
             let y = settings.homeCorner.isTop ? (vf.maxY - h) : vf.minY
             return NSRect(x: x, y: y, width: w, height: h)
@@ -134,15 +248,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     private func screenContainingCursor() -> NSScreen? {
         let mouse = NSEvent.mouseLocation
-        return NSScreen.screens.first { $0.frame.contains(mouse) } ?? overlayWindow?.screen ?? NSScreen.main ?? NSScreen.screens.first
+        return NSScreen.screens.first { $0.frame.contains(mouse) }
+            ?? primaryColony?.overlayWindow?.screen
+            ?? NSScreen.main
+            ?? NSScreen.screens.first
     }
 
     /// The notch in overlay coordinates, from the screen's safe area.
-    private func computeNotchRect(in overlayFrame: NSRect, territorySpan: TerritorySpan) -> Rect2? {
+    private func computeNotchRect(
+        in overlayFrame: NSRect,
+        territorySpan: TerritorySpan,
+        displayIndex: Int
+    ) -> Rect2? {
         let screens: [NSScreen]
         if territorySpan == .allMonitors {
             screens = NSScreen.screens
-        } else if let target = overlayWindow?.screen ?? NSScreen.screens.first ?? NSScreen.main {
+        } else if let target = screen(forDisplayIndex: displayIndex) {
             screens = [target]
         } else {
             screens = []
@@ -172,52 +293,212 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         return nil
     }
 
-    private func cancelActiveDrag() {
-        canvasView?.cancelActiveDrag()
-        isGlobalTwoFingerDragging = false
-        if isDraggingSpider {
-            isDraggingSpider = false
-            _ = simulation.endInteractiveDrag()
+    private func cancelActiveDrag(for colony: ColonyInstance) {
+        colony.canvasView?.cancelActiveDrag()
+        for sec in colony.secondaryOverlays {
+            sec.canvas.cancelActiveDrag()
         }
-        overlayWindow?.ignoresMouseEvents = true
-        for sec in secondaryOverlays {
-            sec.window.ignoresMouseEvents = true
+        colony.isGlobalTwoFingerDragging = false
+        if colony.isDraggingSpider {
+            colony.isDraggingSpider = false
+            _ = colony.simulation.endInteractiveDrag()
         }
-        // The overlay shrinks back in tick() once every spider is home.
+        for w in colony.allWindows {
+            w.ignoresMouseEvents = true
+        }
+    }
+
+    private func cancelAllActiveDrags() {
+        for colony in allColonies {
+            cancelActiveDrag(for: colony)
+        }
+    }
+
+    // MARK: - Secondary Colony Lifecycle
+
+    private func foldSecondaryStatsIntoPrimary() {
+        guard let sec = secondaryColony, let primary = primaryColony else { return }
+        let cur = sec.simulation.stats
+        let prev = sec.lastReportedStats
+        let dBugs = max(0, cur.bugsCaught - prev.bugsCaught)
+        let dSpun = max(0, cur.strandsSpun - prev.strandsSpun)
+        let dRep = max(0, cur.strandsRepaired - prev.strandsRepaired)
+        let dVenom = max(0, cur.venomShots - prev.venomShots)
+        let dMolts = max(0, cur.molts - prev.molts)
+        if dBugs > 0 || dSpun > 0 || dRep > 0 || dVenom > 0 || dMolts > 0 {
+            primary.simulation.stats.bugsCaught += dBugs
+            primary.simulation.stats.strandsSpun += dSpun
+            primary.simulation.stats.strandsRepaired += dRep
+            primary.simulation.stats.venomShots += dVenom
+            primary.simulation.stats.molts += dMolts
+            sec.lastReportedStats = cur
+        }
+    }
+
+    private func syncSecondaryColony(with masterSettings: SpiderSettings) {
+        guard let secConfig = masterSettings.secondaryColony,
+              let secSettings = masterSettings.settingsForSecondaryColony() else {
+            if let existing = secondaryColony {
+                foldSecondaryStatsIntoPrimary()
+                cancelActiveDrag(for: existing)
+                existing.teardownWindows()
+                secondaryColony = nil
+            }
+            return
+        }
+
+        let secDisplay = min(max(0, secConfig.displayIndex), max(1, NSScreen.screens.count) - 1)
+        let clamping = secDisplay == 0 ? layoutClampingForDisplay0(masterSettings) : .none
+        let targetFrame = computeOverlayFrame(
+            for: secSettings,
+            displayIndex: secDisplay,
+            clamping: clamping
+        ) ?? NSRect(x: 0, y: 0, width: 400, height: 400)
+
+        if let existing = secondaryColony {
+            let oldSettings = existing.simulation.settings
+            let layoutExplicitlyChanged =
+                oldSettings.homeCorner != secSettings.homeCorner ||
+                oldSettings.territorySpan != secSettings.territorySpan ||
+                existing.displayIndex != secDisplay
+            let frameChanged =
+                abs(existing.simulationFrame.width - targetFrame.width) > 1.0 ||
+                abs(existing.simulationFrame.height - targetFrame.height) > 1.0 ||
+                abs(existing.simulationFrame.origin.x - targetFrame.origin.x) > 1.0 ||
+                abs(existing.simulationFrame.origin.y - targetFrame.origin.y) > 1.0
+
+            existing.displayIndex = secDisplay
+            if layoutExplicitlyChanged {
+                existing.isSettledAtDropPoint = false
+                cancelActiveDrag(for: existing)
+                existing.isExpandedForDrag = false
+                existing.preDragWindowFrame = nil
+                applyOverlayFrames(for: existing, simFrame: targetFrame, settings: secSettings)
+                let notch = computeNotchRect(in: targetFrame, territorySpan: secSettings.territorySpan, displayIndex: secDisplay)
+                existing.simulation.resize(
+                    bounds: Rect2(x: 0, y: 0, width: Double(targetFrame.width), height: Double(targetFrame.height)),
+                    notchRect: notch
+                )
+            } else if existing.isExpandedForDrag {
+                if !existing.isSettledAtDropPoint {
+                    existing.preDragWindowFrame = targetFrame
+                }
+            } else if !existing.isSettledAtDropPoint && frameChanged {
+                applyOverlayFrames(for: existing, simFrame: targetFrame, settings: secSettings)
+                let notch = computeNotchRect(in: targetFrame, territorySpan: secSettings.territorySpan, displayIndex: secDisplay)
+                existing.simulation.resize(
+                    bounds: Rect2(x: 0, y: 0, width: Double(targetFrame.width), height: Double(targetFrame.height)),
+                    notchRect: notch
+                )
+            }
+            existing.simulation.applySettings(secSettings)
+            existing.refreshAll()
+        } else {
+            let localBounds = Rect2(x: 0, y: 0, width: Double(targetFrame.width), height: Double(targetFrame.height))
+            let notch = computeNotchRect(in: targetFrame, territorySpan: secSettings.territorySpan, displayIndex: secDisplay)
+            var sim = WorldSimulation(
+                bounds: localBounds,
+                settings: secSettings,
+                stats: SpiderStats(),
+                prebuildWebFraction: 0.75,
+                notchRect: notch
+            )
+            sim.reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            let instance = ColonyInstance(index: 1, displayIndex: secDisplay, simulation: sim)
+            secondaryColony = instance
+            setupOverlayWindow(for: instance, frame: targetFrame)
+        }
     }
 
     // MARK: - Setup
 
     private func setupViewModelCallbacks() {
-        viewModel.onSettingsChanged = { [weak self] newSettings in
+        viewModel.onSettingsChanged = { [weak self] rawSettings in
             guard let self else { return }
-            let oldSettings = self.simulation.settings
-            if (!newSettings.interactiveDragEnabled && self.isDraggingSpider && !self.isGlobalTwoFingerDragging) ||
-               (!newSettings.trackpadGesturesEnabled && self.isGlobalTwoFingerDragging) {
-                self.cancelActiveDrag()
+            let liveMonitors = max(1, NSScreen.screens.count)
+            var newSettings = rawSettings
+            ColonyRules.sanitize(&newSettings, monitorCount: liveMonitors)
+            self.viewModel.syncSanitizedSettings(newSettings, monitorCount: liveMonitors)
+
+            let oldSettings = self.primaryColony.simulation.settings
+            if !newSettings.interactiveDragEnabled {
+                for c in self.allColonies where c.isDraggingSpider && !c.isGlobalTwoFingerDragging {
+                    self.cancelActiveDrag(for: c)
+                }
+            }
+            if !newSettings.trackpadGesturesEnabled {
+                for c in self.allColonies where c.isGlobalTwoFingerDragging {
+                    self.cancelActiveDrag(for: c)
+                }
             }
 
-            let needsResize =
-                oldSettings.homeCorner != newSettings.homeCorner ||
-                oldSettings.territorySpan != newSettings.territorySpan
+            let clamping = self.layoutClampingForDisplay0(newSettings)
+            if let newPrimaryFrame = self.computeOverlayFrame(
+                for: newSettings,
+                displayIndex: 0,
+                clamping: clamping
+            ) {
+                let layoutExplicitlyChanged =
+                    oldSettings.homeCorner != newSettings.homeCorner ||
+                    oldSettings.territorySpan != newSettings.territorySpan
+                let frameChanged =
+                    abs(self.primaryColony.simulationFrame.width - newPrimaryFrame.width) > 1.0 ||
+                    abs(self.primaryColony.simulationFrame.height - newPrimaryFrame.height) > 1.0 ||
+                    abs(self.primaryColony.simulationFrame.origin.x - newPrimaryFrame.origin.x) > 1.0 ||
+                    abs(self.primaryColony.simulationFrame.origin.y - newPrimaryFrame.origin.y) > 1.0
 
-            if needsResize, let newFrame = self.computeOverlayFrame(for: newSettings) {
-                self.isExpandedForDrag = false
-                self.preDragWindowFrame = nil
-                self.applyOverlayFrames(simFrame: newFrame, settings: newSettings)
-                self.simulation.bounds = Rect2(x: 0, y: 0, width: Double(newFrame.width), height: Double(newFrame.height))
-                self.simulation.notchRect = self.computeNotchRect(in: newFrame, territorySpan: newSettings.territorySpan)
+                if layoutExplicitlyChanged {
+                    self.primaryColony.isSettledAtDropPoint = false
+                    self.cancelActiveDrag(for: self.primaryColony)
+                    self.primaryColony.isExpandedForDrag = false
+                    self.primaryColony.preDragWindowFrame = nil
+                    self.applyOverlayFrames(for: self.primaryColony, simFrame: newPrimaryFrame, settings: newSettings)
+                    let notch = self.computeNotchRect(
+                        in: newPrimaryFrame,
+                        territorySpan: newSettings.territorySpan,
+                        displayIndex: 0
+                    )
+                    self.primaryColony.simulation.resize(
+                        bounds: Rect2(x: 0, y: 0, width: Double(newPrimaryFrame.width), height: Double(newPrimaryFrame.height)),
+                        notchRect: notch
+                    )
+                } else if self.primaryColony.isExpandedForDrag {
+                    if !self.primaryColony.isSettledAtDropPoint {
+                        self.primaryColony.preDragWindowFrame = newPrimaryFrame
+                    }
+                } else if !self.primaryColony.isSettledAtDropPoint && frameChanged {
+                    self.applyOverlayFrames(for: self.primaryColony, simFrame: newPrimaryFrame, settings: newSettings)
+                    let notch = self.computeNotchRect(
+                        in: newPrimaryFrame,
+                        territorySpan: newSettings.territorySpan,
+                        displayIndex: 0
+                    )
+                    self.primaryColony.simulation.resize(
+                        bounds: Rect2(x: 0, y: 0, width: Double(newPrimaryFrame.width), height: Double(newPrimaryFrame.height)),
+                        notchRect: notch
+                    )
+                }
             }
 
-            self.simulation.applySettings(newSettings)
+            self.primaryColony.simulation.applySettings(newSettings)
+            self.syncSecondaryColony(with: newSettings)
             self.scheduleSaveSettings(newSettings)
+
             if oldSettings.windowEdgeWebbing != newSettings.windowEdgeWebbing {
                 self.syncWindowEdgeTethers()
             }
             if oldSettings.autoHideFullscreen != newSettings.autoHideFullscreen ||
-               oldSettings.autoHideScreenShare != newSettings.autoHideScreenShare {
+               oldSettings.autoHideScreenShare != newSettings.autoHideScreenShare ||
+               oldSettings.isHidden != newSettings.isHidden {
                 self.updateFullscreenAutoHide()
                 self.updateScreenShareTimer()
+            }
+            if oldSettings.trackpadGesturesEnabled != newSettings.trackpadGesturesEnabled ||
+               oldSettings.isHidden != newSettings.isHidden {
+                self.syncTrackpadMonitor()
+            }
+            if oldSettings.lowResMode != newSettings.lowResMode {
+                self.updateMenuBarIcon(lowRes: newSettings.lowResMode)
             }
             self.updateOverlayVisibility()
             self.updateTimerCadence()
@@ -230,18 +511,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             self.studioController?.show()
         }
 
-        viewModel.onSpawnBug = { [weak self] kind in
+        viewModel.onSpawnBug = { [weak self] kind, colonyIdx in
             guard let self else { return }
-            _ = self.simulation.spawnBug(kind: kind)
+            let target = (colonyIdx == 1 ? self.secondaryColony : nil) ?? self.primaryColony!
+            _ = target.simulation.spawnBug(kind: kind)
             self.updateTimerCadence()
-            self.refreshAllOverlays()
+            target.refreshAll()
         }
 
-        viewModel.onSetWebFill = { [weak self] fraction in
+        viewModel.onSetWebFill = { [weak self] fraction, colonyIdx in
             guard let self else { return }
-            self.simulation.setWebFill(fraction)
+            let target = (colonyIdx == 1 ? self.secondaryColony : nil) ?? self.primaryColony!
+            target.simulation.setWebFill(fraction)
             self.updateTimerCadence()
-            self.refreshAllOverlays()
+            target.refreshAll()
         }
 
         viewModel.onQuit = {
@@ -249,83 +532,81 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
     }
 
-    private func setupOverlayWindow(frame: NSRect) {
+    private func setupOverlayWindow(for colony: ColonyInstance, frame: NSRect) {
         let window = OverlayWindow(frame: frame)
         let canvas = SpiderCanvasView(frame: NSRect(origin: .zero, size: frame.size))
         canvas.autoresizingMask = [.width, .height]
-        wireCanvasCallbacks(canvas, window: window)
+        wireCanvasCallbacks(canvas, window: window, colony: colony)
 
         window.contentView = canvas
         window.orderFrontRegardless()
 
-        self.overlayWindow = window
-        self.canvasView = canvas
-        applyOverlayFrames(simFrame: frame, settings: simulation.settings)
-        _ = webSnapshot.needsRedraw(
-            sim: simulation,
+        colony.overlayWindow = window
+        colony.canvasView = canvas
+        applyOverlayFrames(for: colony, simFrame: frame, settings: colony.simulation.settings)
+        _ = colony.webSnapshot.needsRedraw(
+            sim: colony.simulation,
             isDarkMode: canvas.isDarkAppearance,
-            size: simulationFrame.size,
+            size: colony.simulationFrame.size,
             scale: window.backingScaleFactor,
             now: CACurrentMediaTime()
         )
-        refreshAllOverlays()
+        colony.refreshAll()
         updateOverlayVisibility()
     }
 
-    private func wireCanvasCallbacks(_ canvas: SpiderCanvasView, window: OverlayWindow) {
-        // The closures read the simulation in place; AppDelegate is its only owner.
-        canvas.renderWeb = { [weak self, weak window] ctx, _, isDark in
-            guard let self, let window, !self.simulation.settings.isHidden else { return }
-            let offset = self.renderOffset(for: window.frame)
+    private func wireCanvasCallbacks(_ canvas: SpiderCanvasView, window: OverlayWindow, colony: ColonyInstance) {
+        canvas.renderWeb = { [weak self, weak window, weak colony] ctx, _, isDark in
+            guard let self, let window, let colony, !colony.simulation.settings.isHidden else { return }
+            let offset = self.renderOffset(for: window.frame, in: colony)
             ctx.saveGState()
             ctx.translateBy(x: offset.x, y: offset.y)
             SpiderRenderer.renderWeb(
-                simulation: self.simulation,
+                simulation: colony.simulation,
                 in: ctx,
                 isDarkMode: isDark
             )
             ctx.restoreGState()
         }
-        canvas.renderLive = { [weak self, weak window] ctx, _, isDark in
-            guard let self, let window, !self.simulation.settings.isHidden else { return }
-            let offset = self.renderOffset(for: window.frame)
+        canvas.renderLive = { [weak self, weak window, weak colony] ctx, _, isDark in
+            guard let self, let window, let colony, !colony.simulation.settings.isHidden else { return }
+            let offset = self.renderOffset(for: window.frame, in: colony)
             ctx.saveGState()
             ctx.translateBy(x: offset.x, y: offset.y)
             SpiderRenderer.renderLive(
-                simulation: self.simulation,
+                simulation: colony.simulation,
                 in: ctx,
                 isDarkMode: isDark
             )
             ctx.restoreGState()
         }
-        canvas.hitTestSpider = { [weak self, weak window] pt in
-            guard let self, let window else { return false }
-            let offset = self.renderOffset(for: window.frame)
+        canvas.hitTestSpider = { [weak self, weak window, weak colony] pt in
+            guard let self, let window, let colony else { return false }
+            let offset = self.renderOffset(for: window.frame, in: colony)
             let simPt = Vec2(x: pt.x - Double(offset.x), y: pt.y - Double(offset.y))
-            return self.simulation.isCursorOverDraggable(simPt)
+            return colony.simulation.isCursorOverDraggable(simPt)
         }
 
-        canvas.onDragBegan = { [weak self, weak window] pt in
-            guard let self, let screen = self.screenContainingCursor() else { return }
+        canvas.onDragBegan = { [weak self, weak window, weak colony] pt in
+            guard let self, let colony, let screen = self.screenContainingCursor() else { return }
             let simPt: Vec2
             if let window {
-                let offset = self.renderOffset(for: window.frame)
+                let offset = self.renderOffset(for: window.frame, in: colony)
                 simPt = Vec2(x: pt.x - Double(offset.x), y: pt.y - Double(offset.y))
             } else {
-                simPt = self.globalToSimulation(NSEvent.mouseLocation)
+                simPt = self.globalToSimulation(NSEvent.mouseLocation, in: colony)
             }
-            self.isDraggingSpider = true
-            if self.simulation.settings.hapticsEnabled {
+            colony.isDraggingSpider = true
+            if colony.simulation.settings.hapticsEnabled {
                 NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
             }
 
-            // Cover the whole screen during a drag.
-            let oldSimFrame = self.simulationFrame
-            if !self.isExpandedForDrag {
-                self.preDragWindowFrame = oldSimFrame
+            let oldSimFrame = colony.simulationFrame
+            if !colony.isExpandedForDrag {
+                colony.preDragWindowFrame = oldSimFrame
             }
             var fullFrame = screen.visibleFrame.union(oldSimFrame)
-            if self.simulation.settings.territorySpan == .allMonitors {
+            if colony.simulation.settings.territorySpan == .allMonitors {
                 for sc in NSScreen.screens {
                     fullFrame = fullFrame.union(sc.visibleFrame)
                 }
@@ -336,100 +617,99 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                     x: Double(oldSimFrame.origin.x - fullFrame.origin.x),
                     y: Double(oldSimFrame.origin.y - fullFrame.origin.y)
                 )
-                self.isExpandedForDrag = true
-                self.simulationFrame = fullFrame
-                if self.simulation.settings.territorySpan == .allMonitors && NSScreen.screens.count > 1 {
+                colony.isExpandedForDrag = true
+                colony.simulationFrame = fullFrame
+                if colony.simulation.settings.territorySpan == .allMonitors && NSScreen.screens.count > 1 {
                     let screens = NSScreen.screens
-                    self.overlayWindow?.setFrame(screens[0].visibleFrame, display: false)
-                    for (idx, sc) in screens.dropFirst().enumerated() where idx < self.secondaryOverlays.count {
-                        self.secondaryOverlays[idx].window.setFrame(sc.visibleFrame, display: false)
+                    colony.overlayWindow?.setFrame(screens[0].visibleFrame, display: false)
+                    for (idx, sc) in screens.dropFirst().enumerated() where idx < colony.secondaryOverlays.count {
+                        colony.secondaryOverlays[idx].window.setFrame(sc.visibleFrame, display: false)
                     }
                 } else {
-                    self.overlayWindow?.setFrame(fullFrame, display: false)
+                    colony.overlayWindow?.setFrame(fullFrame, display: false)
                 }
-                self.simulation.shiftOrigin(
+                colony.simulation.shiftOrigin(
                     by: delta,
                     newBounds: Rect2(x: 0, y: 0, width: Double(fullFrame.width), height: Double(fullFrame.height))
                 )
-                self.simulation.beginInteractiveDrag(at: simPt + delta)
+                colony.simulation.beginInteractiveDrag(at: simPt + delta)
             } else {
-                self.simulation.beginInteractiveDrag(at: simPt)
+                colony.simulation.beginInteractiveDrag(at: simPt)
             }
             self.updateTimerCadence()
-            self.refreshAllOverlays()
+            colony.refreshAll()
         }
 
-        canvas.onDragMoved = { [weak self] _ in
-            guard let self else { return }
-            let localPt = self.globalToSimulation(NSEvent.mouseLocation)
-            self.simulation.updateInteractiveDrag(to: localPt)
-            self.refreshAllOverlays()
+        canvas.onDragMoved = { [weak self, weak colony] _ in
+            guard let self, let colony else { return }
+            let localPt = self.globalToSimulation(NSEvent.mouseLocation, in: colony)
+            colony.simulation.updateInteractiveDrag(to: localPt)
+            colony.refreshLive()
         }
 
-        canvas.onDragDelta = { [weak self] delta in
-            guard let self else { return }
-            let currentPos = self.simulation.activeDraggedPosition
-            let next = self.simulation.bounds.clamped(currentPos + delta, inset: 12)
-            self.simulation.updateInteractiveDrag(to: next)
-            self.refreshAllOverlays()
+        canvas.onDragDelta = { [weak colony] delta in
+            guard let colony else { return }
+            let currentPos = colony.simulation.activeDraggedPosition
+            let next = colony.simulation.bounds.clamped(currentPos + delta, inset: 12)
+            colony.simulation.updateInteractiveDrag(to: next)
+            colony.refreshLive()
         }
 
-        canvas.onPinchMagnify = { [weak self] mag in
-            guard let self, self.simulation.settings.trackpadGesturesEnabled else { return }
-            let nextScale = Math2D.clamp(self.simulation.settings.sizeScale + mag * 0.65, min: 0.5, max: 1.5)
-            self.viewModel.update(animated: false) { $0.sizeScale = nextScale }
+        canvas.onPinchMagnify = { [weak self, weak colony] mag in
+            guard let self, let colony, colony.simulation.settings.trackpadGesturesEnabled else { return }
+            let nextScale = Math2D.clamp(self.viewModel.settings.sizeScale + mag * 0.65, min: 0.5, max: 1.5)
+            self.viewModel.update { $0.sizeScale = nextScale }
         }
 
-        canvas.onTwistRotate = { [weak self, weak window] degrees, pt in
-            guard let self, self.simulation.settings.trackpadGesturesEnabled else { return }
+        canvas.onTwistRotate = { [weak self, weak window, weak colony] degrees, pt in
+            guard let self, let colony, colony.simulation.settings.trackpadGesturesEnabled else { return }
             let simPt: Vec2
             if let window {
-                let offset = self.renderOffset(for: window.frame)
+                let offset = self.renderOffset(for: window.frame, in: colony)
                 simPt = Vec2(x: pt.x - Double(offset.x), y: pt.y - Double(offset.y))
             } else {
                 simPt = pt
             }
             let radians = degrees * .pi / 180.0
-            self.simulation.rotateSpider(by: radians * 1.4, near: simPt)
+            colony.simulation.rotateSpider(by: radians * 1.4, near: simPt)
             self.updateTimerCadence()
-            self.refreshAllOverlays()
+            colony.refreshLive()
         }
 
-        canvas.onTrackpadDoubleTap = { [weak self, weak window] pt in
-            guard let self, self.simulation.settings.trackpadGesturesEnabled else { return }
+        canvas.onTrackpadDoubleTap = { [weak self, weak window, weak colony] pt in
+            guard let self, let colony, colony.simulation.settings.trackpadGesturesEnabled else { return }
             let simPt: Vec2
             if let window {
-                let offset = self.renderOffset(for: window.frame)
+                let offset = self.renderOffset(for: window.frame, in: colony)
                 simPt = Vec2(x: pt.x - Double(offset.x), y: pt.y - Double(offset.y))
             } else {
                 simPt = pt
             }
-            if self.simulation.settings.hapticsEnabled {
+            if colony.simulation.settings.hapticsEnabled {
                 NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
             }
-            self.simulation.triggerPlayfulReaction(near: simPt)
+            colony.simulation.triggerPlayfulReaction(near: simPt)
             self.updateTimerCadence()
-            self.refreshAllOverlays()
+            colony.refreshAll()
         }
 
-        canvas.onDragEnded = { [weak self] in
-            guard let self else { return }
-            self.isDraggingSpider = false
-            self.isGlobalTwoFingerDragging = false
-            self.overlayWindow?.ignoresMouseEvents = true
-            for sec in self.secondaryOverlays {
-                sec.window.ignoresMouseEvents = true
+        canvas.onDragEnded = { [weak self, weak colony] in
+            guard let self, let colony else { return }
+            colony.isDraggingSpider = false
+            colony.isGlobalTwoFingerDragging = false
+            for w in colony.allWindows {
+                w.ignoresMouseEvents = true
             }
 
-            let wasSpiderDrag = (self.simulation.draggedBugId == nil)
-            let dropLocal = self.simulation.activeDraggedPosition
+            let wasSpiderDrag = (colony.simulation.draggedBugId == nil)
+            let dropLocal = colony.simulation.activeDraggedPosition
             let dropGlobal = NSPoint(
-                x: self.simulationFrame.origin.x + CGFloat(dropLocal.x),
-                y: self.simulationFrame.origin.y + CGFloat(dropLocal.y)
+                x: colony.simulationFrame.origin.x + CGFloat(dropLocal.x),
+                y: colony.simulationFrame.origin.y + CGFloat(dropLocal.y)
             )
             let dropScreen = NSScreen.screens.first { $0.frame.contains(dropGlobal) } ?? self.screenContainingCursor()
 
-            if wasSpiderDrag && self.simulation.settings.stayWhereDropped, let screen = dropScreen {
+            if wasSpiderDrag && colony.simulation.settings.stayWhereDropped, let screen = dropScreen {
                 let vf = screen.visibleFrame
                 let boxSize = min(400.0, min(vf.width, vf.height) * 0.65)
                 let newX = max(vf.minX, min(vf.maxX - boxSize, dropGlobal.x - boxSize * 0.5))
@@ -437,37 +717,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 let newFrame = NSRect(x: newX, y: newY, width: boxSize, height: boxSize)
                 let localDrop = Vec2(x: Double(dropGlobal.x - newX), y: Double(dropGlobal.y - newY))
 
-                self.isExpandedForDrag = false
-                self.preDragWindowFrame = nil
-                for sec in self.secondaryOverlays {
+                colony.isExpandedForDrag = false
+                colony.isSettledAtDropPoint = true
+                colony.preDragWindowFrame = nil
+                for sec in colony.secondaryOverlays {
                     sec.window.orderOut(nil)
                 }
-                self.secondaryOverlays.removeAll()
-                self.simulationFrame = newFrame
-                self.overlayWindow?.setFrame(newFrame, display: false)
-                self.simulation.settleWebAtDropPoint(
+                colony.secondaryOverlays.removeAll()
+                colony.simulationFrame = newFrame
+                colony.overlayWindow?.setFrame(newFrame, display: false)
+                colony.simulation.settleWebAtDropPoint(
                     localDrop,
                     newBounds: Rect2(x: 0, y: 0, width: Double(boxSize), height: Double(boxSize))
                 )
             } else {
-                _ = self.simulation.endInteractiveDrag()
-                // Shrink back right away after dropping a bug.
-                if !wasSpiderDrag, !self.simulation.isAnySpiderHeadingHome, self.isExpandedForDrag, let restore = self.preDragWindowFrame {
+                _ = colony.simulation.endInteractiveDrag()
+                if !wasSpiderDrag, !colony.simulation.isAnySpiderHeadingHome, colony.isExpandedForDrag, let restore = colony.preDragWindowFrame {
                     let delta = Vec2(
-                        x: Double(self.simulationFrame.origin.x - restore.origin.x),
-                        y: Double(self.simulationFrame.origin.y - restore.origin.y)
+                        x: Double(colony.simulationFrame.origin.x - restore.origin.x),
+                        y: Double(colony.simulationFrame.origin.y - restore.origin.y)
                     )
-                    self.isExpandedForDrag = false
-                    self.preDragWindowFrame = nil
-                    self.applyOverlayFrames(simFrame: restore, settings: self.simulation.settings)
-                    self.simulation.shiftOrigin(
+                    colony.isExpandedForDrag = false
+                    colony.preDragWindowFrame = nil
+                    self.applyOverlayFrames(for: colony, simFrame: restore, settings: colony.simulation.settings)
+                    colony.simulation.shiftOrigin(
                         by: delta,
                         newBounds: Rect2(x: 0, y: 0, width: Double(restore.width), height: Double(restore.height))
                     )
                 }
             }
             self.updateTimerCadence()
-            self.refreshAllOverlays()
+            colony.refreshAll()
         }
     }
 
@@ -478,89 +758,74 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         return NSRect(x: vf.minX, y: y, width: vf.width, height: h)
     }
 
-    private func renderOffset(for windowFrame: NSRect) -> CGPoint {
-        let dx = simulationFrame.minX - windowFrame.minX
+    private func renderOffset(for windowFrame: NSRect, in colony: ColonyInstance) -> CGPoint {
+        let dx = colony.simulationFrame.minX - windowFrame.minX
         let dy: CGFloat
-        if !isExpandedForDrag && simulation.settings.territorySpan == .allMonitors && NSScreen.screens.count > 1 {
-            dy = simulation.settings.homeCorner.isTop ? (windowFrame.height - simulationFrame.height) : 0
+        if !colony.isExpandedForDrag && colony.simulation.settings.territorySpan == .allMonitors && NSScreen.screens.count > 1 {
+            dy = colony.simulation.settings.homeCorner.isTop ? (windowFrame.height - colony.simulationFrame.height) : 0
         } else {
-            dy = simulationFrame.minY - windowFrame.minY
+            dy = colony.simulationFrame.minY - windowFrame.minY
         }
         return CGPoint(x: dx, y: dy)
     }
 
-    private func globalToSimulation(_ globalPt: NSPoint) -> Vec2 {
-        if !isExpandedForDrag && simulation.settings.territorySpan == .allMonitors && NSScreen.screens.count > 1 {
+    private func globalToSimulation(_ globalPt: NSPoint, in colony: ColonyInstance) -> Vec2 {
+        if !colony.isExpandedForDrag && colony.simulation.settings.territorySpan == .allMonitors && NSScreen.screens.count > 1 {
             let sc = NSScreen.screens.first { $0.frame.contains(globalPt) }
                 ?? NSScreen.screens.first
-            let localX = Double(globalPt.x - simulationFrame.minX)
+            let localX = Double(globalPt.x - colony.simulationFrame.minX)
             if let sc {
-                let localY = simulation.settings.homeCorner.isTop
-                    ? Double(simulationFrame.height - (sc.visibleFrame.maxY - globalPt.y))
+                let localY = colony.simulation.settings.homeCorner.isTop
+                    ? Double(colony.simulationFrame.height - (sc.visibleFrame.maxY - globalPt.y))
                     : Double(globalPt.y - sc.visibleFrame.minY)
                 return Vec2(x: localX, y: localY)
             }
-            return Vec2(x: localX, y: Double(globalPt.y - simulationFrame.minY))
+            return Vec2(x: localX, y: Double(globalPt.y - colony.simulationFrame.minY))
         }
         return Vec2(
-            x: Double(globalPt.x - simulationFrame.minX),
-            y: Double(globalPt.y - simulationFrame.minY)
+            x: Double(globalPt.x - colony.simulationFrame.minX),
+            y: Double(globalPt.y - colony.simulationFrame.minY)
         )
     }
 
-    private func applyOverlayFrames(simFrame: NSRect, settings: SpiderSettings) {
-        simulationFrame = simFrame
+    private func applyOverlayFrames(for colony: ColonyInstance, simFrame: NSRect, settings: SpiderSettings) {
+        colony.simulationFrame = simFrame
         let screens = NSScreen.screens
-        if settings.territorySpan == .allMonitors && screens.count > 1 {
+        if colony.index == 0 && settings.territorySpan == .allMonitors && screens.count > 1 {
             let primaryFrame = screenBandFrame(for: screens[0], settings: settings, bandHeight: simFrame.height)
-            overlayWindow?.setFrame(primaryFrame, display: false)
+            colony.overlayWindow?.setFrame(primaryFrame, display: false)
 
             let extraScreens = Array(screens.dropFirst())
-            while secondaryOverlays.count > extraScreens.count {
-                let removed = secondaryOverlays.removeLast()
+            while colony.secondaryOverlays.count > extraScreens.count {
+                let removed = colony.secondaryOverlays.removeLast()
                 removed.window.orderOut(nil)
             }
             for (idx, sc) in extraScreens.enumerated() {
                 let secFrame = screenBandFrame(for: sc, settings: settings, bandHeight: simFrame.height)
-                if idx < secondaryOverlays.count {
-                    secondaryOverlays[idx].window.setFrame(secFrame, display: false)
+                if idx < colony.secondaryOverlays.count {
+                    colony.secondaryOverlays[idx].window.setFrame(secFrame, display: false)
                 } else {
                     let secWindow = OverlayWindow(frame: secFrame)
                     let secCanvas = SpiderCanvasView(frame: NSRect(origin: .zero, size: secFrame.size))
                     secCanvas.autoresizingMask = [.width, .height]
-                    wireCanvasCallbacks(secCanvas, window: secWindow)
+                    wireCanvasCallbacks(secCanvas, window: secWindow, colony: colony)
                     secWindow.contentView = secCanvas
                     secWindow.orderFrontRegardless()
-                    secondaryOverlays.append((window: secWindow, canvas: secCanvas))
+                    colony.secondaryOverlays.append((window: secWindow, canvas: secCanvas))
                 }
             }
         } else {
-            for sec in secondaryOverlays {
+            for sec in colony.secondaryOverlays {
                 sec.window.orderOut(nil)
             }
-            secondaryOverlays.removeAll()
-            overlayWindow?.setFrame(simFrame, display: false)
+            colony.secondaryOverlays.removeAll()
+            colony.overlayWindow?.setFrame(simFrame, display: false)
         }
     }
 
     private func refreshAllOverlays() {
-        canvasView?.refreshAll()
-        for sec in secondaryOverlays {
-            sec.canvas.refreshAll()
-        }
-    }
-
-    private func refreshLiveOverlays() {
-        canvasView?.refreshLive()
-        for sec in secondaryOverlays {
-            sec.canvas.refreshLive()
-        }
-    }
-
-    private func refreshWebOverlays() {
-        canvasView?.refreshWeb()
-        for sec in secondaryOverlays {
-            sec.canvas.refreshWeb()
+        for colony in allColonies {
+            colony.refreshAll()
         }
     }
 
@@ -571,88 +836,117 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
         systemBridge.onSpawnBug = { [weak self] in
             guard let self else { return }
-            _ = self.simulation.spawnBug()
+            let target = (self.viewModel.selectedColonyIndex == 1 ? self.secondaryColony : nil) ?? self.primaryColony!
+            _ = target.simulation.spawnBug()
             self.updateTimerCadence()
-            self.canvasView?.refreshAll()
+            target.refreshAll()
         }
         systemBridge.registerGlobalHotkeys()
         viewModel.unavailableHotkeys = systemBridge.unavailableHotkeys
     }
 
-    /// Watches trackpad gestures over spiders and bugs without ever taking the mouse,
-    /// so clicks and scrolling still reach the app underneath.
+    /// Watches trackpad gestures over spiders and bugs without ever taking the mouse.
     private func setupTrackpadMonitor() {
-        trackpadMonitor = NSEvent.addGlobalMonitorForEvents(
-            matching: [.scrollWheel, .magnify, .rotate, .smartMagnify]
-        ) { [weak self] event in
-            MainActor.assumeIsolated {
-                self?.handleGlobalTrackpadEvent(event)
+        syncTrackpadMonitor()
+    }
+
+    private func syncTrackpadMonitor() {
+        let shouldMonitor = primaryColony.simulation.settings.trackpadGesturesEnabled
+            && !primaryColony.simulation.settings.isHidden
+        if shouldMonitor {
+            guard trackpadMonitor == nil else { return }
+            trackpadMonitor = NSEvent.addGlobalMonitorForEvents(
+                matching: [.scrollWheel, .magnify, .rotate, .smartMagnify]
+            ) { [weak self] event in
+                MainActor.assumeIsolated {
+                    self?.handleGlobalTrackpadEvent(event)
+                }
             }
+        } else if let mon = trackpadMonitor {
+            NSEvent.removeMonitor(mon)
+            trackpadMonitor = nil
         }
     }
 
     private func handleGlobalTrackpadEvent(_ event: NSEvent) {
-        guard simulation.settings.trackpadGesturesEnabled,
-              !simulation.settings.isHidden,
-              !isAutoHiddenForFullscreen,
-              let window = overlayWindow else { return }
+        guard primaryColony.simulation.settings.trackpadGesturesEnabled,
+              !primaryColony.simulation.settings.isHidden,
+              !isAutoHiddenForFullscreen else { return }
 
         let mouseGlobal = NSEvent.mouseLocation
-        let pt = globalToSimulation(mouseGlobal)
-        let offset = renderOffset(for: window.frame)
-        let canvasPt = Vec2(x: pt.x + Double(offset.x), y: pt.y + Double(offset.y))
 
-        switch event.type {
-        case .scrollWheel:
+        // If a colony is already in a two-finger drag, route scroll updates straight to it.
+        if event.type == .scrollWheel,
+           let draggingColony = allColonies.first(where: { $0.isGlobalTwoFingerDragging }) {
             guard event.hasPreciseScrollingDeltas, event.momentumPhase.isEmpty else { return }
             switch event.phase {
-            case .began:
-                if !isDraggingSpider && simulation.isCursorOverDraggable(pt) {
-                    isGlobalTwoFingerDragging = true
-                    canvasView?.onDragBegan?(canvasPt)
-                }
             case .changed:
-                if isGlobalTwoFingerDragging {
-                    let delta = Vec2(x: Double(event.scrollingDeltaX) * 1.15, y: Double(-event.scrollingDeltaY) * 1.15)
-                    canvasView?.onDragDelta?(delta)
-                }
+                let delta = Vec2(x: Double(event.scrollingDeltaX) * 1.15, y: Double(-event.scrollingDeltaY) * 1.15)
+                draggingColony.canvasView?.onDragDelta?(delta)
             case .ended, .cancelled:
-                if isGlobalTwoFingerDragging {
-                    isGlobalTwoFingerDragging = false
-                    canvasView?.onDragEnded?()
+                draggingColony.isGlobalTwoFingerDragging = false
+                draggingColony.canvasView?.onDragEnded?()
+            default:
+                break
+            }
+            return
+        }
+
+        // Otherwise route to the first colony whose spider/bug is under the cursor.
+        for colony in allColonies {
+            guard let window = colony.overlayWindow else { continue }
+            let pt = globalToSimulation(mouseGlobal, in: colony)
+            let offset = renderOffset(for: window.frame, in: colony)
+            let canvasPt = Vec2(x: pt.x + Double(offset.x), y: pt.y + Double(offset.y))
+
+            switch event.type {
+            case .scrollWheel:
+                guard event.hasPreciseScrollingDeltas, event.momentumPhase.isEmpty else { return }
+                if event.phase == .began && !anyColonyDragging && colony.simulation.isCursorOverDraggable(pt) {
+                    colony.isGlobalTwoFingerDragging = true
+                    colony.canvasView?.onDragBegan?(canvasPt)
+                    return
+                }
+            case .magnify:
+                if colony.simulation.isCursorOverSpider(pt) {
+                    colony.canvasView?.onPinchMagnify?(Double(event.magnification))
+                    return
+                }
+            case .rotate:
+                if colony.simulation.isCursorOverSpider(pt) {
+                    colony.canvasView?.onTwistRotate?(Double(event.rotation), canvasPt)
+                    return
+                }
+            case .smartMagnify:
+                if colony.simulation.isCursorOverSpider(pt) {
+                    colony.canvasView?.onTrackpadDoubleTap?(canvasPt)
+                    return
                 }
             default:
                 break
             }
-        case .magnify:
-            if simulation.isCursorOverSpider(pt) {
-                canvasView?.onPinchMagnify?(Double(event.magnification))
-            }
-        case .rotate:
-            if simulation.isCursorOverSpider(pt) {
-                canvasView?.onTwistRotate?(Double(event.rotation), canvasPt)
-            }
-        case .smartMagnify:
-            if simulation.isCursorOverSpider(pt) {
-                canvasView?.onTrackpadDoubleTap?(canvasPt)
-            }
-        default:
-            break
         }
     }
 
     private func setupMenuBarItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = item.button {
-            button.image = makeMenuBarSpiderIcon()
+            button.image = primaryColony.simulation.settings.lowResMode
+                ? makePixelMenuBarSpiderIcon()
+                : makeMenuBarSpiderIcon()
             button.image?.isTemplate = true
             button.action = #selector(togglePopover(_:))
             button.target = self
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
             button.toolTip = "spidermac"
         }
-        // Created on first click to keep launch light.
         self.statusItem = item
+    }
+
+    private func updateMenuBarIcon(lowRes: Bool) {
+        guard let button = statusItem?.button else { return }
+        button.image = lowRes ? makePixelMenuBarSpiderIcon() : makeMenuBarSpiderIcon()
+        button.image?.isTemplate = true
     }
 
     private func observeSystemEvents() {
@@ -667,7 +961,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
         observerTokens.append(screenObs)
 
-        // Check for fullscreen when the app or Space changes, not on a timer.
         let wsCenter = NSWorkspace.shared.notificationCenter
         let appObs = wsCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification,
@@ -676,8 +969,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                if self.isDraggingSpider && !self.isGlobalTwoFingerDragging {
-                    self.cancelActiveDrag()
+                for colony in self.allColonies where colony.isDraggingSpider && !colony.isGlobalTwoFingerDragging {
+                    self.cancelActiveDrag(for: colony)
                 }
                 self.updateFullscreenAutoHide()
             }
@@ -701,26 +994,83 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                self.simulation.reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+                let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+                for colony in self.allColonies {
+                    colony.simulation.reduceMotion = reduceMotion
+                }
                 self.updateTimerCadence()
-                self.canvasView?.refreshAll()
+                self.refreshAllOverlays()
             }
         }
         observerTokens.append(motionObs)
+
+        let sleepObs = wsCenter.addObserver(
+            forName: NSWorkspace.screensDidSleepNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.isScreenAsleep = true
+                self.tickTimer?.invalidate()
+                self.tickTimer = nil
+                self.screenShareTimer?.invalidate()
+                self.screenShareTimer = nil
+            }
+        }
+        let wakeObs = wsCenter.addObserver(
+            forName: NSWorkspace.screensDidWakeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.isScreenAsleep = false
+                self.lastTickTime = CACurrentMediaTime()
+                self.updateScreenShareTimer()
+                self.updateTimerCadence()
+                self.refreshAllOverlays()
+            }
+        }
+        observerTokens.append(sleepObs)
+        observerTokens.append(wakeObs)
     }
 
     private func handleScreenChange() {
-        cancelActiveDrag()
-        guard let _ = overlayWindow, let frame = computeOverlayFrame(for: simulation.settings) else {
-            overlayWindow?.orderOut(nil)
-            for sec in secondaryOverlays { sec.window.orderOut(nil) }
-            return
+        cancelAllActiveDrags()
+        let monitorCount = max(1, NSScreen.screens.count)
+        viewModel.updateMonitorCount(monitorCount)
+        let currentSettings = viewModel.settings
+        let clamping0 = layoutClampingForDisplay0(currentSettings)
+
+        for colony in allColonies {
+            let targetSettings = (colony.index == 1)
+                ? (currentSettings.settingsForSecondaryColony() ?? colony.simulation.settings)
+                : currentSettings
+            let dispIdx = (colony.index == 1)
+                ? min(max(0, currentSettings.secondaryColony?.displayIndex ?? 0), monitorCount - 1)
+                : 0
+            colony.displayIndex = dispIdx
+            colony.isSettledAtDropPoint = false
+
+            let clamping = dispIdx == 0 ? clamping0 : .none
+            guard let frame = computeOverlayFrame(
+                for: targetSettings,
+                displayIndex: dispIdx,
+                clamping: clamping
+            ) else {
+                for w in colony.allWindows { w.orderOut(nil) }
+                continue
+            }
+            colony.isExpandedForDrag = false
+            colony.preDragWindowFrame = nil
+            applyOverlayFrames(for: colony, simFrame: frame, settings: targetSettings)
+            let notch = computeNotchRect(in: frame, territorySpan: targetSettings.territorySpan, displayIndex: dispIdx)
+            colony.simulation.resize(
+                bounds: Rect2(x: 0, y: 0, width: Double(frame.width), height: Double(frame.height)),
+                notchRect: notch
+            )
         }
-        isExpandedForDrag = false
-        preDragWindowFrame = nil
-        applyOverlayFrames(simFrame: frame, settings: simulation.settings)
-        let notch = computeNotchRect(in: frame, territorySpan: simulation.settings.territorySpan)
-        simulation.resize(bounds: Rect2(x: 0, y: 0, width: Double(frame.width), height: Double(frame.height)), notchRect: notch)
         updateOverlayVisibility()
         refreshAllOverlays()
     }
@@ -747,8 +1097,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         if popover.isShown {
             popover.performClose(sender)
         } else {
-            if viewModel.stats != simulation.stats {
-                viewModel.stats = simulation.stats
+            foldSecondaryStatsIntoPrimary()
+            if viewModel.stats != primaryColony.simulation.stats {
+                viewModel.stats = primaryColony.simulation.stats
             }
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             NSApp.activate()
@@ -757,7 +1108,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     private func showStatusBarContextMenu(from button: NSStatusBarButton) {
         let menu = NSMenu()
-        let toggleTitle = simulation.settings.isHidden ? "Show Spiders" : "Hide Spiders"
+        let toggleTitle = primaryColony.simulation.settings.isHidden ? "Show Spiders" : "Hide Spiders"
         let toggleItem = NSMenuItem(title: toggleTitle, action: #selector(toggleHiddenFromMenu(_:)), keyEquivalent: "")
         toggleItem.target = self
         menu.addItem(toggleItem)
@@ -777,7 +1128,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     func popoverDidClose(_ notification: Notification) {
-        // Give up focus, or an auto-hiding menu bar stays down.
         if studioController?.isVisible != true {
             NSApp.deactivate()
         }
@@ -795,15 +1145,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     // MARK: - Timer
 
     private func updateTimerCadence() {
-        if simulation.settings.isHidden || isAutoHiddenForFullscreen {
+        if primaryColony.simulation.settings.isHidden || isAutoHiddenForFullscreen || isScreenAsleep {
             tickTimer?.invalidate()
             tickTimer = nil
             isTimerHighRate = false
             return
         }
 
-        let wantHighRate = simulation.needsActiveRendering || isDraggingSpider
-        if tickTimer != nil && wantHighRate == isTimerHighRate {
+        let wantHighRate = allColonies.contains { $0.simulation.needsActiveRendering || $0.isDraggingSpider }
+        let wantLowRes = primaryColony.simulation.settings.lowResMode
+        let targetInterval = wantHighRate ? (wantLowRes ? (1.0 / 15.0) : (1.0 / 36.0)) : 0.20
+        if let existing = tickTimer,
+           wantHighRate == isTimerHighRate,
+           abs(existing.timeInterval - targetInterval) < 0.002 {
             return
         }
 
@@ -811,7 +1165,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         isTimerHighRate = wantHighRate
         lastTickTime = CACurrentMediaTime()
 
-        let interval = wantHighRate ? (1.0 / 36.0) : 0.20
+        let interval = targetInterval
         let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.tick()
@@ -827,86 +1181,92 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let rawDt = max(1.0 / 240.0, now - lastTickTime)
         lastTickTime = now
 
-        guard !simulation.settings.isHidden && !isAutoHiddenForFullscreen else {
+        guard !primaryColony.simulation.settings.isHidden && !isAutoHiddenForFullscreen else {
             updateTimerCadence()
             return
         }
 
-        if let window = overlayWindow {
-            let mouseGlobal = NSEvent.mouseLocation
-            let localPt = globalToSimulation(mouseGlobal)
-            simulation.updateCursor(to: localPt, dt: min(0.25, rawDt))
+        let mouseGlobal = NSEvent.mouseLocation
+        let flags = NSEvent.modifierFlags
+        let lureActive = flags.contains(.control)
+        let canModifierDrag = primaryColony.simulation.settings.interactiveDragEnabled
+            && (flags.contains(.option) || flags.contains(.command))
+        var claimedMouseCapture = false
 
-            let flags = NSEvent.modifierFlags
-            simulation.isLureActive = flags.contains(.control)
+        var anyStepped = false
+        for colony in allColonies {
+            let localPt = globalToSimulation(mouseGlobal, in: colony)
+            colony.simulation.updateCursor(to: localPt, dt: min(0.25, rawDt))
+            colony.simulation.isLureActive = lureActive
 
-            // If a mouseUp went missing during a drag, let go of the mouse.
-            let isTwoFingerActive = isGlobalTwoFingerDragging || (canvasView?.isTwoFingerDragging ?? false)
-            if isDraggingSpider && !isTwoFingerActive && NSEvent.pressedMouseButtons == 0 {
-                cancelActiveDrag()
+            let isTwoFingerActive = colony.isGlobalTwoFingerDragging || (colony.canvasView?.isTwoFingerDragging ?? false)
+            if colony.isDraggingSpider && !isTwoFingerActive && NSEvent.pressedMouseButtons == 0 {
+                cancelActiveDrag(for: colony)
             }
 
-            // Take the mouse only while Option or Command is held over a spider or bug, or mid-drag.
-            // Everything else passes through.
-            let canModifierDrag = simulation.settings.interactiveDragEnabled && (flags.contains(.option) || flags.contains(.command))
-            let isModifierDragging = isDraggingSpider && !isGlobalTwoFingerDragging
-            let shouldCapture = isModifierDragging || (canModifierDrag && simulation.isCursorOverDraggable(localPt))
-            let allWindows: [OverlayWindow] = [window] + secondaryOverlays.map { $0.window }
-            for w in allWindows {
+            let isModifierDragging = colony.isDraggingSpider && !colony.isGlobalTwoFingerDragging
+            let shouldCapture = !claimedMouseCapture && (
+                isModifierDragging || (canModifierDrag && !anyColonyDragging && colony.simulation.isCursorOverDraggable(localPt))
+            )
+            if shouldCapture { claimedMouseCapture = true }
+
+            for w in colony.allWindows {
                 let captureThis = shouldCapture && (isModifierDragging || w.frame.contains(mouseGlobal))
                 if w.ignoresMouseEvents == captureThis {
                     w.ignoresMouseEvents = !captureThis
                 }
             }
+
+            if colony.simulation.needsActiveRendering || colony.isDraggingSpider {
+                anyStepped = true
+                colony.simulation.step(dt: min(0.05, rawDt))
+                triggerOptionalFeedback(for: colony.simulation.lastFrameEvents)
+
+                colony.refreshLive()
+                if let canvasView = colony.canvasView,
+                   colony.webSnapshot.needsRedraw(
+                       sim: colony.simulation,
+                       isDarkMode: canvasView.isDarkAppearance,
+                       size: colony.simulationFrame.size,
+                       scale: canvasView.window?.backingScaleFactor ?? 1,
+                       now: now
+                   ) {
+                    colony.refreshWeb()
+                }
+            } else {
+                colony.simulation.advanceIdleTime(dt: rawDt)
+            }
+
+            // Shrink expanded drag window once every spider in this colony is back home (runs even if idle/cancelled).
+            if colony.isExpandedForDrag && !colony.isDraggingSpider,
+               let targetFrame = colony.preDragWindowFrame,
+               colony.simulation.allSpidersHome(in: Rect2(
+                   x: Double(targetFrame.origin.x - colony.simulationFrame.origin.x),
+                   y: Double(targetFrame.origin.y - colony.simulationFrame.origin.y),
+                   width: Double(targetFrame.width),
+                   height: Double(targetFrame.height)
+               )) {
+                let delta = Vec2(
+                    x: Double(colony.simulationFrame.origin.x - targetFrame.origin.x),
+                    y: Double(colony.simulationFrame.origin.y - targetFrame.origin.y)
+                )
+                colony.isExpandedForDrag = false
+                colony.preDragWindowFrame = nil
+                applyOverlayFrames(for: colony, simFrame: targetFrame, settings: colony.simulation.settings)
+                colony.simulation.shiftOrigin(
+                    by: delta,
+                    newBounds: Rect2(x: 0, y: 0, width: Double(targetFrame.width), height: Double(targetFrame.height))
+                )
+                colony.refreshAll()
+            }
         }
 
-        if simulation.needsActiveRendering || isDraggingSpider {
-            simulation.step(dt: min(0.05, rawDt))
-            triggerOptionalFeedback(for: simulation.lastFrameEvents)
-
-            // Follow the front window about twice a second.
+        if anyStepped {
             windowEdgeCheckCounter += 1
             if windowEdgeCheckCounter >= 18 {
                 windowEdgeCheckCounter = 0
                 syncWindowEdgeTethers()
             }
-
-            // Shrink the overlay once every spider is back home.
-            if isExpandedForDrag && !isDraggingSpider,
-               let targetFrame = preDragWindowFrame,
-               simulation.allSpidersHome(in: Rect2(
-                   x: Double(targetFrame.origin.x - simulationFrame.origin.x),
-                   y: Double(targetFrame.origin.y - simulationFrame.origin.y),
-                   width: Double(targetFrame.width),
-                   height: Double(targetFrame.height)
-               )) {
-                let delta = Vec2(
-                    x: Double(simulationFrame.origin.x - targetFrame.origin.x),
-                    y: Double(simulationFrame.origin.y - targetFrame.origin.y)
-                )
-                isExpandedForDrag = false
-                preDragWindowFrame = nil
-                applyOverlayFrames(simFrame: targetFrame, settings: simulation.settings)
-                simulation.shiftOrigin(
-                    by: delta,
-                    newBounds: Rect2(x: 0, y: 0, width: Double(targetFrame.width), height: Double(targetFrame.height))
-                )
-                refreshAllOverlays()
-            }
-            refreshLiveOverlays()
-            if let canvasView,
-               webSnapshot.needsRedraw(
-                   sim: simulation,
-                   isDarkMode: canvasView.isDarkAppearance,
-                   size: simulationFrame.size,
-                   scale: canvasView.window?.backingScaleFactor ?? 1,
-                   now: now
-               ) {
-                refreshWebOverlays()
-            }
-        } else {
-            // Idle: nothing is drawn. Screen-share checks still run if enabled.
-            simulation.advanceIdleTime(dt: rawDt)
         }
 
         updateTimerCadence()
@@ -914,12 +1274,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         statsSyncCounter += 1
         if statsSyncCounter >= 100 {
             statsSyncCounter = 0
-            if lastSavedStats != simulation.stats {
-                lastSavedStats = simulation.stats
-                saveStats(simulation.stats)
+            foldSecondaryStatsIntoPrimary()
+            if lastSavedStats != primaryColony.simulation.stats {
+                lastSavedStats = primaryColony.simulation.stats
+                saveStats(primaryColony.simulation.stats)
             }
-            if popover?.isShown == true && viewModel.stats != simulation.stats {
-                viewModel.stats = simulation.stats
+            if popover?.isShown == true && viewModel.stats != primaryColony.simulation.stats {
+                viewModel.stats = primaryColony.simulation.stats
             }
         }
     }
@@ -942,15 +1303,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
         if events.webTorn || events.bugCaught || events.venomFired {
             lastFeedbackTime = now
-            if simulation.settings.hapticsEnabled {
+            if primaryColony.simulation.settings.hapticsEnabled {
                 NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
             }
-            if simulation.settings.soundEnabled {
+            if primaryColony.simulation.settings.soundEnabled {
                 let sound = events.bugCaught ? popSound : tinkSound
                 sound?.stop()
                 sound?.play()
             }
-        } else if events.webPlucked && simulation.settings.soundEnabled {
+        } else if events.webPlucked && primaryColony.simulation.settings.soundEnabled {
             lastFeedbackTime = now
             tinkSound?.stop()
             tinkSound?.play()
@@ -958,21 +1319,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     private func syncWindowEdgeTethers() {
-        guard let window = overlayWindow, !isDraggingSpider else { return }
-        if simulation.settings.windowEdgeWebbing && simulation.settings.homeCorner.isTop {
-            let edge = MacOSSystemBridge.frontmostWindowTopEdge(inWindowFrame: window.frame)
-            simulation.web.updateWindowEdgeTethers(windowTopEdge: edge)
-        } else if !simulation.web.windowTethers.isEmpty {
-            simulation.web.updateWindowEdgeTethers(windowTopEdge: nil)
+        for colony in allColonies {
+            guard let window = colony.overlayWindow, !colony.isDraggingSpider else { continue }
+            if colony.simulation.settings.windowEdgeWebbing && colony.simulation.settings.homeCorner.isTop {
+                let edge = MacOSSystemBridge.frontmostWindowTopEdge(inWindowFrame: window.frame)
+                colony.simulation.web.updateWindowEdgeTethers(windowTopEdge: edge)
+            } else if !colony.simulation.web.windowTethers.isEmpty {
+                colony.simulation.web.updateWindowEdgeTethers(windowTopEdge: nil)
+            }
         }
     }
 
     private func updateScreenShareTimer() {
-        if simulation.settings.autoHideScreenShare {
+        if primaryColony.simulation.settings.autoHideScreenShare && !primaryColony.simulation.settings.isHidden && !isScreenAsleep {
             guard screenShareTimer == nil else { return }
             let timer = Timer(timeInterval: 2.0, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated {
-                    self?.updateFullscreenAutoHide()
+                    self?.pollScreenSharingOnly()
                 }
             }
             timer.tolerance = 1.0
@@ -984,14 +1347,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
     }
 
+    private func pollScreenSharingOnly() {
+        guard !primaryColony.simulation.settings.isHidden, !anyColonyDragging, !isScreenAsleep else { return }
+        let sharing = primaryColony.simulation.settings.autoHideScreenShare && MacOSSystemBridge.isScreenSharingActive()
+        let fullscreen = primaryColony.simulation.settings.autoHideFullscreen && isActiveAppFullscreen()
+        let shouldHide = sharing || fullscreen
+        if shouldHide != isAutoHiddenForFullscreen {
+            isAutoHiddenForFullscreen = shouldHide
+            updateOverlayVisibility()
+            updateTimerCadence()
+            if !shouldHide { refreshAllOverlays() }
+        }
+    }
+
     private func updateFullscreenAutoHide() {
-        guard !simulation.settings.isHidden, !isDraggingSpider else { return }
+        guard !primaryColony.simulation.settings.isHidden, !anyColonyDragging else { return }
 
         var shouldHide = false
-        if simulation.settings.autoHideFullscreen && isActiveAppFullscreen() {
+        if primaryColony.simulation.settings.autoHideFullscreen && isActiveAppFullscreen() {
             shouldHide = true
         }
-        if !shouldHide && simulation.settings.autoHideScreenShare && MacOSSystemBridge.isScreenSharingActive() {
+        if !shouldHide && primaryColony.simulation.settings.autoHideScreenShare && MacOSSystemBridge.isScreenSharingActive() {
             shouldHide = true
         }
 
@@ -1006,20 +1382,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     private func isActiveAppFullscreen() -> Bool {
-        guard let window = overlayWindow,
-              let targetScreen = window.screen ?? NSScreen.main ?? NSScreen.screens.first,
-              let frontApp = NSWorkspace.shared.frontmostApplication,
+        guard let frontApp = NSWorkspace.shared.frontmostApplication,
               frontApp.bundleIdentifier != Bundle.main.bundleIdentifier else {
             return false
         }
+
+        let targetScreens: [NSScreen] = allColonies.compactMap {
+            $0.overlayWindow?.screen ?? screen(forDisplayIndex: $0.displayIndex)
+        }
+        guard !targetScreens.isEmpty else { return false }
 
         let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
         guard let infoList = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else {
             return false
         }
 
-        let primaryH = NSScreen.screens.first?.frame.height ?? targetScreen.frame.height
-        let targetFrame = targetScreen.frame
+        let primaryH = NSScreen.screens.first?.frame.height ?? targetScreens[0].frame.height
 
         for info in infoList {
             guard let ownerPID = info[kCGWindowOwnerPID as String] as? pid_t,
@@ -1033,28 +1411,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                   let h = boundsDict["Height"] else {
                 continue
             }
-            // CoreGraphics measures y from the top, AppKit from the bottom.
             let appKitY = primaryH - yTop - h
             let winRect = NSRect(x: x, y: appKitY, width: w, height: h)
-            if winRect.intersects(targetFrame) && w >= targetFrame.width - 2 && h >= targetFrame.height - 2 {
-                return true
+            for targetScreen in targetScreens {
+                let targetFrame = targetScreen.frame
+                if winRect.intersects(targetFrame) && w >= targetFrame.width - 2 && h >= targetFrame.height - 2 {
+                    return true
+                }
             }
         }
         return false
     }
 
     private func updateOverlayVisibility() {
-        guard let window = overlayWindow else { return }
-        if simulation.settings.isHidden || isAutoHiddenForFullscreen {
-            cancelActiveDrag()
-            window.orderOut(nil)
-            for sec in secondaryOverlays {
-                sec.window.orderOut(nil)
+        let hidden = primaryColony.simulation.settings.isHidden || isAutoHiddenForFullscreen
+        if hidden {
+            cancelAllActiveDrags()
+            for colony in allColonies {
+                for w in colony.allWindows { w.orderOut(nil) }
             }
         } else {
-            window.orderFrontRegardless()
-            for sec in secondaryOverlays {
-                sec.window.orderFrontRegardless()
+            for colony in allColonies {
+                for w in colony.allWindows { w.orderFrontRegardless() }
             }
         }
     }
@@ -1094,34 +1472,72 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     // MARK: - Menu bar icon
 
+    /// M1 · Descending Drop template icon hanging cleanly from the top edge of the macOS menu bar.
     private func makeMenuBarSpiderIcon() -> NSImage {
         let size = NSSize(width: 18, height: 18)
         let image = NSImage(size: size, flipped: false) { _ in
             NSColor.black.setStroke()
             NSColor.black.setFill()
 
-            let abd = NSBezierPath(ovalIn: NSRect(x: 6.2, y: 3.0, width: 5.6, height: 6.4))
+            let thread = NSBezierPath()
+            thread.lineWidth = 1.15
+            thread.lineCapStyle = .round
+            thread.move(to: NSPoint(x: 9, y: 18))
+            thread.line(to: NSPoint(x: 9, y: 11.5))
+            thread.stroke()
+
+            let abd = NSBezierPath(ovalIn: NSRect(x: 6.2, y: 6.2, width: 5.6, height: 6.0))
             abd.fill()
-            let head = NSBezierPath(ovalIn: NSRect(x: 7.0, y: 9.0, width: 4.0, height: 3.8))
+            let head = NSBezierPath(ovalIn: NSRect(x: 7.0, y: 3.3, width: 4.0, height: 3.8))
             head.fill()
 
             let legs = NSBezierPath()
-            legs.lineWidth = 1.25
+            legs.lineWidth = 1.2
             legs.lineCapStyle = .round
             legs.lineJoinStyle = .round
 
-            let legCoords: [(CGFloat, CGFloat, CGFloat, CGFloat)] = [
-                (9, 10.8, 13.5, 14.5), (9, 10.0, 15.2, 11.2), (9, 8.8, 15.0, 6.8), (9, 7.6, 13.4, 3.2),
-                (9, 10.8, 4.5, 14.5),  (9, 10.0, 2.8, 11.2),  (9, 8.8, 3.0, 6.8),  (9, 7.6, 4.6, 3.2)
+            let pairs: [(CGFloat, CGFloat, CGFloat, CGFloat, CGFloat)] = [
+                (9.0, 4.5, 11.8, 6.2, 13.8),
+                (7.6, 5.8, 8.6, 7.6, 7.0),
+                (6.0, 5.6, 5.0, 7.4, 3.0),
+                (4.8, 4.0, 2.2, 5.4, 0.8)
             ]
-            for (sx, sy, ex, ey) in legCoords {
-                let midX = (sx + ex) * 0.5 + (ex > sx ? 1.2 : -1.2)
-                let midY = (sy + ey) * 0.5 + 1.0
-                legs.move(to: NSPoint(x: sx, y: sy))
-                legs.line(to: NSPoint(x: midX, y: midY))
-                legs.line(to: NSPoint(x: ex, y: ey))
+            for s in [-1.0 as CGFloat, 1.0 as CGFloat] {
+                for (hy, kx, ky, fx, fy) in pairs {
+                    legs.move(to: NSPoint(x: 9 + s * 2.0, y: hy))
+                    legs.line(to: NSPoint(x: 9 + s * kx, y: ky))
+                    legs.line(to: NSPoint(x: 9 + s * fx, y: fy))
+                }
             }
             legs.stroke()
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }
+
+    /// M6 · Crisp symmetrical 18x18 pixel-art template spider icon for Low-Res Mode in the macOS menu bar.
+    private func makePixelMenuBarSpiderIcon() -> NSImage {
+        let size = NSSize(width: 18, height: 18)
+        let image = NSImage(size: size, flipped: false) { _ in
+            NSColor.black.setFill()
+            func px(_ x: Int, _ y: Int, _ w: Int = 1, _ h: Int = 1) {
+                NSRect(x: x, y: y, width: w, height: h).fill()
+            }
+            for s in [-1, 1] {
+                func leg(_ ox: Int, _ y: Int, _ w: Int) {
+                    px(s > 0 ? 9 + ox : 9 - ox - w, y, w, 1)
+                }
+                leg(3, 13, 2); leg(5, 14, 2)
+                leg(3, 10, 3); leg(6, 11, 1)
+                leg(3, 7, 3);  leg(6, 6, 1)
+                leg(3, 4, 2);  leg(5, 3, 2)
+            }
+            px(6, 2, 6, 6)
+            px(6, 9, 6, 5)
+            // Negative-space pixel eyes
+            NSGraphicsContext.current?.cgContext.clear(CGRect(x: 7, y: 12, width: 1, height: 1))
+            NSGraphicsContext.current?.cgContext.clear(CGRect(x: 10, y: 12, width: 1, height: 1))
             return true
         }
         image.isTemplate = true

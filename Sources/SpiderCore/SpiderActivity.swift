@@ -83,6 +83,14 @@ public struct InkRipple: Equatable, Sendable {
     public let maxRadius: Double
     public var life: Double
     public let maxLife: Double
+
+    public init(position: Vec2, radius: Double, maxRadius: Double, life: Double, maxLife: Double) {
+        self.position = position
+        self.radius = radius
+        self.maxRadius = maxRadius
+        self.life = life
+        self.maxLife = maxLife
+    }
 }
 
 public struct EnderParticle: Equatable, Sendable {

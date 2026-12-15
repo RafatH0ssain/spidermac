@@ -34,6 +34,12 @@ public enum CustomMarking: String, CaseIterable, Identifiable, Codable, Sendable
     case chevrons
     case suitEmblem
     case bioSpots
+    case sunburst
+    case fleur
+    case koiScales
+    case tigerBrindle
+    case keyhole
+    case lotus
 
     public var id: String { rawValue }
 
@@ -45,6 +51,12 @@ public enum CustomMarking: String, CaseIterable, Identifiable, Codable, Sendable
         case .chevrons: return "Chevrons"
         case .suitEmblem: return "Emblem"
         case .bioSpots: return "Bio Spots"
+        case .sunburst: return "Sunburst"
+        case .fleur: return "Fleur"
+        case .koiScales: return "Koi Scales"
+        case .tigerBrindle: return "Brindle"
+        case .keyhole: return "Keyhole"
+        case .lotus: return "Lotus"
         }
     }
 }
@@ -112,7 +124,9 @@ public struct CustomSpiderPreset: Equatable, Identifiable, Codable, Sendable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
-        name = try c.decodeIfPresent(String.self, forKey: .name) ?? "Custom Spider"
+        let rawName = (try c.decodeIfPresent(String.self, forKey: .name) ?? "Custom Spider")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        name = rawName.isEmpty ? "Untitled Spider" : String(rawName.prefix(64))
         behaviorSpecies = try c.decodeIfPresent(SpiderSpecies.self, forKey: .behaviorSpecies) ?? .orbWeaver
         let decodedBody = try c.decodeIfPresent(RGBColor.self, forKey: .bodyColor) ?? RGBColor(r: 0.10, g: 0.10, b: 0.13)
         let decodedAbdomen = try c.decodeIfPresent(RGBColor.self, forKey: .abdomenColor) ?? RGBColor(r: 0.07, g: 0.07, b: 0.10)
@@ -126,7 +140,11 @@ public struct CustomSpiderPreset: Equatable, Identifiable, Codable, Sendable {
         eyeColor = RGBColor(r: decodedEye.r, g: decodedEye.g, b: decodedEye.b)
         marking = try c.decodeIfPresent(CustomMarking.self, forKey: .marking) ?? .hourglass
         legSilhouette = try c.decodeIfPresent(CustomLegSilhouette.self, forKey: .legSilhouette) ?? .slender
-        spritePNGData = try c.decodeIfPresent(Data.self, forKey: .spritePNGData)
+        if let rawSprite = try c.decodeIfPresent(Data.self, forKey: .spritePNGData), rawSprite.count <= 512_000 {
+            spritePNGData = rawSprite
+        } else {
+            spritePNGData = nil
+        }
         spriteDrawsProceduralLegs = try c.decodeIfPresent(Bool.self, forKey: .spriteDrawsProceduralLegs) ?? true
     }
 
@@ -152,170 +170,203 @@ public struct CustomSpiderPreset: Equatable, Identifiable, Codable, Sendable {
 
     public static func starterTemplate() -> CustomSpiderPreset {
         CustomSpiderPreset(
-            name: "Crimson Widow",
+            name: "Abyssal Widow",
             behaviorSpecies: .radioactiveOrigin,
-            bodyColor: RGBColor(r: 0.07, g: 0.07, b: 0.10),
-            abdomenColor: RGBColor(r: 0.05, g: 0.05, b: 0.08),
-            legColor: RGBColor(r: 0.11, g: 0.11, b: 0.15),
-            accentColor: RGBColor(r: 0.94, g: 0.14, b: 0.20),
-            eyeColor: RGBColor(r: 1.0, g: 0.28, b: 0.34),
-            marking: .hourglass,
+            bodyColor: RGBColor(r: 0.08, g: 0.14, b: 0.20),
+            abdomenColor: RGBColor(r: 0.05, g: 0.10, b: 0.16),
+            legColor: RGBColor(r: 0.12, g: 0.20, b: 0.28),
+            accentColor: RGBColor(r: 0.28, g: 0.90, b: 1.0),
+            eyeColor: RGBColor(r: 0.45, g: 0.94, b: 1.0),
+            marking: .bioSpots,
             legSilhouette: .slender
         )
     }
 
-    /// Two extra palettes per species, shown after the classic one and any the user saved.
+    /// Two extra curated variants per species, shown after the classic one and any the user saved.
     public static let curatedPalettes: [CustomSpiderPreset] = [
+        // Black Widow (Free): Classic = Crimson Widow (R1)
         CustomSpiderPreset(
-            id: UUID(uuidString: "10000000-0000-0000-0000-000000000101")!,
-            name: "Obsidian Widow",
+            id: CustomSpiderPreset.crimsonGardenOrbID,
+            name: "Sapphire Widow",
             behaviorSpecies: .orbWeaver,
-            bodyColor: RGBColor(r: 0.05, g: 0.05, b: 0.07),
-            abdomenColor: RGBColor(r: 0.04, g: 0.04, b: 0.06),
-            legColor: RGBColor(r: 0.08, g: 0.08, b: 0.10),
-            accentColor: RGBColor(r: 0.94, g: 0.12, b: 0.18),
-            eyeColor: RGBColor(r: 0.98, g: 0.24, b: 0.28),
+            bodyColor: RGBColor(r: 0.06, g: 0.09, b: 0.18),
+            abdomenColor: RGBColor(r: 0.04, g: 0.06, b: 0.14),
+            legColor: RGBColor(r: 0.08, g: 0.12, b: 0.22),
+            accentColor: RGBColor(r: 0.48, g: 0.82, b: 1.0),
+            eyeColor: RGBColor(r: 0.04, g: 0.05, b: 0.08),
             marking: .hourglass,
             legSilhouette: .slender
         ),
         CustomSpiderPreset(
-            id: UUID(uuidString: "10000000-0000-0000-0000-000000000102")!,
-            name: "Gilded Weaver",
+            id: CustomSpiderPreset.silverFrostOrbID,
+            name: "Bronze Brindle",
             behaviorSpecies: .orbWeaver,
-            bodyColor: RGBColor(r: 0.16, g: 0.12, b: 0.08),
-            abdomenColor: RGBColor(r: 0.12, g: 0.09, b: 0.06),
-            legColor: RGBColor(r: 0.22, g: 0.16, b: 0.09),
-            accentColor: RGBColor(r: 0.98, g: 0.78, b: 0.26),
-            eyeColor: RGBColor(r: 1.0, g: 0.85, b: 0.42),
-            marking: .chevrons,
+            bodyColor: RGBColor(r: 0.24, g: 0.15, b: 0.08),
+            abdomenColor: RGBColor(r: 0.22, g: 0.13, b: 0.06),
+            legColor: RGBColor(r: 0.26, g: 0.17, b: 0.09),
+            accentColor: RGBColor(r: 0.94, g: 0.76, b: 0.30),
+            eyeColor: RGBColor(r: 0.04, g: 0.03, b: 0.02),
+            marking: .tigerBrindle,
             legSilhouette: .slender
         ),
+        // Jumping Spider (Free): Classic = Bold Velvet (JP1)
         CustomSpiderPreset(
-            id: UUID(uuidString: "10000000-0000-0000-0000-000000000201")!,
-            name: "Regal Peach",
+            id: CustomSpiderPreset.regalPeachJumpID,
+            name: "Copper Regal",
             behaviorSpecies: .jumpingSpider,
-            bodyColor: RGBColor(r: 0.24, g: 0.16, b: 0.13),
-            abdomenColor: RGBColor(r: 0.78, g: 0.44, b: 0.32),
-            legColor: RGBColor(r: 0.26, g: 0.18, b: 0.14),
-            accentColor: RGBColor(r: 0.96, g: 0.90, b: 0.80),
+            bodyColor: RGBColor(r: 0.32, g: 0.19, b: 0.12),
+            abdomenColor: RGBColor(r: 0.62, g: 0.38, b: 0.22),
+            legColor: RGBColor(r: 0.34, g: 0.20, b: 0.13),
+            accentColor: RGBColor(r: 0.96, g: 0.84, b: 0.66),
             eyeColor: RGBColor(r: 0.03, g: 0.03, b: 0.04),
             marking: .chevrons,
             legSilhouette: .stocky
         ),
         CustomSpiderPreset(
-            id: UUID(uuidString: "10000000-0000-0000-0000-000000000202")!,
-            name: "Zebra",
+            id: CustomSpiderPreset.zebraJumpID,
+            name: "Ivory Ghost",
             behaviorSpecies: .jumpingSpider,
-            bodyColor: RGBColor(r: 0.22, g: 0.22, b: 0.24),
-            abdomenColor: RGBColor(r: 0.18, g: 0.18, b: 0.20),
-            legColor: RGBColor(r: 0.26, g: 0.26, b: 0.28),
-            accentColor: RGBColor(r: 0.95, g: 0.95, b: 0.94),
+            bodyColor: RGBColor(r: 0.88, g: 0.88, b: 0.90),
+            abdomenColor: RGBColor(r: 0.92, g: 0.91, b: 0.88),
+            legColor: RGBColor(r: 0.56, g: 0.56, b: 0.58),
+            accentColor: RGBColor(r: 0.20, g: 0.22, b: 0.26),
             eyeColor: RGBColor(r: 0.03, g: 0.03, b: 0.04),
-            marking: .chevrons,
-            legSilhouette: .stocky
-        ),
-        CustomSpiderPreset(
-            id: UUID(uuidString: "10000000-0000-0000-0000-000000000301")!,
-            name: "Vermilion Seal",
-            behaviorSpecies: .inkMinimal,
-            bodyColor: RGBColor(r: 0.08, g: 0.08, b: 0.10),
-            abdomenColor: RGBColor(r: 0.08, g: 0.08, b: 0.10),
-            legColor: RGBColor(r: 0.10, g: 0.10, b: 0.12),
-            accentColor: RGBColor(r: 0.88, g: 0.18, b: 0.14),
-            eyeColor: RGBColor(r: 0.92, g: 0.22, b: 0.18),
             marking: .cross,
-            legSilhouette: .calligraphic
+            legSilhouette: .stocky
         ),
+        // Ink Spider (Pro): Classic = White Mist (M4 Smoked Ink)
         CustomSpiderPreset(
-            id: UUID(uuidString: "10000000-0000-0000-0000-000000000302")!,
-            name: "Indigo Wash",
+            id: CustomSpiderPreset.vermilionSealInkID,
+            name: "Sumi Black",
             behaviorSpecies: .inkMinimal,
-            bodyColor: RGBColor(r: 0.12, g: 0.18, b: 0.36),
-            abdomenColor: RGBColor(r: 0.10, g: 0.15, b: 0.32),
-            legColor: RGBColor(r: 0.14, g: 0.22, b: 0.42),
-            accentColor: RGBColor(r: 0.62, g: 0.78, b: 0.98),
-            eyeColor: RGBColor(r: 0.78, g: 0.90, b: 1.0),
+            bodyColor: RGBColor(r: 0.05, g: 0.05, b: 0.06),
+            abdomenColor: RGBColor(r: 0.04, g: 0.04, b: 0.05),
+            legColor: RGBColor(r: 0.07, g: 0.07, b: 0.09),
+            accentColor: RGBColor(r: 0.36, g: 0.38, b: 0.42),
+            eyeColor: RGBColor(r: 0.40, g: 0.42, b: 0.46),
             marking: .none,
             legSilhouette: .calligraphic
         ),
         CustomSpiderPreset(
-            id: UUID(uuidString: "10000000-0000-0000-0000-000000000401")!,
-            name: "Toxic Venom",
+            id: CustomSpiderPreset.indigoMistInkID,
+            name: "Gold Ink",
+            behaviorSpecies: .inkMinimal,
+            bodyColor: RGBColor(r: 0.88, g: 0.72, b: 0.34),
+            abdomenColor: RGBColor(r: 0.84, g: 0.68, b: 0.30),
+            legColor: RGBColor(r: 0.90, g: 0.74, b: 0.36),
+            accentColor: RGBColor(r: 1.0, g: 0.92, b: 0.64),
+            eyeColor: RGBColor(r: 1.0, g: 0.92, b: 0.64),
+            marking: .none,
+            legSilhouette: .calligraphic
+        ),
+        // Bioluminescent (Pro): Classic = Deep Meridian (B-A Glacier-Cyan)
+        CustomSpiderPreset(
+            id: CustomSpiderPreset.abyssalMintBioID,
+            name: "Coral Jelly",
             behaviorSpecies: .radioactiveOrigin,
-            bodyColor: RGBColor(r: 0.06, g: 0.09, b: 0.08),
-            abdomenColor: RGBColor(r: 0.05, g: 0.07, b: 0.06),
-            legColor: RGBColor(r: 0.08, g: 0.14, b: 0.11),
-            accentColor: RGBColor(r: 0.24, g: 0.96, b: 0.46),
-            eyeColor: RGBColor(r: 0.44, g: 1.0, b: 0.58),
+            bodyColor: RGBColor(r: 0.20, g: 0.07, b: 0.14),
+            abdomenColor: RGBColor(r: 0.14, g: 0.05, b: 0.10),
+            legColor: RGBColor(r: 0.24, g: 0.08, b: 0.16),
+            accentColor: RGBColor(r: 1.0, g: 0.30, b: 0.64),
+            eyeColor: RGBColor(r: 1.0, g: 0.42, b: 0.72),
             marking: .bioSpots,
             legSilhouette: .slender
         ),
         CustomSpiderPreset(
-            id: UUID(uuidString: "10000000-0000-0000-0000-000000000402")!,
-            name: "Ultraviolet Lab",
+            id: CustomSpiderPreset.ultravioletBioID,
+            name: "Sunset Comb",
             behaviorSpecies: .radioactiveOrigin,
-            bodyColor: RGBColor(r: 0.14, g: 0.06, b: 0.26),
-            abdomenColor: RGBColor(r: 0.10, g: 0.04, b: 0.20),
-            legColor: RGBColor(r: 0.18, g: 0.08, b: 0.34),
-            accentColor: RGBColor(r: 0.86, g: 0.24, b: 0.98),
-            eyeColor: RGBColor(r: 0.45, g: 0.94, b: 1.0),
-            marking: .hourglass,
+            bodyColor: RGBColor(r: 0.14, g: 0.14, b: 0.20),
+            abdomenColor: RGBColor(r: 0.10, g: 0.10, b: 0.16),
+            legColor: RGBColor(r: 0.18, g: 0.16, b: 0.22),
+            accentColor: RGBColor(r: 1.0, g: 0.44, b: 0.22),
+            eyeColor: RGBColor(r: 1.0, g: 0.56, b: 0.32),
+            marking: .bioSpots,
             legSilhouette: .slender
         ),
+        // Origami Spider (Pro): Classic = Vermilion Fold
         CustomSpiderPreset(
-            id: CustomSpiderPreset.symbioteSuitID,
-            name: "Symbiote Black",
+            id: CustomSpiderPreset.sumiMidnightOrigamiID,
+            name: "Sumi Midnight",
             behaviorSpecies: .suitSpider,
-            bodyColor: RGBColor(r: 0.06, g: 0.06, b: 0.08),
-            abdomenColor: RGBColor(r: 0.05, g: 0.05, b: 0.07),
-            legColor: RGBColor(r: 0.08, g: 0.08, b: 0.11),
-            accentColor: RGBColor(r: 0.96, g: 0.97, b: 1.0),
-            eyeColor: RGBColor(r: 0.98, g: 0.99, b: 1.0),
+            bodyColor: RGBColor(r: 0.22, g: 0.24, b: 0.30),
+            abdomenColor: RGBColor(r: 0.18, g: 0.20, b: 0.26),
+            legColor: RGBColor(r: 0.26, g: 0.28, b: 0.34),
+            accentColor: RGBColor(r: 0.80, g: 0.84, b: 0.92),
+            eyeColor: RGBColor(r: 0.88, g: 0.90, b: 0.96),
             marking: .suitEmblem,
             legSilhouette: .slender
         ),
         CustomSpiderPreset(
-            id: CustomSpiderPreset.stealthCrimsonSuitID,
-            name: "Stealth Crimson",
+            id: CustomSpiderPreset.gildedCraneOrigamiID,
+            name: "Gilded Crane",
             behaviorSpecies: .suitSpider,
-            bodyColor: RGBColor(r: 0.07, g: 0.07, b: 0.09),
-            abdomenColor: RGBColor(r: 0.06, g: 0.06, b: 0.08),
-            legColor: RGBColor(r: 0.10, g: 0.10, b: 0.13),
-            accentColor: RGBColor(r: 0.92, g: 0.12, b: 0.18),
-            eyeColor: RGBColor(r: 0.96, g: 0.18, b: 0.22),
+            bodyColor: RGBColor(r: 0.80, g: 0.62, b: 0.24),
+            abdomenColor: RGBColor(r: 0.76, g: 0.58, b: 0.20),
+            legColor: RGBColor(r: 0.70, g: 0.52, b: 0.18),
+            accentColor: RGBColor(r: 1.0, g: 0.96, b: 0.78),
+            eyeColor: RGBColor(r: 0.98, g: 0.90, b: 0.64),
             marking: .suitEmblem,
             legSilhouette: .slender
         ),
+        // Robot Spider (Pro): Classic = Carbon Crimson
         CustomSpiderPreset(
-            id: CustomSpiderPreset.caveBlockyID,
-            name: "Cave",
+            id: CustomSpiderPreset.venomCyberBotID,
+            name: "Acid Cyber",
             behaviorSpecies: .mossback,
-            bodyColor: RGBColor(r: 0.11, g: 0.33, b: 0.39),
-            abdomenColor: RGBColor(r: 0.09, g: 0.27, b: 0.33),
-            legColor: RGBColor(r: 0.10, g: 0.29, b: 0.35),
-            accentColor: RGBColor(r: 0.16, g: 0.18, b: 0.20),
-            eyeColor: RGBColor(r: 0.96, g: 0.16, b: 0.14),
+            bodyColor: RGBColor(r: 0.36, g: 0.40, b: 0.43),
+            abdomenColor: RGBColor(r: 0.24, g: 0.28, b: 0.30),
+            legColor: RGBColor(r: 0.40, g: 0.44, b: 0.47),
+            accentColor: RGBColor(r: 0.62, g: 0.96, b: 0.06),
+            eyeColor: RGBColor(r: 0.74, g: 1.0, b: 0.14),
             marking: .bioSpots,
-            legSilhouette: .stocky
+            legSilhouette: .slender
         ),
         CustomSpiderPreset(
-            id: CustomSpiderPreset.enderBlockyID,
-            name: "Ender",
+            id: CustomSpiderPreset.phantomWarpBotID,
+            name: "Phantom Warp",
             behaviorSpecies: .mossback,
-            bodyColor: RGBColor(r: 0.15, g: 0.13, b: 0.20),
-            abdomenColor: RGBColor(r: 0.13, g: 0.11, b: 0.18),
-            legColor: RGBColor(r: 0.13, g: 0.11, b: 0.18),
-            accentColor: RGBColor(r: 0.68, g: 0.22, b: 0.88),
-            eyeColor: RGBColor(r: 0.90, g: 0.32, b: 1.0),
+            bodyColor: RGBColor(r: 0.12, g: 0.11, b: 0.18),
+            abdomenColor: RGBColor(r: 0.20, g: 0.18, b: 0.30),
+            legColor: RGBColor(r: 0.16, g: 0.14, b: 0.24),
+            accentColor: RGBColor(r: 0.78, g: 0.42, b: 0.98),
+            eyeColor: RGBColor(r: 0.84, g: 0.50, b: 1.0),
             marking: .bioSpots,
-            legSilhouette: .stocky
+            legSilhouette: .slender
         )
     ]
 
-    public static let symbioteSuitID = UUID(uuidString: "10000000-0000-0000-0000-000000000501")!
-    public static let stealthCrimsonSuitID = UUID(uuidString: "10000000-0000-0000-0000-000000000502")!
-    public static let caveBlockyID = UUID(uuidString: "10000000-0000-0000-0000-000000000601")!
-    public static let enderBlockyID = UUID(uuidString: "10000000-0000-0000-0000-000000000602")!
+    public static let crimsonGardenOrbID = UUID(uuidString: "10000000-0000-0000-0000-000000000101")!
+    public static let silverFrostOrbID = UUID(uuidString: "10000000-0000-0000-0000-000000000102")!
+    public static let regalPeachJumpID = UUID(uuidString: "10000000-0000-0000-0000-000000000201")!
+    public static let zebraJumpID = UUID(uuidString: "10000000-0000-0000-0000-000000000202")!
+    public static let vermilionSealInkID = UUID(uuidString: "10000000-0000-0000-0000-000000000301")!
+    public static let indigoMistInkID = UUID(uuidString: "10000000-0000-0000-0000-000000000302")!
+    public static let abyssalMintBioID = UUID(uuidString: "10000000-0000-0000-0000-000000000401")!
+    public static let ultravioletBioID = UUID(uuidString: "10000000-0000-0000-0000-000000000402")!
+    public static let sumiMidnightOrigamiID = UUID(uuidString: "10000000-0000-0000-0000-000000000501")!
+    public static let gildedCraneOrigamiID = UUID(uuidString: "10000000-0000-0000-0000-000000000502")!
+    public static let venomCyberBotID = UUID(uuidString: "10000000-0000-0000-0000-000000000601")!
+    public static let phantomWarpBotID = UUID(uuidString: "10000000-0000-0000-0000-000000000602")!
+
+    // Backward-compatible aliases for existing code/tests
+    public static let symbioteSuitID = sumiMidnightOrigamiID
+    public static let stealthCrimsonSuitID = gildedCraneOrigamiID
+    public static let caveBlockyID = venomCyberBotID
+    public static let enderBlockyID = phantomWarpBotID
+
+    /// Returns 0 for classic built-in, 1 for first curated variant, 2 for second curated variant, or nil for user-created Spider Studio presets.
+    public static func curatedVariantIndex(for preset: CustomSpiderPreset?) -> Int? {
+        guard let id = preset?.id else { return 0 }
+        switch id {
+        case crimsonGardenOrbID, regalPeachJumpID, vermilionSealInkID, abyssalMintBioID, sumiMidnightOrigamiID, venomCyberBotID:
+            return 1
+        case silverFrostOrbID, zebraJumpID, indigoMistInkID, ultravioletBioID, gildedCraneOrigamiID, phantomWarpBotID:
+            return 2
+        default:
+            return nil
+        }
+    }
 
     public static func resolve(id: UUID, in userPresets: [CustomSpiderPreset]) -> CustomSpiderPreset? {
         userPresets.first(where: { $0.id == id }) ?? curatedPalettes.first(where: { $0.id == id })

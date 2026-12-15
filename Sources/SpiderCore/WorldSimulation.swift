@@ -67,13 +67,13 @@ public struct WorldSimulation: Sendable {
             prebuildFraction: prebuildWebFraction,
             notchRect: notchRect
         )
-        let startHeading = settings.homeCorner.inwardDiagonal.angle
+        let startHeading = syncedSettings.homeCorner.inwardDiagonal.angle
         self.spider = SpiderAgent(position: self.web.hubPosition, heading: startHeading, agentIndex: 0)
         self.spider.ik.reset(
             bodyPosition: self.web.hubPosition,
             heading: startHeading,
-            species: settings.species,
-            sizeScale: settings.sizeScale,
+            species: syncedSettings.species,
+            sizeScale: syncedSettings.sizeScale,
             web: self.web
         )
         self.bugs = BugSystem()
@@ -83,19 +83,26 @@ public struct WorldSimulation: Sendable {
         syncCompanions()
     }
 
+    /// True when at least one spider is active on screen (false = web-only mode).
+    public var hasSpiders: Bool { !settings.activeRoster.isEmpty }
+
     private mutating func syncCompanions() {
-        let slots: [SpiderSlot] = settings.activeRoster.isEmpty
-            ? settings.activeSpecies.map { .builtIn($0) }
-            : settings.activeRoster
-        let resolvedSlots = slots.isEmpty ? [.builtIn(settings.species)] : Array(slots.prefix(3))
+        let resolvedSlots = Array(settings.activeRoster.prefix(3))
+        if resolvedSlots.isEmpty {
+            primaryCustomId = nil
+            draggedCompanionIndex = nil
+            companions.removeAll()
+            return
+        }
 
         if case .custom(let cid) = resolvedSlots[0] {
             primaryCustomId = cid
         } else {
             primaryCustomId = nil
         }
-        spider.teleportsInsteadOfJumping = (primaryCustomId == CustomSpiderPreset.enderBlockyID)
-        spider.spitsBlockyVenom = (primaryCustomId == CustomSpiderPreset.caveBlockyID)
+        spider.variantIndex = CustomSpiderPreset.curatedVariantIndex(for: primaryCustomId.flatMap { CustomSpiderPreset.resolve(id: $0, in: settings.customSpiders) }) ?? 0
+        spider.teleportsInsteadOfJumping = (primaryCustomId == CustomSpiderPreset.phantomWarpBotID)
+        spider.spitsBlockyVenom = (primaryCustomId == CustomSpiderPreset.venomCyberBotID)
         spider.suitVariant = Self.suitVariant(for: primaryCustomId)
 
         let desiredCompanions: [(species: SpiderSpecies, customId: UUID?)] = resolvedSlots.dropFirst().map { slot in
@@ -119,8 +126,9 @@ public struct WorldSimulation: Sendable {
             let wp = perchForSpider(index: idx, total: resolvedSlots.count)
             let h = Math2D.normalizeAngle(settings.homeCorner.inwardDiagonal.angle + Double(idx) * 0.85)
             var agent = SpiderAgent(position: wp, heading: h, agentIndex: idx)
-            agent.teleportsInsteadOfJumping = (entry.customId == CustomSpiderPreset.enderBlockyID)
-            agent.spitsBlockyVenom = (entry.customId == CustomSpiderPreset.caveBlockyID)
+            agent.variantIndex = CustomSpiderPreset.curatedVariantIndex(for: entry.customId.flatMap { CustomSpiderPreset.resolve(id: $0, in: settings.customSpiders) }) ?? 0
+            agent.teleportsInsteadOfJumping = (entry.customId == CustomSpiderPreset.phantomWarpBotID)
+            agent.spitsBlockyVenom = (entry.customId == CustomSpiderPreset.venomCyberBotID)
             agent.suitVariant = Self.suitVariant(for: entry.customId)
             agent.ik.reset(
                 bodyPosition: wp,
@@ -271,9 +279,11 @@ public struct WorldSimulation: Sendable {
             synced.species = firstSlot.resolvedSpecies(in: synced.customSpiders)
         }
         let spanChanged = synced.territorySpan != settings.territorySpan
+        let speciesChanged = synced.species != settings.species
+        let wasEmpty = settings.activeRoster.isEmpty
+        // Web only regenerates when Area (territorySpan) or Corner (homeCorner) changes — never when adding/swapping spiders.
         let needsLayoutRebuild =
             synced.homeCorner != settings.homeCorner ||
-            synced.species != settings.species ||
             spanChanged
 
         let oldScale = settings.sizeScale
@@ -286,8 +296,23 @@ public struct WorldSimulation: Sendable {
         if needsLayoutRebuild {
             rebuildWeb(prebuildFraction: spanChanged ? 1.0 : 0.75)
         } else {
-            if rosterChanged {
+            if rosterChanged || speciesChanged {
                 syncCompanions()
+                if hasSpiders && (speciesChanged || wasEmpty) {
+                    if wasEmpty {
+                        spider.position = perchForSpider(index: 0, total: settings.activeRoster.count)
+                        spider.velocity = .zero
+                        spider.activity = .perched
+                        spider.draglineAnchor = nil
+                    }
+                    spider.ik.reset(
+                        bodyPosition: spider.position,
+                        heading: spider.heading,
+                        species: settings.species,
+                        sizeScale: settings.sizeScale,
+                        web: web
+                    )
+                }
             }
             if scaleChanged {
                 rescaleWebInPlace(from: oldScale, to: settings.sizeScale)
@@ -354,21 +379,8 @@ public struct WorldSimulation: Sendable {
     }
 
     public mutating func setWebFill(_ fraction: Double) {
-        if fraction <= 0.01 {
-            rebuildWeb(prebuildFraction: 0.0)
-        } else {
-            web.setBuiltFraction(fraction)
-            if case .weaving = spider.activity {
-                spider.activity = .perched
-                spider.draglineAnchor = nil
-            }
-            for i in companions.indices {
-                if case .weaving = companions[i].agent.activity {
-                    companions[i].agent.activity = .perched
-                    companions[i].agent.draglineAnchor = nil
-                }
-            }
-        }
+        // Every click on 0% / 25% / 50% / 100% generates a fresh organic web variation at that fill level.
+        rebuildWeb(prebuildFraction: Math2D.clamp(fraction, min: 0.0, max: 1.0))
     }
 
     public mutating func rebuildWeb(prebuildFraction: Double = 0.0) {
@@ -441,11 +453,13 @@ public struct WorldSimulation: Sendable {
     }
 
     public var isAnySpiderHeadingHome: Bool {
-        spider.isHeadingHome || companions.contains { $0.agent.isHeadingHome }
+        guard hasSpiders else { return false }
+        return spider.isHeadingHome || companions.contains { $0.agent.isHeadingHome }
     }
 
     /// True once every spider is sitting in `territory`. Any resting outside it start for home.
     public mutating func allSpidersHome(in territory: Rect2) -> Bool {
+        guard hasSpiders else { return true }
         let total = 1 + companions.count
         let homeRadius = max(80.0, 46.0 * max(0.5, settings.sizeScale) * 1.5)
         func isHome(_ agent: SpiderAgent, perch: Vec2) -> Bool {
@@ -508,20 +522,27 @@ public struct WorldSimulation: Sendable {
         cursorSpeed = Math2D.lerp(cursorSpeed, instantSpeed, t: 0.45)
     }
 
-    /// Keeps the bug timers going while idle.
+    /// Keeps the bug timers going while idle, sub-stepping physics to avoid tunneling without slowing spawn cadence.
     public mutating func advanceIdleTime(dt: Double) {
         guard !settings.isHidden else { return }
-        elapsedTime += dt
+        let totalDt = Math2D.clamp(dt, min: 0.0, max: 0.5)
+        elapsedTime += totalDt
         if settings.ambientBugsEnabled {
-            _ = bugs.step(dt: min(0.5, dt), bounds: bounds, settings: settings, web: &web, reduceMotion: reduceMotion)
+            var remaining = totalDt
+            while remaining > 1e-6 {
+                let chunk = min(1.0 / 20.0, remaining)
+                _ = bugs.step(dt: chunk, bounds: bounds, settings: settings, web: &web, reduceMotion: reduceMotion)
+                remaining -= chunk
+            }
         }
     }
 
     public func isCursorOverSpider(_ point: Vec2) -> Bool {
+        guard hasSpiders else { return false }
         let primaryRadius = 26.0 * settings.sizeScale
-        if point.distance(to: spider.position) <= primaryRadius { return true }
+        if !spider.isVanished && point.distance(to: spider.position) <= primaryRadius { return true }
         for comp in companions {
-            if point.distance(to: comp.agent.position) <= 26.0 * settings.sizeScale * comp.agent.scaleMultiplier {
+            if !comp.agent.isVanished && point.distance(to: comp.agent.position) <= 26.0 * settings.sizeScale * comp.agent.scaleMultiplier {
                 return true
             }
         }
@@ -554,12 +575,20 @@ public struct WorldSimulation: Sendable {
             return false
         }
         draggedBugId = nil
+        guard hasSpiders else {
+            draggedCompanionIndex = nil
+            return false
+        }
         for i in companions.indices {
-            if point.distance(to: companions[i].agent.position) <= 26.0 * settings.sizeScale * companions[i].agent.scaleMultiplier {
+            if !companions[i].agent.isVanished && point.distance(to: companions[i].agent.position) <= 26.0 * settings.sizeScale * companions[i].agent.scaleMultiplier {
                 draggedCompanionIndex = i
                 companions[i].agent.beginDangle(at: point, anchor: perchForSpider(index: i + 1, total: 1 + companions.count))
                 return true
             }
+        }
+        guard !spider.isVanished else {
+            draggedCompanionIndex = nil
+            return false
         }
         draggedCompanionIndex = nil
         spider.beginDangle(at: point, anchor: web.hubPosition)
@@ -609,6 +638,7 @@ public struct WorldSimulation: Sendable {
     }
 
     public mutating func rotateSpider(by radians: Double, near point: Vec2? = nil) {
+        guard hasSpiders else { return }
         if let point {
             for i in companions.indices {
                 if point.distance(to: companions[i].agent.position) <= 32.0 * settings.sizeScale {
@@ -637,6 +667,7 @@ public struct WorldSimulation: Sendable {
     }
 
     public mutating func triggerPlayfulReaction(near point: Vec2? = nil) {
+        guard hasSpiders else { return }
         if let point {
             for i in companions.indices {
                 if point.distance(to: companions[i].agent.position) <= 32.0 * settings.sizeScale {
@@ -651,15 +682,15 @@ public struct WorldSimulation: Sendable {
     public var needsActiveRendering: Bool {
         if settings.isHidden { return false }
         if isLureActive && bounds.contains(cursorPosition) { return true }
-        if spider.isMoving { return true }
+        if hasSpiders && spider.isMoving { return true }
         if companions.contains(where: { $0.agent.isMoving }) { return true }
         if !bugs.bugs.isEmpty || !bugs.debris.isEmpty { return true }
         if cursorRadiation > 0.02 || !cursorIsotopes.isEmpty { return true }
         if web.kineticEnergy > 0.03 { return true }
         if !web.danglingThreads.isEmpty { return true }
-        if web.nextStrandToBuild() != nil || web.nextStrandToRepair() != nil { return true }
+        if hasSpiders && (web.nextStrandToBuild() != nil || web.nextStrandToRepair() != nil) { return true }
         let wakeRadius = max(web.webRadius * 1.45, 220)
-        if cursorSpeed > 4.0 {
+        if cursorSpeed > 4.0 && hasSpiders {
             if cursorPosition.distance(to: spider.position) < wakeRadius { return true }
             if companions.contains(where: { cursorPosition.distance(to: $0.agent.position) < wakeRadius }) { return true }
         }
@@ -689,6 +720,20 @@ public struct WorldSimulation: Sendable {
         let prevVenomShots = stats.venomShots
         let toreWeb = vibrations.contains(where: { $0.source == .tear })
         let pluckedWeb = vibrations.contains(where: { $0.source == .cursor && $0.intensity > 0.25 })
+
+        if !hasSpiders {
+            cursorRadiation = max(0, cursorRadiation - clampedDt * 1.2)
+            cursorRadiationSource = nil
+            cursorRadiationCustomId = nil
+            cursorIsotopes.removeAll()
+            lastFrameEvents = FrameFeedbackEvents(
+                webPlucked: pluckedWeb,
+                webTorn: toreWeb,
+                bugCaught: false,
+                venomFired: false
+            )
+            return
+        }
 
         let totalSpiders = 1 + companions.count
         var claimedStrands: Set<Int> = []
@@ -789,6 +834,37 @@ public struct WorldSimulation: Sendable {
         var closestDist = Double.greatestFiniteMagnitude
         var closestPos: Vec2? = nil
         var closestCustomId: UUID? = nil
+
+        // Bioluminescent variant quirks: Abyssal Mint gently lures nearby flying bugs; Ultraviolet shimmers brighter near bugs.
+        if !bugs.bugs.isEmpty {
+            let bioSpiders: [(pos: Vec2, variant: Int, isPrimary: Bool, compIndex: Int)] = {
+                var list: [(Vec2, Int, Bool, Int)] = []
+                if settings.species == .radioactiveOrigin {
+                    list.append((spider.position, spider.variantIndex, true, -1))
+                }
+                for (i, comp) in companions.enumerated() where comp.species == .radioactiveOrigin {
+                    list.append((comp.agent.position, comp.agent.variantIndex, false, i))
+                }
+                return list
+            }()
+            for bio in bioSpiders {
+                if bio.variant == 1 {
+                    // Abyssal Mint Lure Pulse: gently attracts nearby flying bugs toward its web
+                    let lureRadius = 185.0 * max(0.75, settings.sizeScale)
+                    bugs.lureFlyingBugs(toward: bio.pos, radius: lureRadius, strength: 42.0, dt: dt)
+                } else if bio.variant == 2 {
+                    // Ultraviolet Spore Shimmer: glows brighter when any bug approaches
+                    let nearBug = bugs.bugs.contains { $0.position.distance(to: bio.pos) < 140.0 * max(0.75, settings.sizeScale) }
+                    if nearBug {
+                        if bio.isPrimary {
+                            spider.bioPulse = max(spider.bioPulse, 0.55)
+                        } else if bio.compIndex >= 0 && bio.compIndex < companions.count {
+                            companions[bio.compIndex].agent.bioPulse = max(companions[bio.compIndex].agent.bioPulse, 0.55)
+                        }
+                    }
+                }
+            }
+        }
 
         if bounds.contains(cursorPosition) && !reduceMotion {
             if settings.species == .radioactiveOrigin {

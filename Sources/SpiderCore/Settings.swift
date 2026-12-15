@@ -12,23 +12,41 @@ public enum SpiderSpecies: String, CaseIterable, Identifiable, Codable, Sendable
 
     public var displayName: String {
         switch self {
-        case .orbWeaver: return "Orb Weaver"
+        case .orbWeaver: return "Black Widow"
         case .jumpingSpider: return "Jumping Spider"
-        case .inkMinimal: return "Ink Minimal"
-        case .radioactiveOrigin: return "Radioactive Origin"
-        case .suitSpider: return "Suit Spider"
-        case .mossback: return "Blocky"
+        case .inkMinimal: return "Ink Spider"
+        case .radioactiveOrigin: return "Bioluminescent"
+        case .suitSpider: return "Origami Spider"
+        case .mossback: return "Robot Spider"
         }
     }
 
     public var subtitle: String {
         switch self {
-        case .orbWeaver: return "Midnight Cross • shakes web & caches prey"
+        case .orbWeaver: return "Crimson Widow • shakes web & caches prey"
         case .jumpingSpider: return "Bold Velvet • roams, tilts head & hops"
-        case .inkMinimal: return "Sumi-e Brush • calm glides, long rests"
-        case .radioactiveOrigin: return "2002 Lab • rappels, glows & irradiates cursor"
-        case .suitSpider: return "Classic Suit • web-zips, swings & squints"
-        case .mossback: return "Living stone • climbs, pounces & smashes bugs to cubes"
+        case .inkMinimal: return "Smoked Ink • glides, stamps & dissolves"
+        case .radioactiveOrigin: return "Abyssal Glass • glows, lures & shimmers"
+        case .suitSpider: return "Folded Kami • zips, folds & glides"
+        case .mossback: return "Micro-Drone • cloaks, spits & warps"
+        }
+    }
+
+    public var classicVariantName: String {
+        switch self {
+        case .orbWeaver: return "Crimson Widow"
+        case .jumpingSpider: return "Bold Velvet"
+        case .inkMinimal: return "White Mist"
+        case .radioactiveOrigin: return "Deep Meridian"
+        case .suitSpider: return "Vermilion Fold"
+        case .mossback: return "Carbon Crimson"
+        }
+    }
+
+    public var isProSpecies: Bool {
+        switch self {
+        case .orbWeaver, .jumpingSpider: return false
+        case .inkMinimal, .radioactiveOrigin, .suitSpider, .mossback: return true
         }
     }
 
@@ -40,17 +58,17 @@ public enum SpiderSpecies: String, CaseIterable, Identifiable, Codable, Sendable
                 abdomenLength: 14.5,
                 abdomenWidth: 11.2,
                 legScale: 1.12,
-                spokeCount: 10,
-                ringCount: 11,
-                webRadius: 215,
+                spokeCount: 9,
+                ringCount: 9,
+                webRadius: 210,
                 walkSpeed: 105,
                 sprintSpeed: 245,
                 curiosityBias: 0.55,
                 shynessBias: 0.55,
                 canHop: false,
                 prefersHammock: false,
-                hasStabilimentum: true,
-                catenarySag: 0.11,
+                hasStabilimentum: false,
+                catenarySag: 0.10,
                 shootsVenom: false,
                 canWebZip: false,
                 canRappel: false
@@ -61,17 +79,17 @@ public enum SpiderSpecies: String, CaseIterable, Identifiable, Codable, Sendable
                 abdomenLength: 10.2,
                 abdomenWidth: 9.2,
                 legScale: 0.82,
-                spokeCount: 5,
-                ringCount: 4,
-                webRadius: 105,
+                spokeCount: 9,
+                ringCount: 9,
+                webRadius: 210,
                 walkSpeed: 128,
                 sprintSpeed: 300,
                 curiosityBias: 0.94,
                 shynessBias: 0.25,
                 canHop: true,
-                prefersHammock: true,
+                prefersHammock: false,
                 hasStabilimentum: false,
-                catenarySag: 0.16,
+                catenarySag: 0.10,
                 shootsVenom: false,
                 canWebZip: false,
                 canRappel: false
@@ -82,9 +100,9 @@ public enum SpiderSpecies: String, CaseIterable, Identifiable, Codable, Sendable
                 abdomenLength: 13.0,
                 abdomenWidth: 9.4,
                 legScale: 1.06,
-                spokeCount: 7,
-                ringCount: 7,
-                webRadius: 185,
+                spokeCount: 9,
+                ringCount: 9,
+                webRadius: 210,
                 walkSpeed: 96,
                 sprintSpeed: 210,
                 curiosityBias: 0.45,
@@ -92,7 +110,7 @@ public enum SpiderSpecies: String, CaseIterable, Identifiable, Codable, Sendable
                 canHop: false,
                 prefersHammock: false,
                 hasStabilimentum: false,
-                catenarySag: 0.08,
+                catenarySag: 0.10,
                 shootsVenom: false,
                 canWebZip: false,
                 canRappel: false
@@ -124,9 +142,9 @@ public enum SpiderSpecies: String, CaseIterable, Identifiable, Codable, Sendable
                 abdomenLength: 12.6,
                 abdomenWidth: 10.0,
                 legScale: 1.06,
-                spokeCount: 8,
-                ringCount: 7,
-                webRadius: 220,
+                spokeCount: 9,
+                ringCount: 9,
+                webRadius: 210,
                 walkSpeed: 140,
                 sprintSpeed: 340,
                 curiosityBias: 0.88,
@@ -134,7 +152,7 @@ public enum SpiderSpecies: String, CaseIterable, Identifiable, Codable, Sendable
                 canHop: true,
                 prefersHammock: false,
                 hasStabilimentum: false,
-                catenarySag: 0.18,
+                catenarySag: 0.10,
                 shootsVenom: false,
                 canWebZip: true,
                 canRappel: false
@@ -145,9 +163,9 @@ public enum SpiderSpecies: String, CaseIterable, Identifiable, Codable, Sendable
                 abdomenLength: 10.0,
                 abdomenWidth: 14.0,
                 legScale: 0.96,
-                spokeCount: 8,
-                ringCount: 7,
-                webRadius: 195,
+                spokeCount: 9,
+                ringCount: 9,
+                webRadius: 210,
                 walkSpeed: 108,
                 sprintSpeed: 285,
                 curiosityBias: 0.62,
@@ -155,7 +173,7 @@ public enum SpiderSpecies: String, CaseIterable, Identifiable, Codable, Sendable
                 canHop: true,
                 prefersHammock: false,
                 hasStabilimentum: false,
-                catenarySag: 0.06,
+                catenarySag: 0.10,
                 shootsVenom: false,
                 canWebZip: false,
                 canRappel: false
@@ -294,6 +312,10 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
     public var trackpadGesturesEnabled: Bool
     public var stayWhereDropped: Bool
     public var isHidden: Bool
+    /// Low-Res Pixel/Voxel mode: blocky spiders, dual-tone pixel web, 16-bit bugs, voxel VFX & pixel UI.
+    public var lowResMode: Bool
+    /// Optional second independent spider colony (up to 2 colonies total).
+    public var secondaryColony: SecondaryColonyConfig?
 
     public init(
         species: SpiderSpecies = .orbWeaver,
@@ -318,10 +340,12 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
         interactiveDragEnabled: Bool = true,
         trackpadGesturesEnabled: Bool = true,
         stayWhereDropped: Bool = false,
-        isHidden: Bool = false
+        isHidden: Bool = false,
+        lowResMode: Bool = false,
+        secondaryColony: SecondaryColonyConfig? = nil
     ) {
         self.customSpiders = customSpiders
-        if let activeRoster, !activeRoster.isEmpty {
+        if let activeRoster {
             let trimmed = Array(activeRoster.prefix(3))
             self.activeRoster = trimmed
             let resolved = trimmed.map { $0.resolvedSpecies(in: customSpiders) }
@@ -329,7 +353,7 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
             self.species = resolved.first ?? species
         } else {
             let resolvedRoster = activeSpecies ?? [species]
-            let trimmedSpecies = resolvedRoster.isEmpty ? [species] : Array(resolvedRoster.prefix(3))
+            let trimmedSpecies = Array(resolvedRoster.prefix(3))
             self.activeSpecies = trimmedSpecies
             self.species = trimmedSpecies.first ?? species
             self.activeRoster = trimmedSpecies.map { .builtIn($0) }
@@ -345,29 +369,31 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
         self.hapticsEnabled = hapticsEnabled
         self.soundEnabled = soundEnabled
         self.silkTint = silkTint
-        self.spiderCount = Math2D.clamp(Double(spiderCount), min: 1, max: 3) >= 3 ? 3 : max(1, spiderCount)
+        self.spiderCount = self.activeRoster.count
         self.ambientBugsEnabled = ambientBugsEnabled
         self.ambientBugInterval = Math2D.clamp(ambientBugInterval, min: 1.0, max: 600.0)
-        self.bugFrequency = bugFrequency
+        self.bugFrequency = Math2D.clamp(bugFrequency, min: 0.1, max: 10.0)
         self.interactiveDragEnabled = interactiveDragEnabled
         self.trackpadGesturesEnabled = trackpadGesturesEnabled
         self.stayWhereDropped = stayWhereDropped
         self.isHidden = isHidden
+        self.lowResMode = lowResMode
+        self.secondaryColony = secondaryColony
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        let decodedSpecies = try c.decodeIfPresent(SpiderSpecies.self, forKey: .species) ?? .orbWeaver
-        let decodedCustom = (try? c.decodeIfPresent([FailableDecodable<CustomSpiderPreset>].self, forKey: .customSpiders))?
-            .compactMap { $0.value } ?? []
+        let decodedSpecies = (try? c.decodeIfPresent(SpiderSpecies.self, forKey: .species)) ?? .orbWeaver
+        let decodedCustom = Array(((try? c.decodeIfPresent([FailableDecodable<CustomSpiderPreset>].self, forKey: .customSpiders))?
+            .compactMap { $0.value } ?? []).prefix(50))
         customSpiders = decodedCustom
         if let decodedSlots = (try? c.decodeIfPresent([FailableDecodable<SpiderSlot>].self, forKey: .activeRoster))?
-            .compactMap({ $0.value }), !decodedSlots.isEmpty {
+            .compactMap({ $0.value }) {
             let validSlots = Array(decodedSlots.prefix(3))
             activeRoster = validSlots
             activeSpecies = validSlots.map { $0.resolvedSpecies(in: decodedCustom) }
             species = activeSpecies.first ?? decodedSpecies
-        } else if let decodedRoster = try c.decodeIfPresent([SpiderSpecies].self, forKey: .activeSpecies), !decodedRoster.isEmpty {
+        } else if let decodedRoster = (try? c.decodeIfPresent([FailableDecodable<SpiderSpecies>].self, forKey: .activeSpecies))?.compactMap({ $0.value }), !decodedRoster.isEmpty {
             let trimmed = Array(decodedRoster.prefix(3))
             activeSpecies = trimmed
             species = trimmed.first ?? decodedSpecies
@@ -377,29 +403,63 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
             activeSpecies = [decodedSpecies]
             activeRoster = [.builtIn(decodedSpecies)]
         }
-        homeCorner = try c.decodeIfPresent(HomeCorner.self, forKey: .homeCorner) ?? .topRight
-        territorySpan = try c.decodeIfPresent(TerritorySpan.self, forKey: .territorySpan) ?? .corner
-        sizeScale = Math2D.clamp(try c.decodeIfPresent(Double.self, forKey: .sizeScale) ?? 1.0, min: 0.5, max: 1.5)
-        webOpacity = Math2D.clamp(try c.decodeIfPresent(Double.self, forKey: .webOpacity) ?? 0.72, min: 0.15, max: 1.0)
-        curiosity = Math2D.clamp(try c.decodeIfPresent(Double.self, forKey: .curiosity) ?? 0.65, min: 0.0, max: 1.0)
-        autoHideFullscreen = try c.decodeIfPresent(Bool.self, forKey: .autoHideFullscreen) ?? true
-        autoHideScreenShare = try c.decodeIfPresent(Bool.self, forKey: .autoHideScreenShare) ?? true
-        windowEdgeWebbing = try c.decodeIfPresent(Bool.self, forKey: .windowEdgeWebbing) ?? true
-        hapticsEnabled = try c.decodeIfPresent(Bool.self, forKey: .hapticsEnabled) ?? false
-        soundEnabled = try c.decodeIfPresent(Bool.self, forKey: .soundEnabled) ?? false
-        silkTint = try c.decodeIfPresent(SilkTint.self, forKey: .silkTint) ?? .natural
-        spiderCount = max(1, min(3, try c.decodeIfPresent(Int.self, forKey: .spiderCount) ?? 1))
-        ambientBugsEnabled = try c.decodeIfPresent(Bool.self, forKey: .ambientBugsEnabled) ?? true
-        ambientBugInterval = Math2D.clamp(try c.decodeIfPresent(Double.self, forKey: .ambientBugInterval) ?? 25.0, min: 1.0, max: 600.0)
-        bugFrequency = try c.decodeIfPresent(Double.self, forKey: .bugFrequency) ?? 1.0
-        interactiveDragEnabled = try c.decodeIfPresent(Bool.self, forKey: .interactiveDragEnabled) ?? true
-        trackpadGesturesEnabled = try c.decodeIfPresent(Bool.self, forKey: .trackpadGesturesEnabled) ?? true
-        stayWhereDropped = try c.decodeIfPresent(Bool.self, forKey: .stayWhereDropped) ?? false
-        isHidden = try c.decodeIfPresent(Bool.self, forKey: .isHidden) ?? false
+        homeCorner = (try? c.decodeIfPresent(HomeCorner.self, forKey: .homeCorner)) ?? .topRight
+        territorySpan = (try? c.decodeIfPresent(TerritorySpan.self, forKey: .territorySpan)) ?? .corner
+        sizeScale = Math2D.clamp((try? c.decodeIfPresent(Double.self, forKey: .sizeScale)) ?? 1.0, min: 0.5, max: 1.5)
+        webOpacity = Math2D.clamp((try? c.decodeIfPresent(Double.self, forKey: .webOpacity)) ?? 0.72, min: 0.15, max: 1.0)
+        curiosity = Math2D.clamp((try? c.decodeIfPresent(Double.self, forKey: .curiosity)) ?? 0.65, min: 0.0, max: 1.0)
+        autoHideFullscreen = (try? c.decodeIfPresent(Bool.self, forKey: .autoHideFullscreen)) ?? true
+        autoHideScreenShare = (try? c.decodeIfPresent(Bool.self, forKey: .autoHideScreenShare)) ?? true
+        windowEdgeWebbing = (try? c.decodeIfPresent(Bool.self, forKey: .windowEdgeWebbing)) ?? true
+        hapticsEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .hapticsEnabled)) ?? false
+        soundEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .soundEnabled)) ?? false
+        silkTint = (try? c.decodeIfPresent(SilkTint.self, forKey: .silkTint)) ?? .natural
+        spiderCount = max(0, min(3, (try? c.decodeIfPresent(Int.self, forKey: .spiderCount)) ?? activeRoster.count))
+        ambientBugsEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .ambientBugsEnabled)) ?? true
+        ambientBugInterval = Math2D.clamp((try? c.decodeIfPresent(Double.self, forKey: .ambientBugInterval)) ?? 25.0, min: 1.0, max: 600.0)
+        bugFrequency = Math2D.clamp((try? c.decodeIfPresent(Double.self, forKey: .bugFrequency)) ?? 1.0, min: 0.1, max: 10.0)
+        interactiveDragEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .interactiveDragEnabled)) ?? true
+        trackpadGesturesEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .trackpadGesturesEnabled)) ?? true
+        stayWhereDropped = (try? c.decodeIfPresent(Bool.self, forKey: .stayWhereDropped)) ?? false
+        isHidden = (try? c.decodeIfPresent(Bool.self, forKey: .isHidden)) ?? false
+        lowResMode = (try? c.decodeIfPresent(Bool.self, forKey: .lowResMode)) ?? false
+        secondaryColony = (try? c.decodeIfPresent(SecondaryColonyConfig.self, forKey: .secondaryColony)) ?? nil
+    }
+
+    /// Builds a self-contained `SpiderSettings` snapshot for Colony 2, inheriting all global preferences.
+    public func settingsForSecondaryColony() -> SpiderSettings? {
+        guard let sec = secondaryColony else { return nil }
+        let fallbackSpecies = sec.activeRoster.first?.resolvedSpecies(in: customSpiders) ?? sec.species
+        return SpiderSettings(
+            species: fallbackSpecies,
+            customSpiders: customSpiders,
+            activeRoster: sec.activeRoster,
+            homeCorner: sec.homeCorner,
+            territorySpan: sec.territorySpan == .allMonitors ? .corner : sec.territorySpan,
+            sizeScale: sizeScale,
+            webOpacity: webOpacity,
+            curiosity: curiosity,
+            autoHideFullscreen: autoHideFullscreen,
+            autoHideScreenShare: autoHideScreenShare,
+            windowEdgeWebbing: windowEdgeWebbing,
+            hapticsEnabled: hapticsEnabled,
+            soundEnabled: soundEnabled,
+            silkTint: sec.silkTint,
+            spiderCount: sec.activeRoster.count,
+            ambientBugsEnabled: ambientBugsEnabled,
+            ambientBugInterval: ambientBugInterval,
+            bugFrequency: bugFrequency,
+            interactiveDragEnabled: interactiveDragEnabled,
+            trackpadGesturesEnabled: trackpadGesturesEnabled,
+            stayWhereDropped: stayWhereDropped,
+            isHidden: isHidden,
+            lowResMode: lowResMode,
+            secondaryColony: nil
+        )
     }
 }
 
-private struct FailableDecodable<T: Decodable>: Decodable {
+struct FailableDecodable<T: Decodable>: Decodable {
     let value: T?
 
     init(from decoder: Decoder) throws {
@@ -452,10 +512,10 @@ public struct SpiderStats: Equatable, Codable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        bugsCaught = try c.decodeIfPresent(Int.self, forKey: .bugsCaught) ?? 0
-        strandsSpun = try c.decodeIfPresent(Int.self, forKey: .strandsSpun) ?? 0
-        strandsRepaired = try c.decodeIfPresent(Int.self, forKey: .strandsRepaired) ?? 0
-        venomShots = try c.decodeIfPresent(Int.self, forKey: .venomShots) ?? 0
-        molts = try c.decodeIfPresent(Int.self, forKey: .molts) ?? 0
+        bugsCaught = max(0, (try? c.decodeIfPresent(Int.self, forKey: .bugsCaught)) ?? 0)
+        strandsSpun = max(0, (try? c.decodeIfPresent(Int.self, forKey: .strandsSpun)) ?? 0)
+        strandsRepaired = max(0, (try? c.decodeIfPresent(Int.self, forKey: .strandsRepaired)) ?? 0)
+        venomShots = max(0, (try? c.decodeIfPresent(Int.self, forKey: .venomShots)) ?? 0)
+        molts = max(0, (try? c.decodeIfPresent(Int.self, forKey: .molts)) ?? 0)
     }
 }

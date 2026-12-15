@@ -664,4 +664,15 @@ public struct BugSystem: Sendable {
 
         return events
     }
+
+    /// Gently steers nearby flying bugs toward a bioluminescent lure point.
+    public mutating func lureFlyingBugs(toward target: Vec2, radius: Double, strength: Double, dt: Double) {
+        for i in bugs.indices where bugs[i].state == .flying {
+            let delta = target - bugs[i].position
+            let dist = delta.length
+            if dist > 18 && dist < radius {
+                bugs[i].velocity += delta.normalized * (strength * dt)
+            }
+        }
+    }
 }
