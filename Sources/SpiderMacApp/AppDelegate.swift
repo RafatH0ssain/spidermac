@@ -648,6 +648,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             button.image?.isTemplate = true
             button.action = #selector(togglePopover(_:))
             button.target = self
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
             button.toolTip = "spidermac"
         }
         // Created on first click to keep launch light.
@@ -726,6 +727,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     @objc private func togglePopover(_ sender: AnyObject?) {
         guard let button = statusItem?.button else { return }
+        if let event = NSApp.currentEvent,
+           event.type == .rightMouseUp || (event.type == .leftMouseUp && event.modifierFlags.contains(.control)) {
+            popover?.performClose(nil)
+            showStatusBarContextMenu(from: button)
+            return
+        }
         if popover == nil {
             let hosting = NSHostingController(rootView: MenuPopoverView(viewModel: viewModel))
             hosting.sizingOptions = [.preferredContentSize]
@@ -746,6 +753,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             NSApp.activate()
         }
+    }
+
+    private func showStatusBarContextMenu(from button: NSStatusBarButton) {
+        let menu = NSMenu()
+        let toggleTitle = simulation.settings.isHidden ? "Show Spiders" : "Hide Spiders"
+        let toggleItem = NSMenuItem(title: toggleTitle, action: #selector(toggleHiddenFromMenu(_:)), keyEquivalent: "")
+        toggleItem.target = self
+        menu.addItem(toggleItem)
+        menu.addItem(.separator())
+        let quitItem = NSMenuItem(title: "Quit SpiderMac", action: #selector(quitFromMenu(_:)), keyEquivalent: "q")
+        quitItem.target = self
+        menu.addItem(quitItem)
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.height + 4), in: button)
+    }
+
+    @objc private func toggleHiddenFromMenu(_ sender: AnyObject?) {
+        viewModel.update { $0.isHidden.toggle() }
+    }
+
+    @objc private func quitFromMenu(_ sender: AnyObject?) {
+        NSApp.terminate(nil)
     }
 
     func popoverDidClose(_ notification: Notification) {
