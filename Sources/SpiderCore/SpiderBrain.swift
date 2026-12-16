@@ -85,6 +85,8 @@ public struct SpiderAgent: Sendable {
     private var strideClock: Double = 0
     /// Set when it was dropped or wandered far from its web.
     public private(set) var isHeadingHome = false
+    /// Accumulated seconds spent outside the web/territory (resets to 0 when back on web).
+    public private(set) var timeOutsideWeb: Double = 0
     private var homingLegs = 0
     private var reactionDelay: Double = 0
     private var reactionBugId: Int?
@@ -622,6 +624,32 @@ public struct SpiderAgent: Sendable {
 
         // Each spider has its own perch on the canopy.
         let myPerch = homePerch ?? web.hubPosition
+
+        // Track how long this spider has been away from its web/territory.
+        let inWebTerritory: Bool = {
+            if position.distanceSquared(to: myPerch) <= 85.0 * 85.0 { return true }
+            if position.distanceSquared(to: web.hubPosition) <= 115.0 * 115.0 { return true }
+            return web.patrolWaypoints.contains { $0.distanceSquared(to: position) <= 68.0 * 68.0 }
+        }()
+        if inWebTerritory {
+            timeOutsideWeb = 0
+        } else if !isHeadingHome {
+            switch activity {
+            case .dangling, .sleeping, .feeding, .chomping:
+                break
+            default:
+                timeOutsideWeb += dt
+                // Never let a roaming/jumping spider stray outside its web for more than ~1 minute.
+                if timeOutsideWeb >= 50.0 {
+                    switch activity {
+                    case .leaping, .pouncing, .hunting, .fleeing:
+                        break
+                    default:
+                        headHome()
+                    }
+                }
+            }
+        }
 
         // Control-key lure.
         // Spiders come at it from different angles instead of stacking.
@@ -2226,14 +2254,31 @@ public struct SpiderAgent: Sendable {
             idleTimer = 0
 
         case .jumpingSpider:
-            // Restless: leaps and roams everywhere.
-            let targetX = bounds.minX + 52 + (bounds.width - 104) * abs(sin(breathPhase * 4.7 + personalitySeed * 3.9 + roll * 5.0))
-            let targetY = bounds.minY + 52 + (bounds.height - 104) * (0.20 + 0.60 * abs(cos(breathPhase * 3.1 + personalitySeed * 2.7)))
-            let dest = Vec2(x: targetX, y: targetY)
-            if position.distance(to: dest) < 230 && roll > 0.25 {
-                launchLeap(to: dest, reduceMotion: reduceMotion)
+            // Restless: leaps around its web and ventures outside, but returns home before staying out a minute.
+            if timeOutsideWeb >= 35.0 {
+                let homeDest = pickFreeWaypoint(from: web.patrolWaypoints, preferredIndex: Int(roll * 100.0) + agentIndex * 2, others: otherSpiders, clearance: minSeparation * 1.1, bounds: bounds, inset: safeInset) ?? bounds.clamped(myPerch, inset: safeInset)
+                if position.distance(to: homeDest) < 240 && !reduceMotion {
+                    launchLeap(to: homeDest, reduceMotion: reduceMotion)
+                } else {
+                    headHome()
+                }
+            } else if roll < 0.62,
+                      let wp = pickFreeWaypoint(from: web.patrolWaypoints, preferredIndex: Int(roll * 100.0) + agentIndex * 2, others: otherSpiders, clearance: minSeparation * 1.1, bounds: bounds, inset: safeInset) {
+                if position.distance(to: wp) < 230 && roll > 0.18 {
+                    launchLeap(to: wp, reduceMotion: reduceMotion)
+                } else {
+                    activity = .roaming(target: wp)
+                }
             } else {
-                activity = .roaming(target: dest)
+                // Venture outside the web to explore nearby territory.
+                let angle = breathPhase * 4.7 + personalitySeed * 3.9 + roll * 5.0
+                let excursion = 110.0 + 130.0 * abs(cos(breathPhase * 3.1 + personalitySeed * 2.7))
+                let dest = bounds.clamped(myPerch + Vec2.fromAngle(angle, length: excursion), inset: 52.0)
+                if position.distance(to: dest) < 230 && roll > 0.25 {
+                    launchLeap(to: dest, reduceMotion: reduceMotion)
+                } else {
+                    activity = .roaming(target: dest)
+                }
             }
             idleTimer = 0
             quirkCooldown = 3.2 * perchedTimingFactor
