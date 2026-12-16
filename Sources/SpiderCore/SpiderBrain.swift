@@ -75,6 +75,9 @@ public struct SpiderAgent: Sendable {
     private var lastMoveCheckPos: Vec2 = .zero
     private var travelOrbitTimer: Double = 0
     private var bestTargetDist: Double = .greatestFiniteMagnitude
+    private var orbitPathLength: Double = 0
+    private var orbitWindowTimer: Double = 0
+    private var orbitWindowStartPos: Vec2 = .zero
     private var currentOtherSpiders: [Vec2] = []
     private var currentAvoidRadius: Double = 46.0
     private var currentBounds: Rect2 = Rect2(x: 0, y: 0, width: 400, height: 400)
@@ -2069,7 +2072,20 @@ public struct SpiderAgent: Sendable {
                 lastMoveCheckPos = position
             }
 
+            // Detect tight circling / ant-mill orbits: lots of distance walked, tiny net displacement.
+            orbitPathLength += velocity.length * dt
+            orbitWindowTimer += dt
             var isOrbiting = false
+            if orbitWindowTimer >= 1.5 {
+                let netDisp = position.distance(to: orbitWindowStartPos)
+                if orbitPathLength >= 75.0 && netDisp < 42.0 {
+                    isOrbiting = true
+                }
+                orbitPathLength = 0
+                orbitWindowTimer = 0
+                orbitWindowStartPos = position
+            }
+
             if let t = travelTarget {
                 let d = position.distance(to: t)
                 if d < bestTargetDist - 12.0 {
@@ -2077,7 +2093,7 @@ public struct SpiderAgent: Sendable {
                     travelOrbitTimer = 0
                 } else {
                     travelOrbitTimer += dt
-                    if travelOrbitTimer >= (reduceMotion ? 2.4 : 1.7) {
+                    if travelOrbitTimer >= (reduceMotion ? 2.4 : 1.6) {
                         isOrbiting = true
                     }
                 }
@@ -2092,6 +2108,9 @@ public struct SpiderAgent: Sendable {
                 lastMoveCheckPos = position
                 travelOrbitTimer = 0
                 bestTargetDist = .greatestFiniteMagnitude
+                orbitPathLength = 0
+                orbitWindowTimer = 0
+                orbitWindowStartPos = position
                 webZipLineEnd = nil
                 draglineAnchor = nil
                 weavingEndpoints = nil
@@ -2101,13 +2120,16 @@ public struct SpiderAgent: Sendable {
                 }
                 activity = .perched
                 idleTimer = 0
-                quirkCooldown = 2.6 + Double(agentIndex) * 0.9
+                quirkCooldown = 2.0 + Double(agentIndex) * 1.4
             }
         } else {
             moveStallTimer = 0
             lastMoveCheckPos = position
             travelOrbitTimer = 0
             bestTargetDist = .greatestFiniteMagnitude
+            orbitPathLength = 0
+            orbitWindowTimer = 0
+            orbitWindowStartPos = position
         }
 
         // The abdomen trails the front of the body.
@@ -2571,23 +2593,26 @@ public struct SpiderAgent: Sendable {
                     let proximity = (avoidRange - d) / avoidRange
                     let sideDot = toOtherUnit.dot(rightSide)
                     let dodgeSide: Vec2?
+                    let dodgeWeight: Double
                     if abs(sideDot) > 0.28 {
-                        // Neighbor is clearly to one side: steer away from it to break rotational orbit symmetry.
+                        // Neighbor is clearly to one side: gently steer away to break rotational orbit symmetry.
                         let away = sideDot > 0 ? leftSide : rightSide
                         let awayBlocked = sideDot > 0 ? leftBlocked : rightBlocked
                         dodgeSide = awayBlocked ? nil : away
+                        dodgeWeight = 0.85
                     } else {
-                        // Head-on: consistent right-hand passing rule.
+                        // Head-on: strong right-hand passing rule so wide 1.5x spiders pass cleanly along walls.
                         dodgeSide = rightBlocked ? nil : rightSide
+                        dodgeWeight = 1.45
                     }
                     if let dodgeSide {
-                        steer += dodgeSide * (proximity * ramp * 1.45)
+                        steer += dodgeSide * (proximity * ramp * dodgeWeight)
                     }
                 }
             }
             let steerLen = steer.length
             if steerLen > 0.001 {
-                let capped = steerLen > 1.25 ? (steer * (1.25 / steerLen)) : steer
+                let capped = steerLen > 1.20 ? (steer * (1.20 / steerLen)) : steer
                 dir = (goalDir + capped).normalized
                 headingAim = nil
             }
