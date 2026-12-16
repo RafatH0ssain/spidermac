@@ -1,15 +1,17 @@
 import AppKit
 import SpiderCore
 
-final class OverlayWindow: NSWindow {
+final class OverlayWindow: NSPanel {
     init(frame: NSRect) {
         super.init(
             contentRect: frame,
-            styleMask: [.borderless],
+            styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
         )
 
+        self.isFloatingPanel = true
+        self.becomesKeyOnlyIfNeeded = true
         self.isOpaque = false
         self.backgroundColor = .clear
         self.hasShadow = false
@@ -26,7 +28,7 @@ final class OverlayWindow: NSWindow {
         ]
     }
 
-    override var canBecomeKey: Bool { false }
+    override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 }
 
@@ -71,6 +73,8 @@ final class SpiderCanvasView: NSView {
     }
 
     override var isOpaque: Bool { false }
+    override var acceptsFirstResponder: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()

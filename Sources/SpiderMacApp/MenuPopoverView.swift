@@ -1082,6 +1082,7 @@ struct MenuPopoverView: View {
                     get: { viewModel.settings.trackpadGesturesEnabled },
                     set: { v in viewModel.update { $0.trackpadGesturesEnabled = v } }
                 ))
+                .help("2-finger drag on a spider, or hold ⌥/⌘ + pinch to resize / twist to spin")
                 alignedToggle("Trackpad Haptics", isOn: Binding(
                     get: { viewModel.settings.hapticsEnabled },
                     set: { v in viewModel.update { $0.hapticsEnabled = v } }
