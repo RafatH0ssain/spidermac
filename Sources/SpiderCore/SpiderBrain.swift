@@ -1278,13 +1278,13 @@ public struct SpiderAgent: Sendable {
                     position = liveLanding
                     velocity = .zero
                     webZipLineEnd = nil
-                    let leftX = edge.minX + 34.0
-                    let rightX = edge.maxX - 34.0
-                    let targetX = abs(liveLanding.x - leftX) > abs(liveLanding.x - rightX) ? leftX : rightX
-                    activity = .windowPatrol(phase: .walking(targetX: targetX, y: liveLanding.y, minX: edge.minX, maxX: edge.maxX, passesLeft: 1))
+                    let patrolMinX = max(edge.minX + 34.0, liveLanding.x - 170.0)
+                    let patrolMaxX = min(edge.maxX - 34.0, liveLanding.x + 170.0)
+                    let targetX = abs(liveLanding.x - patrolMinX) > abs(liveLanding.x - patrolMaxX) ? patrolMinX : patrolMaxX
+                    activity = .windowPatrol(phase: .walking(targetX: targetX, y: liveLanding.y, minX: patrolMinX, maxX: patrolMaxX, passesLeft: 1))
                 }
 
-            case .walking(let targetX, let y, _, _, let passesLeft):
+            case .walking(let targetX, let y, let patrolMinX, let patrolMaxX, let passesLeft):
                 guard let edge = windowTopEdge,
                       edge.maxX - edge.minX >= 100.0,
                       abs(edge.y - y) <= 28.0,
@@ -1294,7 +1294,9 @@ public struct SpiderAgent: Sendable {
                     break
                 }
                 webZipLineEnd = nil
-                let clampedTargetX = Math2D.clamp(targetX, min: edge.minX + 32.0, max: edge.maxX - 32.0)
+                let liveMinX = max(edge.minX + 32.0, patrolMinX)
+                let liveMaxX = min(edge.maxX - 32.0, patrolMaxX)
+                let clampedTargetX = liveMinX <= liveMaxX ? Math2D.clamp(targetX, min: liveMinX, max: liveMaxX) : position.x
                 let target = bounds.clamped(Vec2(x: clampedTargetX, y: edge.y), inset: legSafeMargin)
                 lookTarget = target
                 let dist = moveSmooth(to: target, speed: profile.walkSpeed * 0.94 * strideBurst(dt: dt, species: settings.species), dt: dt, species: settings.species, reduceMotion: reduceMotion)
@@ -1302,15 +1304,15 @@ public struct SpiderAgent: Sendable {
                     velocity = .zero
                     if passesLeft > 0 {
                         let pauseDur = 0.9 + abs(sin(personalitySeed * 7.3 + breathPhase)) * 0.9
-                        activity = .windowPatrol(phase: .pausing(timer: pauseDur, minX: edge.minX, maxX: edge.maxX, y: edge.y, passesLeft: passesLeft - 1))
+                        activity = .windowPatrol(phase: .pausing(timer: pauseDur, minX: liveMinX, maxX: liveMaxX, y: edge.y, passesLeft: passesLeft - 1))
                     } else {
                         activity = .windowPatrol(phase: .returning(anchor: returnAnchor))
                     }
                 } else {
-                    activity = .windowPatrol(phase: .walking(targetX: clampedTargetX, y: edge.y, minX: edge.minX, maxX: edge.maxX, passesLeft: passesLeft))
+                    activity = .windowPatrol(phase: .walking(targetX: clampedTargetX, y: edge.y, minX: liveMinX, maxX: liveMaxX, passesLeft: passesLeft))
                 }
 
-            case .pausing(let timer, _, _, let y, let passesLeft):
+            case .pausing(let timer, let patrolMinX, let patrolMaxX, let y, let passesLeft):
                 guard let edge = windowTopEdge,
                       edge.maxX - edge.minX >= 100.0,
                       abs(edge.y - y) <= 28.0,
@@ -1325,12 +1327,12 @@ public struct SpiderAgent: Sendable {
                 lookTarget = cursor
                 let remaining = timer - dt
                 if remaining <= 0 {
-                    let leftX = edge.minX + 34.0
-                    let rightX = edge.maxX - 34.0
-                    let nextX = abs(position.x - leftX) > abs(position.x - rightX) ? leftX : rightX
-                    activity = .windowPatrol(phase: .walking(targetX: nextX, y: edge.y, minX: edge.minX, maxX: edge.maxX, passesLeft: passesLeft))
+                    let liveMinX = max(edge.minX + 32.0, patrolMinX)
+                    let liveMaxX = min(edge.maxX - 32.0, patrolMaxX)
+                    let nextX = abs(position.x - liveMinX) > abs(position.x - liveMaxX) ? liveMinX : liveMaxX
+                    activity = .windowPatrol(phase: .walking(targetX: nextX, y: edge.y, minX: liveMinX, maxX: liveMaxX, passesLeft: passesLeft))
                 } else {
-                    activity = .windowPatrol(phase: .pausing(timer: remaining, minX: edge.minX, maxX: edge.maxX, y: edge.y, passesLeft: passesLeft))
+                    activity = .windowPatrol(phase: .pausing(timer: remaining, minX: patrolMinX, maxX: patrolMaxX, y: edge.y, passesLeft: passesLeft))
                 }
 
             case .returning(let anchor):
@@ -2234,7 +2236,7 @@ public struct SpiderAgent: Sendable {
         let roll = abs(sin(breathPhase * 7.31 + personalitySeed * 5.73 + Double(position.x) * 0.03 + Double(position.y) * 0.02))
         let safeInset = min(min(bounds.width, bounds.height) * 0.22, 14.0 * max(0.5, settings.sizeScale))
 
-        // Window-Edge Patrol: occasionally rappel down and walk along the frontmost app window's top edge.
+        // Window-Edge Patrol: occasionally rappel down and walk a local stretch of the frontmost app window's top edge.
         if settings.windowEdgeWebbing,
            windowPatrolAvailable,
            !reduceMotion,
@@ -2242,13 +2244,15 @@ public struct SpiderAgent: Sendable {
            edge.maxX - edge.minX >= 120.0,
            edge.y > bounds.minY + 38.0,
            edge.y < bounds.maxY - 22.0,
-           abs(position.y - edge.y) <= 480.0,
-           roll < 0.28 {
+           abs(position.y - edge.y) <= 260.0,
+           position.x >= edge.minX - 120.0,
+           position.x <= edge.maxX + 120.0,
+           roll < 0.16 {
             let landingX = Math2D.clamp(position.x, min: edge.minX + 36.0, max: edge.maxX - 36.0)
             let landing = bounds.clamped(Vec2(x: landingX, y: edge.y), inset: safeInset)
-            if position.distance(to: landing) >= 24.0 {
+            if position.distance(to: landing) >= 24.0 && position.distance(to: landing) <= 260.0 {
                 activity = .windowPatrol(phase: .descending(anchor: position, landing: landing))
-                quirkCooldown = 12.0
+                quirkCooldown = 14.0
                 idleTimer = 0
                 return
             }
@@ -2290,27 +2294,27 @@ public struct SpiderAgent: Sendable {
             idleTimer = 0
 
         case .jumpingSpider:
-            // Restless: leaps around its web and ventures outside, but returns home before staying out a minute.
-            if timeOutsideWeb >= 35.0 {
+            // Restless: leaps around its web and makes short excursions just outside, always returning well within a minute.
+            if timeOutsideWeb >= 30.0 {
                 let homeDest = pickFreeWaypoint(from: web.patrolWaypoints, preferredIndex: Int(roll * 100.0) + agentIndex * 2, others: otherSpiders, clearance: minSeparation * 1.1, bounds: bounds, inset: safeInset) ?? bounds.clamped(myPerch, inset: safeInset)
-                if position.distance(to: homeDest) < 240 && !reduceMotion {
+                if position.distance(to: homeDest) < 220 && !reduceMotion {
                     launchLeap(to: homeDest, reduceMotion: reduceMotion)
                 } else {
                     headHome()
                 }
-            } else if roll < 0.62,
+            } else if roll < 0.74,
                       let wp = pickFreeWaypoint(from: web.patrolWaypoints, preferredIndex: Int(roll * 100.0) + agentIndex * 2, others: otherSpiders, clearance: minSeparation * 1.1, bounds: bounds, inset: safeInset) {
-                if position.distance(to: wp) < 230 && roll > 0.18 {
+                if position.distance(to: wp) < 220 && roll > 0.18 {
                     launchLeap(to: wp, reduceMotion: reduceMotion)
                 } else {
                     activity = .roaming(target: wp)
                 }
             } else {
-                // Venture outside the web to explore nearby territory.
+                // Short playful excursion just outside the web edge (never across the whole screen).
                 let angle = breathPhase * 4.7 + personalitySeed * 3.9 + roll * 5.0
-                let excursion = 110.0 + 130.0 * abs(cos(breathPhase * 3.1 + personalitySeed * 2.7))
-                let dest = bounds.clamped(myPerch + Vec2.fromAngle(angle, length: excursion), inset: 52.0)
-                if position.distance(to: dest) < 230 && roll > 0.25 {
+                let excursion = 52.0 + 68.0 * abs(cos(breathPhase * 3.1 + personalitySeed * 2.7))
+                let dest = bounds.clamped(myPerch + Vec2.fromAngle(angle, length: excursion), inset: 44.0)
+                if position.distance(to: dest) < 200 && roll > 0.25 {
                     launchLeap(to: dest, reduceMotion: reduceMotion)
                 } else {
                     activity = .roaming(target: dest)
