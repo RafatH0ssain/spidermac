@@ -231,7 +231,7 @@ public struct WorldSimulation: Sendable {
 
         let origPrimary = spider.position
         let origCompanions = companions.map { $0.agent.position }
-        let weaveMinDist = 18.0 * max(0.5, settings.sizeScale)
+        let weaveMinDist = 28.0 * max(0.5, settings.sizeScale)
 
         for _ in 0..<4 {
             if !isExempt(spider.activity) {
