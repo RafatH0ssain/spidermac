@@ -400,24 +400,46 @@ public struct WebSystem: Sendable {
         return distA <= distB ? (s.a, s.b) : (s.b, s.a)
     }
 
-    public func nextStrandToBuild(excluding claimed: Set<Int> = []) -> Int? {
+    public func nextStrandToBuild(excluding claimed: Set<Int> = [], avoiding others: [Vec2] = [], clearance: Double = 0) -> Int? {
         let supported = supportedNodeFlags()
+        var fallback: Int? = nil
+        let clearSq = clearance * clearance
         for id in buildQueue {
             if !strands[id].isBuilt && !strands[id].isTorn && !claimed.contains(id) && isStrandReadyToBuild(id, supported: supported) {
-                return id
+                if others.isEmpty || clearance <= 0 {
+                    return id
+                }
+                let s = strands[id]
+                let mid = (nodes[s.a].position + nodes[s.b].position) * 0.5
+                let crowded = others.contains { $0.distanceSquared(to: mid) < clearSq }
+                if !crowded {
+                    return id
+                }
+                if fallback == nil { fallback = id }
             }
         }
-        return nil
+        return fallback
     }
 
-    public func nextStrandToRepair(excluding claimed: Set<Int> = []) -> Int? {
+    public func nextStrandToRepair(excluding claimed: Set<Int> = [], avoiding others: [Vec2] = [], clearance: Double = 0) -> Int? {
         let supported = supportedNodeFlags()
+        var fallback: Int? = nil
+        let clearSq = clearance * clearance
         for id in buildQueue {
             if strands[id].isTorn && !claimed.contains(id) && isStrandReadyToBuild(id, supported: supported) {
-                return id
+                if others.isEmpty || clearance <= 0 {
+                    return id
+                }
+                let s = strands[id]
+                let mid = (nodes[s.a].position + nodes[s.b].position) * 0.5
+                let crowded = others.contains { $0.distanceSquared(to: mid) < clearSq }
+                if !crowded {
+                    return id
+                }
+                if fallback == nil { fallback = id }
             }
         }
-        return nil
+        return fallback
     }
 
     public mutating func markStrandBuilt(_ id: Int) {

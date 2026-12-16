@@ -755,7 +755,7 @@ public struct SpiderAgent: Sendable {
             pounceBugId = nil
             pounceHitCount = 0
             wrappingFacingAngle = nil
-        } else if !isLureActive, let strongest = vibrations.max(by: { $0.intensity < $1.intensity }) {
+        } else if !isLureActive, cursorSpeed < 180, let strongest = vibrations.max(by: { $0.intensity < $1.intensity }) {
             switch strongest.source {
             case .tear:
                 reactionDelay = 0
@@ -898,12 +898,12 @@ public struct SpiderAgent: Sendable {
             if weavePriority, let nextUnbuilt = web.nextStrandToBuild(excluding: claimedStrands), idleTimer > 0.3 * perchedTimingFactor {
                 activity = .weaving(strandId: nextUnbuilt, isRepair: false, phase: .movingToStart)
                 idleTimer = 0
-            } else if repairDelay <= 0, let nextTorn = web.nextStrandToRepair(excluding: claimedStrands), idleTimer > 0.7 * perchedTimingFactor {
+            } else if repairDelay <= 0, let nextTorn = web.nextStrandToRepair(excluding: claimedStrands, avoiding: otherSpiders, clearance: minSeparation * 1.15), idleTimer > 0.7 * perchedTimingFactor {
                 activity = .weaving(strandId: nextTorn, isRepair: true, phase: .movingToStart)
                 idleTimer = 0
             } else if !weavePriority && quirkCooldown <= 0 && idleTimer > 1.6 * perchedTimingFactor {
                 triggerIdleQuirk(bounds: bounds, cursor: cursor, myPerch: myPerch, otherSpiders: otherSpiders, minSeparation: minSeparation, settings: settings, web: web, reduceMotion: reduceMotion, windowTopEdge: windowTopEdge, windowPatrolAvailable: windowPatrolAvailable)
-            } else if let nextUnbuilt = web.nextStrandToBuild(excluding: claimedStrands), idleTimer > 0.8 * perchedTimingFactor {
+            } else if let nextUnbuilt = web.nextStrandToBuild(excluding: claimedStrands, avoiding: otherSpiders, clearance: minSeparation * 1.15), idleTimer > 0.8 * perchedTimingFactor {
                 activity = .weaving(strandId: nextUnbuilt, isRepair: false, phase: .movingToStart)
                 idleTimer = 0
             } else if quirkCooldown <= 0 && idleTimer > 2.4 * perchedTimingFactor {
