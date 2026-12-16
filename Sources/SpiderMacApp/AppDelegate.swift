@@ -1319,15 +1319,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             }
 
             let isModifierDragging = colony.isDraggingSpider && !colony.isGlobalTwoFingerDragging
+            let isGestureLatched = (latchedPinchColony === colony || latchedRotateColony === colony)
+            let canCaptureModifierGesture = canModifierDrag && !anyColonyDragging && (
+                colony.simulation.isCursorOverDraggable(localPt)
+                || (colony.simulation.settings.trackpadGesturesEnabled && colony.simulation.isCursorOverSpider(localPt, extraRadius: 32.0))
+            )
             let shouldCapture = !claimedMouseCapture && (
-                isModifierDragging || (canModifierDrag && !anyColonyDragging && colony.simulation.isCursorOverDraggable(localPt))
+                isModifierDragging || isGestureLatched || canCaptureModifierGesture
             )
             if shouldCapture { claimedMouseCapture = true }
 
             for w in colony.allWindows {
-                let captureThis = shouldCapture && (isModifierDragging || w.frame.contains(mouseGlobal))
+                let captureThis = shouldCapture && (isModifierDragging || isGestureLatched || w.frame.contains(mouseGlobal))
                 if w.ignoresMouseEvents == captureThis {
                     w.ignoresMouseEvents = !captureThis
+                    w.backgroundColor = captureThis ? NSColor(white: 0, alpha: 0.001) : .clear
                 }
             }
 
