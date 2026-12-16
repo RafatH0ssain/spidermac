@@ -24,8 +24,8 @@ public enum BugKind: String, CaseIterable, Identifiable, Sendable {
         case .dragonfly: return "Dragonfly"
         case .butterfly: return "Butterfly"
         case .bumblebee: return "Bumblebee"
-        case .goldenBeetle: return "Golden Beetle ★"
-        case .glitchBug: return "Glitch Bug ★"
+        case .goldenBeetle: return "Golden Beetle"
+        case .glitchBug: return "Glitch Bug"
         }
     }
 
