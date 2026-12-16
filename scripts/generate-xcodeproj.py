@@ -481,7 +481,7 @@ xcscheme = f"""<?xml version="1.0" encoding="UTF-8"?>
          </BuildableReference>
       </BuildableProductRunnable>
       <StoreKitConfigurationFileReference
-         identifier = "../../MacAppStore/SpiderMac.storekit">
+         identifier = "../../../MacAppStore/SpiderMac.storekit">
       </StoreKitConfigurationFileReference>
    </LaunchAction>
    <ProfileAction
