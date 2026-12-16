@@ -36,13 +36,24 @@ for (px, filename) in sizes {
         bytesPerRow: 0,
         space: cs,
         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-    ) else { continue }
+    ) else {
+        fputs("Failed to create CGContext for \(filename)\n", stderr)
+        exit(1)
+    }
 
     // Matte-graphite Apple-native squircle
     let inset = s * 0.08
     let rect = CGRect(x: inset, y: inset, width: s - inset * 2, height: s - inset * 2)
     let cornerR = rect.width * 0.225
     let bgPath = CGPath(roundedRect: rect, cornerWidth: cornerR, cornerHeight: cornerR, transform: nil)
+    if px >= 64 {
+        ctx.saveGState()
+        ctx.setShadow(offset: CGSize(width: 0, height: -s * 0.015), blur: s * 0.035, color: CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.34))
+        ctx.setFillColor(CGColor(srgbRed: 0.12, green: 0.13, blue: 0.16, alpha: 1.0))
+        ctx.addPath(bgPath)
+        ctx.fillPath()
+        ctx.restoreGState()
+    }
     ctx.saveGState()
     ctx.addPath(bgPath)
     ctx.clip()
@@ -61,7 +72,7 @@ for (px, filename) in sizes {
     let cx = rect.midX
     let cy = rect.midY
     ctx.setStrokeColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.56))
-    ctx.setLineWidth(max(1.0, rect.width * 0.011))
+    ctx.setLineWidth(max(0.5, rect.width * 0.011))
     ctx.beginPath()
     ctx.move(to: CGPoint(x: cx, y: rect.maxY))
     ctx.addLine(to: CGPoint(x: cx, y: cy - rect.height * 0.04))
@@ -80,15 +91,15 @@ for (px, filename) in sizes {
     ]
     ctx.setLineCap(.round)
     ctx.setLineJoin(.round)
-    ctx.setStrokeColor(CGColor(srgbRed: 0.94, green: 0.95, blue: 0.98, alpha: 0.96))
+    ctx.setStrokeColor(CGColor(srgbRed: 0.95, green: 0.96, blue: 0.98, alpha: 1.0))
     for side in [-1.0 as CGFloat, 1.0 as CGFloat] {
         for (hx, hy, kx, ky, fx, fy) in legPairs {
-            ctx.setLineWidth(max(1.2, 3.2 * u))
+            ctx.setLineWidth(max(0.5, 3.2 * u))
             ctx.beginPath()
             ctx.move(to: CGPoint(x: side * hx * u, y: hy * u))
             ctx.addLine(to: CGPoint(x: side * kx * u, y: ky * u))
             ctx.strokePath()
-            ctx.setLineWidth(max(0.9, 2.1 * u))
+            ctx.setLineWidth(max(0.4, 2.1 * u))
             ctx.beginPath()
             ctx.move(to: CGPoint(x: side * kx * u, y: ky * u))
             ctx.addLine(to: CGPoint(x: side * fx * u, y: fy * u))
@@ -107,9 +118,14 @@ for (px, filename) in sizes {
     ctx.strokePath()
     ctx.restoreGState()
 
-    if let cgImage = ctx.makeImage(),
-       let dest = CGImageDestinationCreateWithURL(outDir.appendingPathComponent(filename) as CFURL, UTType.png.identifier as CFString, 1, nil) {
-        CGImageDestinationAddImage(dest, cgImage, nil)
-        CGImageDestinationFinalize(dest)
+    guard let cgImage = ctx.makeImage(),
+          let dest = CGImageDestinationCreateWithURL(outDir.appendingPathComponent(filename) as CFURL, UTType.png.identifier as CFString, 1, nil) else {
+        fputs("Failed to create image destination for \(filename)\n", stderr)
+        exit(1)
+    }
+    CGImageDestinationAddImage(dest, cgImage, nil)
+    guard CGImageDestinationFinalize(dest) else {
+        fputs("Failed to write \(filename)\n", stderr)
+        exit(1)
     }
 }

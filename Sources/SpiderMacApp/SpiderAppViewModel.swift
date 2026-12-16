@@ -11,6 +11,8 @@ final class SpiderAppViewModel: ObservableObject {
     @Published var monitorCount: Int = 1
     /// Shortcuts another app already owns.
     @Published var unavailableHotkeys: [String] = []
+    /// Whether SpiderMac Pro ($2.99 one-time IAP) is unlocked.
+    @Published var isPro: Bool = false
 
     var onSettingsChanged: ((SpiderSettings) -> Void)?
     /// (optional bug kind, target colony index 0 or 1)
@@ -18,13 +20,18 @@ final class SpiderAppViewModel: ObservableObject {
     /// (web fill fraction 0...1, target colony index 0 or 1)
     var onSetWebFill: ((Double, Int) -> Void)?
     var onOpenStudio: (() -> Void)?
+    var onRequestUpgrade: ((ProFeature?) -> Void)?
     var onQuit: (() -> Void)?
 
     /// The palette last picked per species, used by the + button. Not published, to avoid a second redraw.
     var preferredSlotBySpecies: [SpiderSpecies: SpiderSlot] = [:]
 
-    init(settings: SpiderSettings, stats: SpiderStats, monitorCount: Int = 1) {
+    init(settings: SpiderSettings, stats: SpiderStats, monitorCount: Int = 1, isPro: Bool = false) {
+        self.isPro = isPro
         var sanitized = settings
+        if !isPro {
+            ProEntitlements.enforceFreeTier(&sanitized)
+        }
         ColonyRules.sanitize(&sanitized, monitorCount: monitorCount)
         self.settings = sanitized
         self.stats = stats
@@ -109,11 +116,40 @@ final class SpiderAppViewModel: ObservableObject {
     func update(animated: Bool = false, _ transform: (inout SpiderSettings) -> Void) {
         var next = settings
         transform(&next)
+        if !isPro {
+            ProEntitlements.enforceFreeTier(&next)
+        }
         ColonyRules.sanitize(&next, monitorCount: monitorCount)
         if next.secondaryColony == nil && selectedColonyIndex != 0 {
             selectedColonyIndex = 0
         }
         settings = next
+        onSettingsChanged?(next)
+    }
+
+    func setProUnlocked(_ unlocked: Bool) {
+        guard isPro != unlocked else { return }
+        isPro = unlocked
+        if !unlocked {
+            for (sp, slot) in preferredSlotBySpecies where ProEntitlements.isProSlot(slot, customSpiders: settings.customSpiders) {
+                preferredSlotBySpecies.removeValue(forKey: sp)
+            }
+            update { _ in }
+        }
+    }
+
+    func restoreProSettingsOnLaunch(_ restored: SpiderSettings) {
+        isPro = true
+        var next = restored
+        ColonyRules.sanitize(&next, monitorCount: monitorCount)
+        if next.secondaryColony == nil && selectedColonyIndex != 0 {
+            selectedColonyIndex = 0
+        }
+        settings = next
+        for slot in next.activeRoster {
+            let sp = slot.resolvedSpecies(in: next.customSpiders)
+            preferredSlotBySpecies[sp] = slot
+        }
         onSettingsChanged?(next)
     }
 
@@ -134,6 +170,9 @@ final class SpiderAppViewModel: ObservableObject {
         let clamped = max(1, count)
         monitorCount = clamped
         var next = settings
+        if !isPro {
+            ProEntitlements.enforceFreeTier(&next)
+        }
         ColonyRules.sanitize(&next, monitorCount: clamped)
         if next.secondaryColony == nil && selectedColonyIndex != 0 {
             selectedColonyIndex = 0
@@ -145,6 +184,10 @@ final class SpiderAppViewModel: ObservableObject {
     }
 
     func addSecondColony() {
+        guard isPro else {
+            onRequestUpgrade?(.secondColony)
+            return
+        }
         guard canAddSecondColony,
               let sec = ColonyRules.defaultSecondaryColony(for: settings, monitorCount: monitorCount) else {
             return
@@ -345,27 +388,29 @@ final class SpiderAppViewModel: ObservableObject {
             )
         ]
 
-        let userSaved = settings.customSpiders.filter { $0.behaviorSpecies == species }
-        var shownCustom = Array(userSaved.prefix(2))
-        if let activeSlot = activeSlotInFamily(species),
-           case .custom(let activeId) = activeSlot,
-           let activePreset = userSaved.first(where: { $0.id == activeId }),
-           !shownCustom.contains(where: { $0.id == activeId }) {
-            if shownCustom.count >= 2 {
-                shownCustom[1] = activePreset
-            } else {
-                shownCustom.append(activePreset)
+        if isPro {
+            let userSaved = settings.customSpiders.filter { $0.behaviorSpecies == species }
+            var shownCustom = Array(userSaved.prefix(2))
+            if let activeSlot = activeSlotInFamily(species),
+               case .custom(let activeId) = activeSlot,
+               let activePreset = userSaved.first(where: { $0.id == activeId }),
+               !shownCustom.contains(where: { $0.id == activeId }) {
+                if shownCustom.count >= 2 {
+                    shownCustom[1] = activePreset
+                } else {
+                    shownCustom.append(activePreset)
+                }
             }
-        }
-        for preset in shownCustom {
-            options.append(PaletteDotOption(
-                id: preset.id.uuidString,
-                slot: .custom(preset.id),
-                name: "\(preset.name) (Custom)",
-                primaryColor: Color(red: preset.accentColor.r, green: preset.accentColor.g, blue: preset.accentColor.b),
-                secondaryColor: Color(red: preset.bodyColor.r, green: preset.bodyColor.g, blue: preset.bodyColor.b),
-                isUserCustom: true
-            ))
+            for preset in shownCustom {
+                options.append(PaletteDotOption(
+                    id: preset.id.uuidString,
+                    slot: .custom(preset.id),
+                    name: "\(preset.name) (Custom)",
+                    primaryColor: Color(red: preset.accentColor.r, green: preset.accentColor.g, blue: preset.accentColor.b),
+                    secondaryColor: Color(red: preset.bodyColor.r, green: preset.bodyColor.g, blue: preset.bodyColor.b),
+                    isUserCustom: true
+                ))
+            }
         }
 
         if options.count < 3 {

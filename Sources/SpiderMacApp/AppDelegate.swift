@@ -71,6 +71,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var statusItem: NSStatusItem?
     private var popover: NSPopover?
     private var studioController: SpiderStudioWindowController?
+    private var storeManager: ProStoreManager!
+    private var upgradeController: ProUpgradeWindowController?
+    private var rawLoadedSettings: SpiderSettings?
+    private var userModifiedSettingsBeforeEntitlementCheck: Bool = false
     private var pendingSaveWorkItem: DispatchWorkItem?
 
     private var primaryColony: ColonyInstance!
@@ -107,7 +111,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         NSApp.setActivationPolicy(.accessory)
 
         let monitorCount = max(1, NSScreen.screens.count)
+        storeManager = ProStoreManager()
+        upgradeController = ProUpgradeWindowController(storeManager: storeManager)
+
         var savedSettings = loadSettings()
+        rawLoadedSettings = savedSettings
+        if !storeManager.isPro {
+            ProEntitlements.enforceFreeTier(&savedSettings)
+        }
         ColonyRules.sanitize(&savedSettings, monitorCount: monitorCount)
         let savedStats = loadStats()
         self.lastSavedStats = savedStats
@@ -131,8 +142,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         primarySim.reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
 
         primaryColony = ColonyInstance(index: 0, displayIndex: 0, simulation: primarySim)
-        viewModel = SpiderAppViewModel(settings: savedSettings, stats: savedStats, monitorCount: monitorCount)
+        viewModel = SpiderAppViewModel(settings: savedSettings, stats: savedStats, monitorCount: monitorCount, isPro: storeManager.isPro)
         studioController = SpiderStudioWindowController(viewModel: viewModel)
+        storeManager.onInitialEntitlementResolved = { [weak self] unlocked in
+            guard let self else { return }
+            if unlocked, !self.userModifiedSettingsBeforeEntitlementCheck, let raw = self.rawLoadedSettings {
+                self.rawLoadedSettings = nil
+                self.viewModel.restoreProSettingsOnLaunch(raw)
+            } else {
+                self.rawLoadedSettings = nil
+                self.viewModel.setProUnlocked(unlocked)
+            }
+        }
+        storeManager.onEntitlementChanged = { [weak self] unlocked in
+            guard let self else { return }
+            if self.storeManager.hasResolvedInitialEntitlement {
+                self.viewModel.setProUnlocked(unlocked)
+            }
+        }
         setupViewModelCallbacks()
         setupOverlayWindow(for: primaryColony, frame: primaryRect)
         syncSecondaryColony(with: savedSettings)
@@ -163,7 +190,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         pendingSaveWorkItem = nil
         foldSecondaryStatsIntoPrimary()
         if let primary = primaryColony {
-            saveSettings(viewModel?.settings ?? primary.simulation.settings)
+            // Avoid overwriting a paid Pro user's saved preferences if terminating before async StoreKit check finished.
+            if storeManager?.hasResolvedInitialEntitlement == true || userModifiedSettingsBeforeEntitlementCheck {
+                saveSettings(viewModel?.settings ?? primary.simulation.settings)
+            }
             saveStats(primary.simulation.stats)
         }
     }
@@ -415,8 +445,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private func setupViewModelCallbacks() {
         viewModel.onSettingsChanged = { [weak self] rawSettings in
             guard let self else { return }
+            if !self.storeManager.hasResolvedInitialEntitlement {
+                self.userModifiedSettingsBeforeEntitlementCheck = true
+            }
             let liveMonitors = max(1, NSScreen.screens.count)
             var newSettings = rawSettings
+            if !self.storeManager.isPro {
+                ProEntitlements.enforceFreeTier(&newSettings)
+            }
             ColonyRules.sanitize(&newSettings, monitorCount: liveMonitors)
             self.viewModel.syncSanitizedSettings(newSettings, monitorCount: liveMonitors)
 
@@ -440,7 +476,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             ) {
                 let layoutExplicitlyChanged =
                     oldSettings.homeCorner != newSettings.homeCorner ||
-                    oldSettings.territorySpan != newSettings.territorySpan
+                    oldSettings.territorySpan != newSettings.territorySpan ||
+                    (oldSettings.stayWhereDropped && !newSettings.stayWhereDropped && self.primaryColony.isSettledAtDropPoint)
                 let frameChanged =
                     abs(self.primaryColony.simulationFrame.width - newPrimaryFrame.width) > 1.0 ||
                     abs(self.primaryColony.simulationFrame.height - newPrimaryFrame.height) > 1.0 ||
@@ -511,10 +548,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             self.studioController?.show()
         }
 
+        viewModel.onRequestUpgrade = { [weak self] feature in
+            guard let self else { return }
+            self.popover?.performClose(nil)
+            self.upgradeController?.show(highlighting: feature)
+        }
+
         viewModel.onSpawnBug = { [weak self] kind, colonyIdx in
             guard let self else { return }
-            let target = (colonyIdx == 1 ? self.secondaryColony : nil) ?? self.primaryColony!
-            _ = target.simulation.spawnBug(kind: kind)
+            let allowedKind = self.storeManager.isPro ? kind : nil
+            let allowedColony = self.storeManager.isPro ? colonyIdx : 0
+            let target = (allowedColony == 1 ? self.secondaryColony : nil) ?? self.primaryColony!
+            _ = target.simulation.spawnBug(kind: allowedKind)
             self.updateTimerCadence()
             target.refreshAll()
         }
@@ -1128,7 +1173,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     func popoverDidClose(_ notification: Notification) {
-        if studioController?.isVisible != true {
+        if studioController?.isVisible != true && upgradeController?.isVisible != true {
             NSApp.deactivate()
         }
     }
@@ -1534,10 +1579,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 leg(3, 4, 2);  leg(5, 3, 2)
             }
             px(6, 2, 6, 6)
-            px(6, 9, 6, 5)
-            // Negative-space pixel eyes
-            NSGraphicsContext.current?.cgContext.clear(CGRect(x: 7, y: 12, width: 1, height: 1))
-            NSGraphicsContext.current?.cgContext.clear(CGRect(x: 10, y: 12, width: 1, height: 1))
+            px(7, 8, 4, 1) // centered waist bridge connecting abdomen & head
+            // Head with additive fills leaving (7, 12) and (10, 12) empty for negative-space pixel eyes
+            px(6, 9, 6, 3)
+            px(6, 12, 1, 1)
+            px(8, 12, 2, 1)
+            px(11, 12, 1, 1)
+            px(6, 13, 6, 1)
             return true
         }
         image.isTemplate = true
