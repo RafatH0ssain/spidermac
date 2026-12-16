@@ -39,8 +39,9 @@ final class ProStoreManager: ObservableObject {
     }
 
     func refreshProductsAndEntitlements() async {
-        await loadProduct()
+        // Resolve local on-device StoreKit entitlements first so paid Pro users unlock instantly even offline.
         await refreshEntitlements()
+        await loadProduct()
     }
 
     private func loadProduct() async {
@@ -58,6 +59,10 @@ final class ProStoreManager: ObservableObject {
     func refreshEntitlements() async {
         if previewProOverride {
             setPro(true)
+            if !hasResolvedInitialEntitlement {
+                hasResolvedInitialEntitlement = true
+                onInitialEntitlementResolved?(isPro)
+            }
             return
         }
         var unlocked = false
