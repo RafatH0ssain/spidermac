@@ -209,6 +209,17 @@ public struct SpiderAgent: Sendable {
             activity = .stalking(target: target + delta, hopCooldown: hopCooldown)
         case .rappelling(let anchor, let targetY, let returning):
             activity = .rappelling(anchor: anchor + delta, targetY: targetY + delta.y, returning: returning)
+        case .windowPatrol(let phase):
+            switch phase {
+            case .descending(let anchor, let landing):
+                activity = .windowPatrol(phase: .descending(anchor: anchor + delta, landing: landing + delta))
+            case .walking(let targetX, let y, let minX, let maxX, let passesLeft):
+                activity = .windowPatrol(phase: .walking(targetX: targetX + delta.x, y: y + delta.y, minX: minX + delta.x, maxX: maxX + delta.x, passesLeft: passesLeft))
+            case .pausing(let timer, let minX, let maxX, let y, let passesLeft):
+                activity = .windowPatrol(phase: .pausing(timer: timer, minX: minX + delta.x, maxX: maxX + delta.x, y: y + delta.y, passesLeft: passesLeft))
+            case .returning(let anchor):
+                activity = .windowPatrol(phase: .returning(anchor: anchor + delta))
+            }
         case .webZipping(let target):
             activity = .webZipping(target: target + delta)
         case .pendulumSwing(let anchor, let ropeLength, let timer):
@@ -448,7 +459,9 @@ public struct SpiderAgent: Sendable {
         web: inout WebSystem,
         bugs: inout BugSystem,
         stats: inout SpiderStats,
-        reduceMotion: Bool = false
+        reduceMotion: Bool = false,
+        windowTopEdge: (minX: Double, maxX: Double, y: Double)? = nil,
+        windowPatrolAvailable: Bool = false
     ) {
         let profile = settings.species.profile
         breathPhase += dt * 2.2
@@ -684,6 +697,7 @@ public struct SpiderAgent: Sendable {
         } else if case .sleeping = activity {
         } else if case .pendulumSwing = activity {
         } else if case .rappelling = activity {
+        } else if case .windowPatrol = activity {
         } else if case .menuBarPeeking = activity {
         } else if let currentId = preyId,
                   bugs.bugs.contains(where: { $0.id == currentId && $0.state != .consumed && $0.state != .dragged && !$0.isRejected }) {
@@ -851,12 +865,12 @@ public struct SpiderAgent: Sendable {
                 activity = .weaving(strandId: nextTorn, isRepair: true, phase: .movingToStart)
                 idleTimer = 0
             } else if !weavePriority && quirkCooldown <= 0 && idleTimer > 1.6 * perchedTimingFactor {
-                triggerIdleQuirk(bounds: bounds, cursor: cursor, myPerch: myPerch, otherSpiders: otherSpiders, minSeparation: minSeparation, settings: settings, web: web, reduceMotion: reduceMotion)
+                triggerIdleQuirk(bounds: bounds, cursor: cursor, myPerch: myPerch, otherSpiders: otherSpiders, minSeparation: minSeparation, settings: settings, web: web, reduceMotion: reduceMotion, windowTopEdge: windowTopEdge, windowPatrolAvailable: windowPatrolAvailable)
             } else if let nextUnbuilt = web.nextStrandToBuild(excluding: claimedStrands), idleTimer > 0.8 * perchedTimingFactor {
                 activity = .weaving(strandId: nextUnbuilt, isRepair: false, phase: .movingToStart)
                 idleTimer = 0
             } else if quirkCooldown <= 0 && idleTimer > 2.4 * perchedTimingFactor {
-                triggerIdleQuirk(bounds: bounds, cursor: cursor, myPerch: myPerch, otherSpiders: otherSpiders, minSeparation: minSeparation, settings: settings, web: web, reduceMotion: reduceMotion)
+                triggerIdleQuirk(bounds: bounds, cursor: cursor, myPerch: myPerch, otherSpiders: otherSpiders, minSeparation: minSeparation, settings: settings, web: web, reduceMotion: reduceMotion, windowTopEdge: windowTopEdge, windowPatrolAvailable: windowPatrolAvailable)
             }
 
         case .leaping(let start, let target, var progress, let duration, let arcHeight):
@@ -1200,6 +1214,107 @@ public struct SpiderAgent: Sendable {
                     quirkCooldown = 8.0
                 } else {
                     activity = .rappelling(anchor: safeAnchor, targetY: safeTargetY, returning: true)
+                }
+            }
+
+        case .windowPatrol(let phase):
+            draglineAnchor = nil
+            let returnAnchor: Vec2 = {
+                if let wp = web.patrolWaypoints.min(by: { $0.distanceSquared(to: position) < $1.distanceSquared(to: position) }) {
+                    return bounds.clamped(wp, inset: legSafeMargin)
+                }
+                return bounds.clamped(myPerch, inset: legSafeMargin)
+            }()
+            switch phase {
+            case .descending(let anchor, let landing):
+                guard let edge = windowTopEdge,
+                      edge.maxX - edge.minX >= 100.0,
+                      edge.y > bounds.minY + 32.0,
+                      edge.y < bounds.maxY - 20.0 else {
+                    activity = .windowPatrol(phase: .returning(anchor: bounds.clamped(anchor, inset: legSafeMargin)))
+                    break
+                }
+                let safeAnchor = bounds.clamped(anchor, inset: legSafeMargin)
+                let liveLanding = bounds.clamped(
+                    Vec2(x: Math2D.clamp(landing.x, min: edge.minX + 32.0, max: edge.maxX - 32.0), y: edge.y),
+                    inset: legSafeMargin
+                )
+                webZipLineEnd = safeAnchor
+                desiredSquint = 0.18
+                limbPosture = .threadDescending
+                lookTarget = liveLanding
+                let dist = moveSmooth(to: liveLanding, speed: profile.walkSpeed * 0.92, dt: dt, species: settings.species, reduceMotion: reduceMotion)
+                if dist < 7.0 {
+                    position = liveLanding
+                    velocity = .zero
+                    webZipLineEnd = nil
+                    let leftX = edge.minX + 34.0
+                    let rightX = edge.maxX - 34.0
+                    let targetX = abs(liveLanding.x - leftX) > abs(liveLanding.x - rightX) ? leftX : rightX
+                    activity = .windowPatrol(phase: .walking(targetX: targetX, y: liveLanding.y, minX: edge.minX, maxX: edge.maxX, passesLeft: 1))
+                }
+
+            case .walking(let targetX, let y, _, _, let passesLeft):
+                guard let edge = windowTopEdge,
+                      edge.maxX - edge.minX >= 100.0,
+                      abs(edge.y - y) <= 28.0,
+                      position.x >= edge.minX - 24.0,
+                      position.x <= edge.maxX + 24.0 else {
+                    activity = .windowPatrol(phase: .returning(anchor: returnAnchor))
+                    break
+                }
+                webZipLineEnd = nil
+                let clampedTargetX = Math2D.clamp(targetX, min: edge.minX + 32.0, max: edge.maxX - 32.0)
+                let target = bounds.clamped(Vec2(x: clampedTargetX, y: edge.y), inset: legSafeMargin)
+                lookTarget = target
+                let dist = moveSmooth(to: target, speed: profile.walkSpeed * 0.94 * strideBurst(dt: dt, species: settings.species), dt: dt, species: settings.species, reduceMotion: reduceMotion)
+                if dist < 8.0 {
+                    velocity = .zero
+                    if passesLeft > 0 {
+                        let pauseDur = 0.9 + abs(sin(personalitySeed * 7.3 + breathPhase)) * 0.9
+                        activity = .windowPatrol(phase: .pausing(timer: pauseDur, minX: edge.minX, maxX: edge.maxX, y: edge.y, passesLeft: passesLeft - 1))
+                    } else {
+                        activity = .windowPatrol(phase: .returning(anchor: returnAnchor))
+                    }
+                } else {
+                    activity = .windowPatrol(phase: .walking(targetX: clampedTargetX, y: edge.y, minX: edge.minX, maxX: edge.maxX, passesLeft: passesLeft))
+                }
+
+            case .pausing(let timer, _, _, let y, let passesLeft):
+                guard let edge = windowTopEdge,
+                      edge.maxX - edge.minX >= 100.0,
+                      abs(edge.y - y) <= 28.0,
+                      position.x >= edge.minX - 24.0,
+                      position.x <= edge.maxX + 24.0 else {
+                    activity = .windowPatrol(phase: .returning(anchor: returnAnchor))
+                    break
+                }
+                webZipLineEnd = nil
+                velocity = .zero
+                limbPosture = timer > 0.45 ? .grooming : .normal
+                lookTarget = cursor
+                let remaining = timer - dt
+                if remaining <= 0 {
+                    let leftX = edge.minX + 34.0
+                    let rightX = edge.maxX - 34.0
+                    let nextX = abs(position.x - leftX) > abs(position.x - rightX) ? leftX : rightX
+                    activity = .windowPatrol(phase: .walking(targetX: nextX, y: edge.y, minX: edge.minX, maxX: edge.maxX, passesLeft: passesLeft))
+                } else {
+                    activity = .windowPatrol(phase: .pausing(timer: remaining, minX: edge.minX, maxX: edge.maxX, y: edge.y, passesLeft: passesLeft))
+                }
+
+            case .returning(let anchor):
+                let safeAnchor = bounds.clamped(anchor, inset: legSafeMargin)
+                webZipLineEnd = safeAnchor
+                desiredSquint = 0.22
+                limbPosture = .threadClimbing
+                lookTarget = safeAnchor
+                let dist = moveSmooth(to: safeAnchor, speed: profile.sprintSpeed * 0.92, dt: dt, species: settings.species, reduceMotion: reduceMotion)
+                if dist < 8.0 {
+                    webZipLineEnd = nil
+                    activity = .perched
+                    idleTimer = 0
+                    quirkCooldown = 10.0
                 }
             }
 
@@ -1889,6 +2004,8 @@ public struct SpiderAgent: Sendable {
         switch activity {
         case .roaming, .silkPatrol, .webZipping, .investigating, .rappelling:
             isTravelActivity = true
+        case .windowPatrol(let phase):
+            if case .pausing = phase { isTravelActivity = false } else { isTravelActivity = true }
         case .hunting(_, let wp) where wp <= 0:
             isTravelActivity = true
         case .weaving(_, _, .movingToStart), .weaving(_, _, .spinningToEnd):
@@ -2033,6 +2150,11 @@ public struct SpiderAgent: Sendable {
         return nil
     }
 
+    public var isWindowPatrolling: Bool {
+        if case .windowPatrol = activity { return true }
+        return false
+    }
+
     private mutating func triggerIdleQuirk(
         bounds: Rect2,
         cursor: Vec2,
@@ -2041,11 +2163,33 @@ public struct SpiderAgent: Sendable {
         minSeparation: Double,
         settings: SpiderSettings,
         web: WebSystem,
-        reduceMotion: Bool
+        reduceMotion: Bool,
+        windowTopEdge: (minX: Double, maxX: Double, y: Double)? = nil,
+        windowPatrolAvailable: Bool = false
     ) {
         // Mix in the index so spiders of one species choose differently.
         let roll = abs(sin(breathPhase * 7.31 + personalitySeed * 5.73 + Double(position.x) * 0.03 + Double(position.y) * 0.02))
         let safeInset = min(min(bounds.width, bounds.height) * 0.22, 14.0 * max(0.5, settings.sizeScale))
+
+        // Window-Edge Patrol: occasionally rappel down and walk along the frontmost app window's top edge.
+        if settings.windowEdgeWebbing,
+           windowPatrolAvailable,
+           !reduceMotion,
+           let edge = windowTopEdge,
+           edge.maxX - edge.minX >= 120.0,
+           edge.y > bounds.minY + 38.0,
+           edge.y < bounds.maxY - 22.0,
+           abs(position.y - edge.y) <= 480.0,
+           roll < 0.28 {
+            let landingX = Math2D.clamp(position.x, min: edge.minX + 36.0, max: edge.maxX - 36.0)
+            let landing = bounds.clamped(Vec2(x: landingX, y: edge.y), inset: safeInset)
+            if position.distance(to: landing) >= 24.0 {
+                activity = .windowPatrol(phase: .descending(anchor: position, landing: landing))
+                quirkCooldown = 12.0
+                idleTimer = 0
+                return
+            }
+        }
 
         // Curious colony-mates occasionally visit a distant neighbor at a polite flanking offset.
         if !otherSpiders.isEmpty && (settings.species == .jumpingSpider || settings.species == .suitSpider) && roll > 0.76 {

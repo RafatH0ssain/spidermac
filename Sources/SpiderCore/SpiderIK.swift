@@ -87,24 +87,24 @@ public struct SpiderIK: Sendable {
         let s: PairSpec
         if species == .mossback {
             switch pair {
-            case 0:  s = PairSpec(hipX: 4.4, hipY: 4.2, footX: 20.0, footY: 14.5, archForward: 1.0, archOutward: 1.4, maxReach: 29.0)
-            case 1:  s = PairSpec(hipX: 1.5, hipY: 4.8, footX: 7.0, footY: 19.5, archForward: 0.6, archOutward: 1.5, maxReach: 26.0)
-            case 2:  s = PairSpec(hipX: -1.5, hipY: 4.8, footX: -7.0, footY: 19.0, archForward: -0.6, archOutward: 1.5, maxReach: 26.0)
-            default: s = PairSpec(hipX: -4.4, hipY: 4.2, footX: -20.5, footY: 14.0, archForward: -1.0, archOutward: 1.4, maxReach: 30.0)
+            case 0:  s = PairSpec(hipX: 3.4,  hipY: 2.4, footX: 20.0, footY: 14.5, archForward: 1.0, archOutward: 1.4, maxReach: 29.0)
+            case 1:  s = PairSpec(hipX: 1.8,  hipY: 3.2, footX: 7.0,  footY: 19.5, archForward: 0.6, archOutward: 1.5, maxReach: 26.0)
+            case 2:  s = PairSpec(hipX: 0.0,  hipY: 3.0, footX: -7.0, footY: 19.0, archForward: -0.6, archOutward: 1.5, maxReach: 26.0)
+            default: s = PairSpec(hipX: -1.4, hipY: 2.4, footX: -20.5, footY: 14.0, archForward: -1.0, archOutward: 1.4, maxReach: 30.0)
             }
         } else if species == .jumpingSpider {
             switch pair {
-            case 0:  s = PairSpec(hipX: 5.2,  hipY: 5.0, footX: 18.0,  footY: 14.5, archForward:  4.5, archOutward: 6.5, maxReach: 27.0)
-            case 1:  s = PairSpec(hipX: 1.8,  hipY: 5.8, footX: 6.0,   footY: 19.0, archForward:  2.0, archOutward: 7.0, maxReach: 24.0)
-            case 2:  s = PairSpec(hipX: -1.8, hipY: 5.6, footX: -7.0,  footY: 18.5, archForward: -2.0, archOutward: 6.8, maxReach: 24.0)
-            default: s = PairSpec(hipX: -5.2, hipY: 4.8, footX: -19.5, footY: 14.0, archForward: -4.5, archOutward: 6.5, maxReach: 28.0)
+            case 0:  s = PairSpec(hipX: 4.2,  hipY: 3.6, footX: 18.0,  footY: 14.5, archForward:  4.5, archOutward: 6.5, maxReach: 27.0)
+            case 1:  s = PairSpec(hipX: 2.0,  hipY: 4.4, footX: 6.0,   footY: 19.0, archForward:  2.0, archOutward: 7.0, maxReach: 24.0)
+            case 2:  s = PairSpec(hipX: -0.2, hipY: 4.2, footX: -7.0,  footY: 18.5, archForward: -2.0, archOutward: 6.8, maxReach: 24.0)
+            default: s = PairSpec(hipX: -2.2, hipY: 3.4, footX: -19.5, footY: 14.0, archForward: -4.5, archOutward: 6.5, maxReach: 28.0)
             }
         } else {
             switch pair {
-            case 0:  s = PairSpec(hipX: 4.6,  hipY: 4.0, footX: 25.5,  footY: 16.5, archForward:  6.0, archOutward: 8.5, maxReach: 37.0)
-            case 1:  s = PairSpec(hipX: 1.5,  hipY: 4.6, footX: 9.5,   footY: 24.5, archForward:  2.5, archOutward: 9.2, maxReach: 33.0)
-            case 2:  s = PairSpec(hipX: -1.5, hipY: 4.6, footX: -9.5,  footY: 24.0, archForward: -2.5, archOutward: 9.0, maxReach: 33.0)
-            default: s = PairSpec(hipX: -4.6, hipY: 4.0, footX: -26.0, footY: 16.5, archForward: -6.0, archOutward: 8.5, maxReach: 38.0)
+            case 0:  s = PairSpec(hipX: 3.2,  hipY: 2.0, footX: 25.5,  footY: 16.5, archForward:  6.0, archOutward: 8.5, maxReach: 37.0)
+            case 1:  s = PairSpec(hipX: 1.8,  hipY: 2.5, footX: 9.5,   footY: 24.5, archForward:  2.5, archOutward: 9.2, maxReach: 33.0)
+            case 2:  s = PairSpec(hipX: 0.2,  hipY: 2.5, footX: -9.5,  footY: 24.0, archForward: -2.5, archOutward: 9.0, maxReach: 33.0)
+            default: s = PairSpec(hipX: -1.1, hipY: 2.0, footX: -26.0, footY: 16.5, archForward: -6.0, archOutward: 8.5, maxReach: 38.0)
             }
         }
         return PairSpec(

@@ -1366,11 +1366,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private func syncWindowEdgeTethers() {
         for colony in allColonies {
             guard let window = colony.overlayWindow, !colony.isDraggingSpider else { continue }
-            if colony.simulation.settings.windowEdgeWebbing && colony.simulation.settings.homeCorner.isTop {
-                let edge = MacOSSystemBridge.frontmostWindowTopEdge(inWindowFrame: window.frame)
-                colony.simulation.web.updateWindowEdgeTethers(windowTopEdge: edge)
-            } else if !colony.simulation.web.windowTethers.isEmpty {
+            if !colony.simulation.web.windowTethers.isEmpty {
                 colony.simulation.web.updateWindowEdgeTethers(windowTopEdge: nil)
+            }
+            if colony.simulation.settings.windowEdgeWebbing {
+                colony.simulation.activeWindowTopEdge = MacOSSystemBridge.frontmostWindowTopEdge(inWindowFrame: window.frame)
+            } else {
+                colony.simulation.activeWindowTopEdge = nil
             }
         }
     }

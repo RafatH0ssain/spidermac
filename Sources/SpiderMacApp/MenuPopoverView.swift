@@ -1035,7 +1035,7 @@ struct MenuPopoverView: View {
                     .controlSize(.mini)
                 }
                 .frame(height: 17)
-                alignedToggle("Window-Edge Silk", isOn: Binding(
+                alignedToggle("Window-Edge Patrol", isOn: Binding(
                     get: { viewModel.settings.windowEdgeWebbing },
                     set: { v in viewModel.update { $0.windowEdgeWebbing = v } }
                 ))
