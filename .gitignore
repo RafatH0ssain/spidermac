@@ -13,7 +13,6 @@ private/
 
 # macOS & Xcode
 .DS_Store
-*.xcodeproj/
 *.xcworkspace/
 xcuserdata/
 DerivedData/
