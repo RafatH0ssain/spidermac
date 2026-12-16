@@ -300,47 +300,40 @@ struct MenuPopoverView: View {
                     .fill(Color.primary.opacity(0.12))
                     .frame(width: 1, height: 14)
 
-                if viewModel.isPro {
-                    ZStack {
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 9, weight: .semibold))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 26, height: 28)
+                ZStack {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 26, height: 28)
 
-                        Menu {
-                            Button("Random Bug") { viewModel.onSpawnBug?(nil, viewModel.selectedColonyIndex) }
-                            Divider()
-                            ForEach(BugKind.allCases) { kind in
+                    Menu {
+                        Button("Random Bug") { viewModel.onSpawnBug?(nil, viewModel.selectedColonyIndex) }
+                        Divider()
+                        ForEach(BugKind.allCases) { kind in
+                            if viewModel.isPro {
                                 Button(kind.displayName) {
                                     viewModel.onSpawnBug?(kind, viewModel.selectedColonyIndex)
                                 }
+                            } else {
+                                Button {
+                                    viewModel.onRequestUpgrade?(.specificBugPicker)
+                                } label: {
+                                    Label(kind.displayName, systemImage: "lock.fill")
+                                }
                             }
-                        } label: {
-                            Color.clear
-                                .frame(width: 26, height: 28)
-                                .contentShape(Rectangle())
                         }
-                        .menuStyle(.borderlessButton)
-                        .menuIndicator(.hidden)
-                        .frame(width: 26, height: 28)
-                    }
-                    .frame(width: 26, height: 28)
-                    .help("Pick specific bug to spawn")
-                    .accessibilityLabel("Pick specific bug to spawn")
-                } else {
-                    Button {
-                        viewModel.onRequestUpgrade?(.specificBugPicker)
                     } label: {
-                        Image(systemName: "lock.fill")
-                            .font(.system(size: 8.5, weight: .semibold))
-                            .foregroundStyle(.secondary)
+                        Color.clear
                             .frame(width: 26, height: 28)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
-                    .help("Unlock Pro to pick specific bug types")
-                    .accessibilityLabel("Specific bug picker (Pro)")
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .frame(width: 26, height: 28)
                 }
+                .frame(width: 26, height: 28)
+                .help(viewModel.isPro ? "Pick specific bug to spawn" : "Browse bugs (specific bug spawning requires Pro)")
+                .accessibilityLabel("Pick specific bug to spawn")
             }
             .frame(maxWidth: .infinity)
             .frame(height: 28)
@@ -946,7 +939,7 @@ struct MenuPopoverView: View {
                     HStack(spacing: 3) {
                         Text("Curiosity")
                             .font(.system(size: 11.5))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(viewModel.isPro ? .primary : .secondary)
                         if !viewModel.isPro {
                             Image(systemName: "lock.fill")
                                 .font(.system(size: 8.5, weight: .semibold))
