@@ -21,6 +21,13 @@ public enum WallClimbPhase: Equatable, Sendable {
     case returning
 }
 
+public enum WindowPatrolPhase: Equatable, Sendable {
+    case descending(anchor: Vec2, landing: Vec2)
+    case walking(targetX: Double, y: Double, minX: Double, maxX: Double, passesLeft: Int)
+    case pausing(timer: Double, minX: Double, maxX: Double, y: Double, passesLeft: Int)
+    case returning(anchor: Vec2)
+}
+
 public struct SpiderDisplayPose: Equatable, Sendable {
     public var position: Vec2
     public var heading: Double
@@ -55,6 +62,7 @@ public enum SpiderActivity: Equatable, Sendable {
     case chomping(timer: Double)
     case wallClimbing(edge: Vec2, top: Vec2, returnPoint: Vec2, phase: WallClimbPhase)
     case rappelling(anchor: Vec2, targetY: Double, returning: Bool)
+    case windowPatrol(phase: WindowPatrolPhase)
     case webZipping(target: Vec2)
     case pendulumSwing(anchor: Vec2, ropeLength: Double, timer: Double)
     case dangling(anchor: Vec2)

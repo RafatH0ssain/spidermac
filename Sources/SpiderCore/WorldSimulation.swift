@@ -4,6 +4,8 @@ public struct WorldSimulation: Sendable {
     public var bounds: Rect2
     /// The camera notch in overlay coordinates, nil on displays without one.
     public var notchRect: Rect2? = nil
+    /// Top titlebar edge of the frontmost app window in overlay coordinates, for Window-Edge Patrol.
+    public var activeWindowTopEdge: (minX: Double, maxX: Double, y: Double)? = nil
     public var settings: SpiderSettings
     /// Mirrors the macOS Reduce Motion setting. Not saved.
     public var reduceMotion: Bool = false
@@ -764,7 +766,9 @@ public struct WorldSimulation: Sendable {
             web: &web,
             bugs: &bugs,
             stats: &stats,
-            reduceMotion: reduceMotion
+            reduceMotion: reduceMotion,
+            windowTopEdge: settings.windowEdgeWebbing ? activeWindowTopEdge : nil,
+            windowPatrolAvailable: !companions.contains(where: { $0.agent.isWindowPatrolling })
         )
         if case .weaving(let id, _, _) = spider.activity { claimedStrands.insert(id) }
         if let bugId = spider.preyId { claimedBugIds.insert(bugId) }
@@ -779,6 +783,7 @@ public struct WorldSimulation: Sendable {
                 others.append(initialCompanionPositions[j])
             }
             let compPerch = perchForSpider(index: i + 1, total: totalSpiders)
+            let otherPatrolling = spider.isWindowPatrolling || companions.enumerated().contains(where: { $0.offset != i && $0.element.agent.isWindowPatrolling })
 
             companions[i].agent.step(
                 dt: clampedDt,
@@ -795,7 +800,9 @@ public struct WorldSimulation: Sendable {
                 web: &web,
                 bugs: &bugs,
                 stats: &stats,
-                reduceMotion: reduceMotion
+                reduceMotion: reduceMotion,
+                windowTopEdge: settings.windowEdgeWebbing ? activeWindowTopEdge : nil,
+                windowPatrolAvailable: !otherPatrolling
             )
             if case .weaving(let id, _, _) = companions[i].agent.activity { claimedStrands.insert(id) }
             if let bugId = companions[i].agent.preyId { claimedBugIds.insert(bugId) }
