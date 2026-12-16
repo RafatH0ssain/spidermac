@@ -291,4 +291,52 @@ final class ColonyAndWebIntegrityTests: XCTestCase {
         }
         XCTAssertGreaterThan(sim.web.builtStrandCount, 0)
     }
+
+    func testThreeJumpingSpidersNeverLockIntoAntMillDeathCircle() {
+        let bounds = Rect2(x: 0, y: 0, width: 420, height: 420)
+        var settings = SpiderSettings(
+            species: .jumpingSpider,
+            homeCorner: .topRight,
+            territorySpan: .corner,
+            ambientBugsEnabled: false
+        )
+        settings.activeRoster = [.builtIn(.jumpingSpider), .builtIn(.jumpingSpider), .builtIn(.jumpingSpider)]
+        var sim = WorldSimulation(bounds: bounds, settings: settings, prebuildWebFraction: 0.75)
+
+        // Force all 3 jumping spiders into a tight triangle near the hub to provoke circling.
+        let hub = sim.web.hubPosition
+        sim.spider.position = bounds.clamped(hub + Vec2(x: -24, y: -12), inset: 20)
+        sim.companions[0].agent.position = bounds.clamped(hub + Vec2(x: 24, y: -12), inset: 20)
+        sim.companions[1].agent.position = bounds.clamped(hub + Vec2(x: 0, y: 24), inset: 20)
+
+        var pathLen = [0.0, 0.0, 0.0]
+        var winStart = [sim.spider.position, sim.companions[0].agent.position, sim.companions[1].agent.position]
+        var prevPos = winStart
+        var consecutiveOrbitWindows = [0, 0, 0]
+
+        for frame in 1...(60 * 45) {
+            sim.step(dt: 1.0 / 60.0)
+            let cur = [sim.spider.position, sim.companions[0].agent.position, sim.companions[1].agent.position]
+            for i in 0..<3 {
+                pathLen[i] += cur[i].distance(to: prevPos[i])
+                prevPos[i] = cur[i]
+            }
+            if frame % 120 == 0 {
+                for i in 0..<3 {
+                    let net = cur[i].distance(to: winStart[i])
+                    if pathLen[i] > 95.0 && net < 38.0 {
+                        consecutiveOrbitWindows[i] += 1
+                    } else {
+                        consecutiveOrbitWindows[i] = 0
+                    }
+                    XCTAssertLessThan(
+                        consecutiveOrbitWindows[i], 2,
+                        "Jumping spider \(i) locked into a sustained ant-mill orbit (path=\(pathLen[i]), net=\(net))"
+                    )
+                    pathLen[i] = 0
+                    winStart[i] = cur[i]
+                }
+            }
+        }
+    }
 }
