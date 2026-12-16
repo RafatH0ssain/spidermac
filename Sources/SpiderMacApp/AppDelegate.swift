@@ -89,6 +89,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var isScreenAsleep: Bool = false
     private var observerTokens: [NSObjectProtocol] = []
     private var trackpadMonitor: Any? = nil
+    private var localTrackpadMonitor: Any? = nil
+    private weak var latchedPinchColony: ColonyInstance? = nil
+    private weak var latchedRotateColony: ColonyInstance? = nil
     private var lastSavedStats: SpiderStats = SpiderStats()
     private let systemBridge = MacOSSystemBridge()
     private var windowEdgeCheckCounter: Int = 0
@@ -180,6 +183,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         if let monitor = trackpadMonitor {
             NSEvent.removeMonitor(monitor)
             trackpadMonitor = nil
+        }
+        if let monitor = localTrackpadMonitor {
+            NSEvent.removeMonitor(monitor)
+            localTrackpadMonitor = nil
         }
         for token in observerTokens {
             NotificationCenter.default.removeObserver(token)
@@ -899,31 +906,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let shouldMonitor = primaryColony.simulation.settings.trackpadGesturesEnabled
             && !primaryColony.simulation.settings.isHidden
         if shouldMonitor {
-            guard trackpadMonitor == nil else { return }
-            trackpadMonitor = NSEvent.addGlobalMonitorForEvents(
-                matching: [.scrollWheel, .magnify, .rotate, .smartMagnify]
-            ) { [weak self] event in
-                MainActor.assumeIsolated {
-                    self?.handleGlobalTrackpadEvent(event)
+            if trackpadMonitor == nil {
+                trackpadMonitor = NSEvent.addGlobalMonitorForEvents(
+                    matching: [.scrollWheel, .magnify, .rotate, .smartMagnify]
+                ) { [weak self] event in
+                    MainActor.assumeIsolated {
+                        _ = self?.handleTrackpadGestureEvent(event)
+                    }
                 }
             }
-        } else if let mon = trackpadMonitor {
-            NSEvent.removeMonitor(mon)
-            trackpadMonitor = nil
+            if localTrackpadMonitor == nil {
+                localTrackpadMonitor = NSEvent.addLocalMonitorForEvents(
+                    matching: [.magnify, .rotate, .smartMagnify]
+                ) { [weak self] event in
+                    let consumed = MainActor.assumeIsolated {
+                        self?.handleTrackpadGestureEvent(event) ?? false
+                    }
+                    return consumed ? nil : event
+                }
+            }
+        } else {
+            if let mon = trackpadMonitor {
+                NSEvent.removeMonitor(mon)
+                trackpadMonitor = nil
+            }
+            if let mon = localTrackpadMonitor {
+                NSEvent.removeMonitor(mon)
+                localTrackpadMonitor = nil
+            }
+            latchedPinchColony = nil
+            latchedRotateColony = nil
         }
     }
 
-    private func handleGlobalTrackpadEvent(_ event: NSEvent) {
+    @discardableResult
+    private func handleTrackpadGestureEvent(_ event: NSEvent) -> Bool {
         guard primaryColony.simulation.settings.trackpadGesturesEnabled,
               !primaryColony.simulation.settings.isHidden,
-              !isAutoHiddenForFullscreen else { return }
+              !isAutoHiddenForFullscreen else { return false }
 
         let mouseGlobal = NSEvent.mouseLocation
+        let gesturePad = 32.0
 
         // If a colony is already in a two-finger drag, route scroll updates straight to it.
         if event.type == .scrollWheel,
            let draggingColony = allColonies.first(where: { $0.isGlobalTwoFingerDragging }) {
-            guard event.hasPreciseScrollingDeltas, event.momentumPhase.isEmpty else { return }
+            guard event.hasPreciseScrollingDeltas, event.momentumPhase.isEmpty else { return false }
             switch event.phase {
             case .changed:
                 let delta = Vec2(x: Double(event.scrollingDeltaX) * 1.15, y: Double(-event.scrollingDeltaY) * 1.15)
@@ -934,7 +962,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             default:
                 break
             }
-            return
+            return true
+        }
+
+        // Route latched pinch/twist gestures continuously until .ended/.cancelled.
+        if event.type == .magnify {
+            if event.phase == .ended || event.phase == .cancelled {
+                let wasLatched = latchedPinchColony != nil
+                latchedPinchColony = nil
+                return wasLatched
+            }
+            if let colony = latchedPinchColony {
+                if event.magnification != 0 {
+                    colony.canvasView?.onPinchMagnify?(Double(event.magnification))
+                }
+                return true
+            }
+        } else if event.type == .rotate {
+            if event.phase == .ended || event.phase == .cancelled {
+                let wasLatched = latchedRotateColony != nil
+                latchedRotateColony = nil
+                return wasLatched
+            }
+            if let colony = latchedRotateColony, let window = colony.overlayWindow {
+                let pt = globalToSimulation(mouseGlobal, in: colony)
+                let offset = renderOffset(for: window.frame, in: colony)
+                let canvasPt = Vec2(x: pt.x + Double(offset.x), y: pt.y + Double(offset.y))
+                if event.rotation != 0 {
+                    colony.canvasView?.onTwistRotate?(Double(event.rotation), canvasPt)
+                }
+                return true
+            }
         }
 
         // Otherwise route to the first colony whose spider/bug is under the cursor.
@@ -946,31 +1004,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
             switch event.type {
             case .scrollWheel:
-                guard event.hasPreciseScrollingDeltas, event.momentumPhase.isEmpty else { return }
+                guard event.hasPreciseScrollingDeltas, event.momentumPhase.isEmpty else { return false }
                 if event.phase == .began && !anyColonyDragging && colony.simulation.isCursorOverDraggable(pt) {
                     colony.isGlobalTwoFingerDragging = true
                     colony.canvasView?.onDragBegan?(canvasPt)
-                    return
+                    return true
                 }
             case .magnify:
-                if colony.simulation.isCursorOverSpider(pt) {
-                    colony.canvasView?.onPinchMagnify?(Double(event.magnification))
-                    return
+                if colony.simulation.isCursorOverSpider(pt, extraRadius: gesturePad) {
+                    if event.phase == .began || event.phase == .changed {
+                        latchedPinchColony = colony
+                    }
+                    if event.magnification != 0 {
+                        colony.canvasView?.onPinchMagnify?(Double(event.magnification))
+                    }
+                    return true
                 }
             case .rotate:
-                if colony.simulation.isCursorOverSpider(pt) {
-                    colony.canvasView?.onTwistRotate?(Double(event.rotation), canvasPt)
-                    return
+                if colony.simulation.isCursorOverSpider(pt, extraRadius: gesturePad) {
+                    if event.phase == .began || event.phase == .changed {
+                        latchedRotateColony = colony
+                    }
+                    if event.rotation != 0 {
+                        colony.canvasView?.onTwistRotate?(Double(event.rotation), canvasPt)
+                    }
+                    return true
                 }
             case .smartMagnify:
-                if colony.simulation.isCursorOverSpider(pt) {
+                if colony.simulation.isCursorOverSpider(pt, extraRadius: gesturePad) {
                     colony.canvasView?.onTrackpadDoubleTap?(canvasPt)
-                    return
+                    return true
                 }
             default:
                 break
             }
         }
+        return false
     }
 
     private func setupMenuBarItem() {
