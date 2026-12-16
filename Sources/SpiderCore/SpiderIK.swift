@@ -375,9 +375,18 @@ public struct SpiderIK: Sendable {
                 let worldHip = bodyPosition + hipLocal.rotated(by: heading)
                 let targetFoot = bodyPosition + targetLocal.rotated(by: heading)
                 legs[i].worldHip = worldHip
-                // Off the ground the feet travel with the body. Dangling from the cursor they still drag behind.
-                if posture != .dangling { legs[i].worldFoot += velocity * dt }
-                legs[i].worldFoot = Vec2.lerp(legs[i].worldFoot, targetFoot, t: min(1.0, dt * 16.0))
+                // Keep feet rigidly anchored to the body's frame (no rubbery/jelly stretch when dragged).
+                if posture == .dangling {
+                    legs[i].worldFoot = Vec2.lerp(legs[i].worldFoot, targetFoot, t: min(1.0, dt * 28.0))
+                } else {
+                    legs[i].worldFoot += velocity * dt
+                    legs[i].worldFoot = Vec2.lerp(legs[i].worldFoot, targetFoot, t: min(1.0, dt * 16.0))
+                }
+                let hipToFoot = legs[i].worldFoot - worldHip
+                let maxLegLen = spec.maxReach * 0.92
+                if hipToFoot.length > maxLegLen {
+                    legs[i].worldFoot = worldHip + hipToFoot.normalized * maxLegLen
+                }
                 legs[i].stepProgress = 1.0
                 legs[i].liftAmount = posture == .leaping ? 0.45 : 0.0
 
