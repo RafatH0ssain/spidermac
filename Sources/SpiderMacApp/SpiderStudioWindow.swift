@@ -578,6 +578,10 @@ private struct SpiderStudioView: View {
 
                 Button {
                     commitDraft()
+                    guard viewModel.isPro else {
+                        viewModel.onRequestUpgrade?(.customSpiderDeploy)
+                        return
+                    }
                     let currentRoster = viewModel.activeRoster
                     if currentRoster.count < 3 && !currentRoster.contains(.custom(draft.id)) {
                         viewModel.setSlot(.custom(draft.id), at: currentRoster.count)
@@ -586,15 +590,21 @@ private struct SpiderStudioView: View {
                     }
                     flashStatus("Added \(draft.name)")
                 } label: {
-                    Text("Add to Colony")
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 14)
-                        .frame(height: 26)
-                        .background(
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                .fill(Color.accentColor)
-                        )
+                    HStack(spacing: 5) {
+                        if !viewModel.isPro {
+                            Image(systemName: "lock.fill")
+                                .font(.system(size: 10, weight: .semibold))
+                        }
+                        Text(viewModel.isPro ? "Add to Colony" : "Add to Colony · Pro")
+                            .font(.system(size: 11.5, weight: .semibold))
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14)
+                    .frame(height: 26)
+                    .background(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(Color.accentColor)
+                    )
                 }
                 .buttonStyle(.plain)
                 .keyboardShortcut(.defaultAction)

@@ -121,27 +121,33 @@ struct MenuPopoverView: View {
                     Spacer()
                     Button {
                         activePickerSlot = nil
-                        viewModel.addSecondColony()
+                        if viewModel.isPro {
+                            viewModel.addSecondColony()
+                        } else {
+                            viewModel.onRequestUpgrade?(.secondColony)
+                        }
                     } label: {
                         HStack(spacing: 3) {
-                            Image(systemName: "plus")
-                                .font(.system(size: 9.5, weight: .semibold))
+                            Image(systemName: viewModel.isPro ? "plus" : "lock.fill")
+                                .font(.system(size: viewModel.isPro ? 9.5 : 8.5, weight: .semibold))
                             Text("2nd Colony")
                                 .font(.system(size: 10, weight: .medium))
                         }
-                        .foregroundStyle(viewModel.canAddSecondColony ? Color.primary : Color.secondary.opacity(0.45))
+                        .foregroundStyle((!viewModel.isPro || viewModel.canAddSecondColony) ? Color.primary : Color.secondary.opacity(0.45))
                         .padding(.horizontal, 7)
                         .frame(height: 20)
                         .background(
                             RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                .fill(Color.primary.opacity(viewModel.canAddSecondColony ? 0.08 : 0.035))
+                                .fill(Color.primary.opacity((!viewModel.isPro || viewModel.canAddSecondColony) ? 0.08 : 0.035))
                         )
                     }
                     .buttonStyle(.plain)
-                    .disabled(!viewModel.canAddSecondColony)
-                    .help(viewModel.canAddSecondColony
-                          ? "Add a second independent spider colony"
-                          : "Switch Area from Full/All (or connect a 2nd monitor) to add a 2nd colony")
+                    .disabled(viewModel.isPro && !viewModel.canAddSecondColony)
+                    .help(!viewModel.isPro
+                          ? "Unlock Pro to run a 2nd independent colony"
+                          : (viewModel.canAddSecondColony
+                             ? "Add a second independent spider colony"
+                             : "Switch Area from Full/All (or connect a 2nd monitor) to add a 2nd colony"))
                 }
             }
 
@@ -294,32 +300,47 @@ struct MenuPopoverView: View {
                     .fill(Color.primary.opacity(0.12))
                     .frame(width: 1, height: 14)
 
-                ZStack {
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 26, height: 28)
+                if viewModel.isPro {
+                    ZStack {
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 26, height: 28)
 
-                    Menu {
-                        Button("Random Bug") { viewModel.onSpawnBug?(nil, viewModel.selectedColonyIndex) }
-                        Divider()
-                        ForEach(BugKind.allCases) { kind in
-                            Button(kind.displayName) {
-                                viewModel.onSpawnBug?(kind, viewModel.selectedColonyIndex)
+                        Menu {
+                            Button("Random Bug") { viewModel.onSpawnBug?(nil, viewModel.selectedColonyIndex) }
+                            Divider()
+                            ForEach(BugKind.allCases) { kind in
+                                Button(kind.displayName) {
+                                    viewModel.onSpawnBug?(kind, viewModel.selectedColonyIndex)
+                                }
                             }
+                        } label: {
+                            Color.clear
+                                .frame(width: 26, height: 28)
+                                .contentShape(Rectangle())
                         }
+                        .menuStyle(.borderlessButton)
+                        .menuIndicator(.hidden)
+                        .frame(width: 26, height: 28)
+                    }
+                    .frame(width: 26, height: 28)
+                    .help("Pick specific bug to spawn")
+                    .accessibilityLabel("Pick specific bug to spawn")
+                } else {
+                    Button {
+                        viewModel.onRequestUpgrade?(.specificBugPicker)
                     } label: {
-                        Color.clear
+                        Image(systemName: "lock.fill")
+                            .font(.system(size: 8.5, weight: .semibold))
+                            .foregroundStyle(.secondary)
                             .frame(width: 26, height: 28)
                             .contentShape(Rectangle())
                     }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.hidden)
-                    .frame(width: 26, height: 28)
+                    .buttonStyle(.plain)
+                    .help("Unlock Pro to pick specific bug types")
+                    .accessibilityLabel("Specific bug picker (Pro)")
                 }
-                .frame(width: 26, height: 28)
-                .help("Pick specific bug to spawn")
-                .accessibilityLabel("Pick specific bug to spawn")
             }
             .frame(maxWidth: .infinity)
             .frame(height: 28)
@@ -426,11 +447,18 @@ struct MenuPopoverView: View {
                     dropdownPill(label: "Area", value: shortSpanName(viewModel.activeTerritorySpan))
                     Menu {
                         ForEach(viewModel.allowedSpansForActiveColony) { span in
+                            let locked = !viewModel.isPro && ProEntitlements.isProTerritory(span)
                             Button {
-                                viewModel.setActiveTerritorySpan(span)
+                                if locked {
+                                    viewModel.onRequestUpgrade?(.fullAndAllWebs)
+                                } else {
+                                    viewModel.setActiveTerritorySpan(span)
+                                }
                             } label: {
                                 if viewModel.activeTerritorySpan == span {
                                     Label(span.displayName, systemImage: "checkmark")
+                                } else if locked {
+                                    Label("\(span.displayName) · Pro", systemImage: "lock.fill")
                                 } else {
                                     Text(span.displayName)
                                 }
@@ -451,11 +479,18 @@ struct MenuPopoverView: View {
                     dropdownPill(label: "Silk", value: viewModel.activeSilkTint.displayName)
                     Menu {
                         ForEach(SilkTint.allCases) { tint in
+                            let locked = !viewModel.isPro && ProEntitlements.isProSilk(tint)
                             Button {
-                                viewModel.setActiveSilkTint(tint)
+                                if locked {
+                                    viewModel.onRequestUpgrade?(.premiumSilk)
+                                } else {
+                                    viewModel.setActiveSilkTint(tint)
+                                }
                             } label: {
                                 if viewModel.activeSilkTint == tint {
                                     Label(tint.displayName, systemImage: "checkmark")
+                                } else if locked {
+                                    Label("\(tint.displayName) · Pro", systemImage: "lock.fill")
                                 } else {
                                     Text(tint.displayName)
                                 }
@@ -631,6 +666,28 @@ struct MenuPopoverView: View {
 
             Spacer()
 
+            if !viewModel.isPro {
+                Button {
+                    viewModel.onRequestUpgrade?(nil)
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 9, weight: .semibold))
+                        Text("Pro")
+                            .font(.system(size: 10.5, weight: .semibold))
+                    }
+                    .foregroundStyle(uiAccent)
+                    .padding(.horizontal, 7)
+                    .frame(height: 19)
+                    .background(
+                        RoundedRectangle(cornerRadius: isLowRes ? 0 : 999, style: .continuous)
+                            .fill(uiAccent.opacity(0.14))
+                    )
+                }
+                .buttonStyle(.plain)
+                .help("Unlock SpiderMac Pro ($2.99 one-time)")
+            }
+
             Button {
                 showingSettings = true
             } label: {
@@ -699,9 +756,14 @@ struct MenuPopoverView: View {
                     HStack(spacing: 6) {
                         ForEach(viewModel.settings.customSpiders) { preset in
                             let isSelected = currentSlot == .custom(preset.id)
+                            let locked = !viewModel.isPro
                             Button {
-                                viewModel.setSlot(.custom(preset.id), at: index)
                                 activePickerSlot = nil
+                                if locked {
+                                    viewModel.onRequestUpgrade?(.customSpiderDeploy)
+                                } else {
+                                    viewModel.setSlot(.custom(preset.id), at: index)
+                                }
                             } label: {
                                 HStack(spacing: 5) {
                                     SpiderMiniIcon(species: preset.behaviorSpecies, custom: preset, lowRes: isLowRes)
@@ -710,6 +772,11 @@ struct MenuPopoverView: View {
                                     Text(preset.name)
                                         .font(.system(size: 11, weight: isSelected ? .semibold : .medium))
                                         .lineLimit(1)
+                                    if locked {
+                                        Image(systemName: "lock.fill")
+                                            .font(.system(size: 8.5, weight: .semibold))
+                                            .foregroundStyle(.secondary)
+                                    }
                                 }
                                 .padding(.horizontal, 8)
                                 .frame(height: 26)
@@ -757,56 +824,77 @@ struct MenuPopoverView: View {
         let isFamilySelected = currentSlot?.resolvedSpecies(in: viewModel.settings.customSpiders) == species
         let previewSlot = (isFamilySelected ? currentSlot : nil) ?? viewModel.preferredSlotBySpecies[species] ?? .builtIn(species)
         let previewCustom = previewSlot.resolvedCustom(in: viewModel.settings.customSpiders)
+        let isLocked = !viewModel.isPro && ProEntitlements.isProSpecies(species)
 
-        return VStack(spacing: 5) {
-            Button {
-                viewModel.setSlot(previewSlot, at: index)
-                activePickerSlot = nil
-            } label: {
-                VStack(spacing: 3) {
-                    SpiderMiniIcon(species: species, custom: previewCustom, lowRes: isLowRes)
-                        .equatable()
-                        .frame(width: 20, height: 20)
-                        .scaleEffect(1.2)
-                    Text(species.displayName)
-                        .font(.system(size: 10.5, weight: isFamilySelected ? .semibold : .medium))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                }
-                .frame(maxWidth: .infinity)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-
-            HStack(spacing: 6) {
-                ForEach(paletteOptions) { opt in
-                    let isSelectedDot = currentSlot == opt.slot || (!isFamilySelected && previewSlot == opt.slot)
-                    Button {
-                        viewModel.setSlot(opt.slot, at: index)
-                        activePickerSlot = nil
-                    } label: {
-                        Circle()
-                            .fill(
-                                LinearGradient(
-                                    colors: [opt.primaryColor, opt.secondaryColor],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
-                            .frame(width: 10, height: 10)
-                            .overlay(
-                                Circle()
-                                    .stroke(isSelectedDot ? Color.accentColor : Color.primary.opacity(0.24), lineWidth: isSelectedDot ? 1.6 : 0.7)
-                                    .padding(-1.5)
-                            )
-                            .frame(width: 14, height: 14)
-                            .contentShape(Rectangle())
+        return ZStack(alignment: .topTrailing) {
+            VStack(spacing: 5) {
+                Button {
+                    activePickerSlot = nil
+                    if isLocked {
+                        viewModel.onRequestUpgrade?(.proSpecies)
+                    } else {
+                        viewModel.setSlot(previewSlot, at: index)
                     }
-                    .buttonStyle(.plain)
-                    .help(opt.name)
-                    .accessibilityLabel(opt.name)
+                } label: {
+                    VStack(spacing: 3) {
+                        SpiderMiniIcon(species: species, custom: previewCustom, lowRes: isLowRes)
+                            .equatable()
+                            .frame(width: 20, height: 20)
+                            .scaleEffect(1.2)
+                        Text(species.displayName)
+                            .font(.system(size: 10.5, weight: isFamilySelected ? .semibold : .medium))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+
+                HStack(spacing: 6) {
+                    ForEach(paletteOptions) { opt in
+                        let isSelectedDot = currentSlot == opt.slot || (!isFamilySelected && previewSlot == opt.slot)
+                        let dotLocked = isLocked || (!viewModel.isPro && ProEntitlements.isProSlot(opt.slot, customSpiders: viewModel.settings.customSpiders))
+                        Button {
+                            activePickerSlot = nil
+                            if dotLocked {
+                                viewModel.onRequestUpgrade?(opt.isUserCustom ? .customSpiderDeploy : .proSpecies)
+                            } else {
+                                viewModel.setSlot(opt.slot, at: index)
+                            }
+                        } label: {
+                            Circle()
+                                .fill(
+                                    LinearGradient(
+                                        colors: [opt.primaryColor, opt.secondaryColor],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    )
+                                )
+                                .frame(width: 10, height: 10)
+                                .overlay(
+                                    Circle()
+                                        .stroke(isSelectedDot ? Color.accentColor : Color.primary.opacity(0.24), lineWidth: isSelectedDot ? 1.6 : 0.7)
+                                        .padding(-1.5)
+                                )
+                                .frame(width: 14, height: 14)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help(isLocked ? "\(opt.name) (Pro)" : opt.name)
+                        .accessibilityLabel(isLocked ? "\(opt.name) (Pro)" : opt.name)
+                    }
+                }
+            }
+            .opacity(isLocked ? 0.68 : 1.0)
+
+            if isLocked {
+                Image(systemName: "lock.fill")
+                    .font(.system(size: 8.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(4)
+                    .allowsHitTesting(false)
             }
         }
         .padding(.vertical, 7)
@@ -855,10 +943,17 @@ struct MenuPopoverView: View {
             // Card 1: Behavior
             VStack(spacing: 4) {
                 HStack(spacing: 6) {
-                    Text("Curiosity")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 54, alignment: .leading)
+                    HStack(spacing: 3) {
+                        Text("Curiosity")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.secondary)
+                        if !viewModel.isPro {
+                            Image(systemName: "lock.fill")
+                                .font(.system(size: 8.5, weight: .semibold))
+                                .foregroundStyle(.tertiary)
+                        }
+                    }
+                    .fixedSize()
                     Text("Shy")
                         .font(.system(size: 9.5))
                         .foregroundStyle(.tertiary)
@@ -867,11 +962,20 @@ struct MenuPopoverView: View {
                         set: { v in viewModel.update(animated: false) { $0.curiosity = v } }
                     ), in: 0.0...1.0)
                     .controlSize(.mini)
+                    .disabled(!viewModel.isPro)
+                    .allowsHitTesting(viewModel.isPro)
+                    .opacity(viewModel.isPro ? 1.0 : 0.45)
                     Text("Nosy")
                         .font(.system(size: 9.5))
                         .foregroundStyle(.tertiary)
                 }
                 .frame(height: 18)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    if !viewModel.isPro {
+                        viewModel.onRequestUpgrade?(.curiosityControl)
+                    }
+                }
 
                 HStack(spacing: 6) {
                     Text("Ambient Bugs")
@@ -935,10 +1039,34 @@ struct MenuPopoverView: View {
                     get: { viewModel.settings.windowEdgeWebbing },
                     set: { v in viewModel.update { $0.windowEdgeWebbing = v } }
                 ))
-                alignedToggle("Stay Where Dropped", isOn: Binding(
-                    get: { viewModel.settings.stayWhereDropped },
-                    set: { v in viewModel.update { $0.stayWhereDropped = v } }
-                ))
+                if viewModel.isPro {
+                    alignedToggle("Stay Where Dropped", isOn: Binding(
+                        get: { viewModel.settings.stayWhereDropped },
+                        set: { v in viewModel.update { $0.stayWhereDropped = v } }
+                    ))
+                } else {
+                    Button {
+                        viewModel.onRequestUpgrade?(.stayWhereDropped)
+                    } label: {
+                        HStack {
+                            Text("Stay Where Dropped")
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            HStack(spacing: 3) {
+                                Image(systemName: "lock.fill")
+                                    .font(.system(size: 8.5, weight: .semibold))
+                                Text("Pro")
+                                    .font(.system(size: 9.5, weight: .semibold))
+                            }
+                            .foregroundStyle(.secondary)
+                        }
+                        .frame(height: 17)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Unlock Pro to build a web wherever you drop a spider")
+                }
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
