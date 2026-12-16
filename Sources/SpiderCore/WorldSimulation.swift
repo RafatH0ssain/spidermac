@@ -539,12 +539,12 @@ public struct WorldSimulation: Sendable {
         }
     }
 
-    public func isCursorOverSpider(_ point: Vec2) -> Bool {
+    public func isCursorOverSpider(_ point: Vec2, extraRadius: Double = 0) -> Bool {
         guard hasSpiders else { return false }
-        let primaryRadius = 26.0 * settings.sizeScale
+        let primaryRadius = 26.0 * settings.sizeScale + extraRadius
         if !spider.isVanished && point.distance(to: spider.position) <= primaryRadius { return true }
         for comp in companions {
-            if !comp.agent.isVanished && point.distance(to: comp.agent.position) <= 26.0 * settings.sizeScale * comp.agent.scaleMultiplier {
+            if !comp.agent.isVanished && point.distance(to: comp.agent.position) <= 26.0 * settings.sizeScale * comp.agent.scaleMultiplier + extraRadius {
                 return true
             }
         }
@@ -641,9 +641,10 @@ public struct WorldSimulation: Sendable {
 
     public mutating func rotateSpider(by radians: Double, near point: Vec2? = nil) {
         guard hasSpiders else { return }
+        let hitRadius = 64.0 * max(0.8, settings.sizeScale)
         if let point {
             for i in companions.indices {
-                if point.distance(to: companions[i].agent.position) <= 32.0 * settings.sizeScale {
+                if point.distance(to: companions[i].agent.position) <= hitRadius {
                     companions[i].agent.heading = Math2D.normalizeAngle(companions[i].agent.heading + radians)
                     companions[i].agent.abdomenAngle = companions[i].agent.heading
                     companions[i].agent.ik.reset(
