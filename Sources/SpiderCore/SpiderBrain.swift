@@ -276,9 +276,13 @@ public struct SpiderAgent: Sendable {
     public mutating func updateDangle(to cursor: Vec2, dt: Double = 1.0 / 60.0) {
         guard case .dangling = activity else { return }
         let safeDt = max(1.0 / 240.0, dt)
-        let instVel = (cursor - position) / safeDt
+        let delta = cursor - position
+        let instVel = delta / safeDt
         velocity = Vec2.lerp(velocity, instVel, t: 0.45)
         position = cursor
+        if delta.lengthSquared > 1e-4 {
+            ik.shiftAllPositions(by: delta)
+        }
         displayPose = nil
         displayPoseClock = 0
     }
