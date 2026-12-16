@@ -73,6 +73,8 @@ public struct SpiderAgent: Sendable {
     private var stalkStationaryTimer: Double = 0
     private var moveStallTimer: Double = 0
     private var lastMoveCheckPos: Vec2 = .zero
+    private var travelOrbitTimer: Double = 0
+    private var bestTargetDist: Double = .greatestFiniteMagnitude
     private var currentOtherSpiders: [Vec2] = []
     private var currentAvoidRadius: Double = 46.0
     private var currentBounds: Rect2 = Rect2(x: 0, y: 0, width: 400, height: 400)
@@ -2027,21 +2029,31 @@ public struct SpiderAgent: Sendable {
             activity = .homing(rest: 0.14, legs: homingLegs)
         }
 
-        // Watchdog: if a traveling spider makes no net progress over 1.2s (even across strideBurst pauses), settle cleanly.
+        // Watchdog: if a traveling spider makes no net progress (stalled OR orbiting in a circle), settle cleanly.
+        let travelTarget: Vec2?
         let isTravelActivity: Bool
         switch activity {
-        case .roaming, .silkPatrol, .webZipping, .investigating, .rappelling:
+        case .roaming(let t), .silkPatrol(let t), .webZipping(let t), .investigating(let t, _):
             isTravelActivity = true
+            travelTarget = t
+        case .rappelling:
+            isTravelActivity = true
+            travelTarget = nil
         case .windowPatrol(let phase):
             if case .pausing = phase { isTravelActivity = false } else { isTravelActivity = true }
+            travelTarget = nil
         case .hunting(_, let wp) where wp <= 0:
             isTravelActivity = true
+            travelTarget = nil
         case .weaving(_, _, .movingToStart), .weaving(_, _, .spinningToEnd):
             isTravelActivity = true
+            travelTarget = nil
         case .menuBarPeeking(_, _, let emerging):
             isTravelActivity = !emerging
+            travelTarget = nil
         default:
             isTravelActivity = false
+            travelTarget = nil
         }
         if isTravelActivity {
             moveStallTimer += dt
@@ -2049,10 +2061,31 @@ public struct SpiderAgent: Sendable {
             if position.distance(to: lastMoveCheckPos) >= 14.0 {
                 moveStallTimer = 0
                 lastMoveCheckPos = position
-            } else if moveStallTimer >= stallLimit {
-                // Truly stalled or oscillating in place — break out cleanly.
+            }
+
+            var isOrbiting = false
+            if let t = travelTarget {
+                let d = position.distance(to: t)
+                if d < bestTargetDist - 12.0 {
+                    bestTargetDist = d
+                    travelOrbitTimer = 0
+                } else {
+                    travelOrbitTimer += dt
+                    if travelOrbitTimer >= (reduceMotion ? 2.4 : 1.7) {
+                        isOrbiting = true
+                    }
+                }
+            } else {
+                travelOrbitTimer = 0
+                bestTargetDist = .greatestFiniteMagnitude
+            }
+
+            if moveStallTimer >= stallLimit || isOrbiting {
+                // Truly stalled or orbiting in a death circle — break out cleanly with staggered cooldown.
                 moveStallTimer = 0
                 lastMoveCheckPos = position
+                travelOrbitTimer = 0
+                bestTargetDist = .greatestFiniteMagnitude
                 webZipLineEnd = nil
                 draglineAnchor = nil
                 weavingEndpoints = nil
@@ -2062,11 +2095,13 @@ public struct SpiderAgent: Sendable {
                 }
                 activity = .perched
                 idleTimer = 0
-                quirkCooldown = 4.0
+                quirkCooldown = 2.6 + Double(agentIndex) * 0.9
             }
         } else {
             moveStallTimer = 0
             lastMoveCheckPos = position
+            travelOrbitTimer = 0
+            bestTargetDist = .greatestFiniteMagnitude
         }
 
         // The abdomen trails the front of the body.
@@ -2220,14 +2255,15 @@ public struct SpiderAgent: Sendable {
         }
 
         // Curious colony-mates occasionally visit a distant neighbor at a polite flanking offset.
-        if !otherSpiders.isEmpty && (settings.species == .jumpingSpider || settings.species == .suitSpider) && roll > 0.76 {
+        if !otherSpiders.isEmpty && socialCooldown <= 0 && (settings.species == .jumpingSpider || settings.species == .suitSpider) && roll > 0.88 {
             if let friend = otherSpiders.max(by: { $0.distanceSquared(to: position) < $1.distanceSquared(to: position) }),
-               position.distance(to: friend) > minSeparation * 2.2 {
+               position.distance(to: friend) > minSeparation * 2.4 {
                 let approachAngle = (position - friend).angle + (agentIndex % 2 == 0 ? 0.55 : -0.55)
-                let visitSpot = bounds.clamped(friend + Vec2.fromAngle(approachAngle, length: minSeparation * 1.25), inset: safeInset)
-                if !isSpotOccupied(visitSpot, by: otherSpiders, radius: minSeparation * 0.85) {
+                let visitSpot = bounds.clamped(friend + Vec2.fromAngle(approachAngle, length: minSeparation * 1.35), inset: safeInset)
+                if !isSpotOccupied(visitSpot, by: otherSpiders, radius: minSeparation * 0.95) {
                     activity = .roaming(target: visitSpot)
                     idleTimer = 0
+                    socialCooldown = 14.0
                     quirkCooldown = 4.8 * perchedTimingFactor
                     return
                 }
@@ -2512,18 +2548,31 @@ public struct SpiderAgent: Sendable {
 
             // If our right side is blocked by a wall/notch, hold the wall lane while the oncoming spider
             // (whose right side is open!) veers inward — prevents both spiders dodging into the same lane.
+            let leftSide = Vec2(x: -rightSide.x, y: -rightSide.y)
             let rightBlocked = isSideBlocked(rightSide)
-            let dodgeSide: Vec2? = rightBlocked ? nil : rightSide
+            let leftBlocked = isSideBlocked(leftSide)
 
-            if let dodgeSide {
-                for other in currentOtherSpiders {
-                    let toOther = other - position
-                    let d = toOther.length
-                    guard d > 0.5 && d < avoidRange else { continue }
-                    let forwardDot = (toOther / d).dot(goalDir)
-                    if forwardDot > -0.1 {
-                        let ramp = Math2D.smoothstep((forwardDot + 0.1) / 0.85)
-                        let proximity = (avoidRange - d) / avoidRange
+            for other in currentOtherSpiders {
+                let toOther = other - position
+                let d = toOther.length
+                guard d > 0.5 && d < avoidRange else { continue }
+                let toOtherUnit = toOther / d
+                let forwardDot = toOtherUnit.dot(goalDir)
+                if forwardDot > -0.1 {
+                    let ramp = Math2D.smoothstep((forwardDot + 0.1) / 0.85)
+                    let proximity = (avoidRange - d) / avoidRange
+                    let sideDot = toOtherUnit.dot(rightSide)
+                    let dodgeSide: Vec2?
+                    if abs(sideDot) > 0.28 {
+                        // Neighbor is clearly to one side: steer away from it to break rotational orbit symmetry.
+                        let away = sideDot > 0 ? leftSide : rightSide
+                        let awayBlocked = sideDot > 0 ? leftBlocked : rightBlocked
+                        dodgeSide = awayBlocked ? nil : away
+                    } else {
+                        // Head-on: consistent right-hand passing rule.
+                        dodgeSide = rightBlocked ? nil : rightSide
+                    }
+                    if let dodgeSide {
                         steer += dodgeSide * (proximity * ramp * 1.45)
                     }
                 }
