@@ -6,7 +6,7 @@ All character limits are verified against Apple's Mac App Store specifications.
 
 ## App Information
 - **App Name** *(30 chars max)*: `SpiderMac` *(fallback if taken: `SpiderMac — Desktop Pet` — 23 chars)*
-- **Subtitle** *(30 chars max)*: `Notch Webs & Desktop Spiders` *(28 chars)*
+- **Subtitle** *(30 chars max)*: `Desktop Spiders & Living Webs` *(29 chars)*
 - **Bundle ID**: `com.spidermac.app`
 - **SKU**: `spidermac-macos-001`
 - **Primary Category**: `Entertainment`
@@ -27,25 +27,25 @@ All character limits are verified against Apple's Mac App Store specifications.
 ---
 
 ## Promotional Text *(170 chars max — editable anytime without an app update)*
-> Physics-driven spiders that weave living silk around your MacBook notch, hunt bugs across your screen, and flip into 16-bit Pixel Mode. Free to try, zero data collected.
+> Physics-driven spiders that weave webs in the corners of your Mac, hunt live bugs across your desktop, and flip into 16-bit Pixel Mode. Free to try, zero data collected.
 *(169 chars)*
 
 ---
 
 ## Keywords *(100 chars max, comma-separated, no spaces after commas)*
 ```
-spider,desktop pet,macbook notch,menu bar,pixel art,screen pet,cobweb,cozy,mac toy,wallpaper,widget
+spider,desktop pet,menu bar,screen pet,cobweb,pixel art,cozy,mac toy,wallpaper,widget,jumping spider
 ```
-*(99 chars)*
+*(100 chars)*
 
 ---
 
 ## Description
 ```
-Meet SpiderMac — a lightweight, native macOS desktop pet where realistic 8-leg spiders weave physics-driven silk webs around your MacBook notch, patrol your window titlebars, and hunt live bugs across your screen.
+Meet SpiderMac — a lightweight, native macOS desktop pet where realistic 8-leg spiders weave physics-driven silk webs in the corners of your screen, patrol your window titlebars, and hunt live bugs across your desktop.
 
 BUILT FOR MACOS
-• MacBook Notch Webs: Webs anchor flush to the top of your screen and organically cradle around the MacBook camera notch — or tuck neatly into any corner.
+• Corner & Edge Webs: Anchor organic webs in any corner of your screen, stretch them along the top edge (automatically cradling the MacBook notch if you have one), or span multiple displays.
 • Real Verlet Silk Physics: Brush your cursor through the web to pluck vibrations, swipe fast to tear strands, and watch spiders sprint out to repair their silk.
 • Window-Edge Patrol: Spiders occasionally rappel down from their web to walk along the top titlebar of your active app window, then climb right back up.
 • 16-Bit Low-Res Pixel Mode: Flip a single switch to transform every spider, web, bug, and effect into crisp retro pixel art.
@@ -77,7 +77,7 @@ SPIDERMAC PRO ($2.99 ONE-TIME UNLOCK — FAMILY SHARING INCLUDED)
 ```
 Initial Mac App Store release:
 • 6 spider species (18 curated variants & unique powers)
-• MacBook notch-cradling Verlet physics webs & Window-Edge Patrol
+• Corner & edge Verlet-physics webs (with automatic MacBook notch support) & Window-Edge Patrol
 • 16-Bit Low-Res Pixel Mode for every spider, web, and bug
 • Dual Colonies, Spider Studio customizer, and 10 interactive bug species
 • Optional $2.99 one-time Pro unlock with Family Sharing
