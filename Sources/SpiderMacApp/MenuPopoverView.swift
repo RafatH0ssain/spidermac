@@ -14,11 +14,10 @@ struct MenuPopoverView: View {
     private let menuHeight: CGFloat = 414
 
     private var isLowRes: Bool { viewModel.settings.lowResMode }
-    private var uiCornerRadius: CGFloat { isLowRes ? 0 : 10 }
-    private var uiInnerRadius: CGFloat { isLowRes ? 0 : 8 }
-    private var uiPillRadius: CGFloat { isLowRes ? 0 : 5 }
-    private var uiAccent: Color { isLowRes ? Color(red: 0.24, green: 0.90, blue: 0.56) : Color.accentColor }
-    private var uiFontDesign: Font.Design { isLowRes ? .monospaced : .default }
+    private let uiCornerRadius: CGFloat = 10
+    private let uiInnerRadius: CGFloat = 8
+    private let uiPillRadius: CGFloat = 5
+    private var uiAccent: Color { Color.accentColor }
 
     var body: some View {
         ZStack {
@@ -32,18 +31,6 @@ struct MenuPopoverView: View {
         }
         .animation(.easeOut(duration: 0.16), value: showingSettings)
         .frame(width: menuWidth, height: menuHeight)
-        .overlay(alignment: .topLeading) { if isLowRes { pixelCornerTick } }
-        .overlay(alignment: .topTrailing) { if isLowRes { pixelCornerTick } }
-        .overlay(alignment: .bottomLeading) { if isLowRes { pixelCornerTick } }
-        .overlay(alignment: .bottomTrailing) { if isLowRes { pixelCornerTick } }
-        .overlay {
-            if isLowRes {
-                Rectangle()
-                    .stroke(Color.primary.opacity(0.22), lineWidth: 1.5)
-                    .allowsHitTesting(false)
-            }
-        }
-        .fontDesign(uiFontDesign)
         .onAppear {
             launchAtLogin = MacOSSystemBridge.isLaunchAtLoginEnabled
             bugIntervalText = "\(Int(viewModel.settings.ambientBugInterval.rounded()))"
@@ -220,7 +207,7 @@ struct MenuPopoverView: View {
                     )
                     .overlay(
                         RoundedRectangle(cornerRadius: uiInnerRadius, style: .continuous)
-                            .stroke(isPicking ? uiAccent : Color.primary.opacity(isLowRes ? 0.16 : 0.08), lineWidth: isPicking ? 1.4 : (isLowRes ? 1.0 : 0.7))
+                            .stroke(isPicking ? uiAccent : Color.primary.opacity(0.08), lineWidth: isPicking ? 1.4 : 0.7)
                     )
                     .contentShape(Rectangle())
                 } else {
@@ -242,7 +229,7 @@ struct MenuPopoverView: View {
                         RoundedRectangle(cornerRadius: uiInnerRadius, style: .continuous)
                             .strokeBorder(
                                 isPicking ? uiAccent : Color.primary.opacity(0.20),
-                                style: StrokeStyle(lineWidth: isPicking ? 1.4 : 1, dash: (isPicking || isLowRes) ? [] : [3, 3])
+                                style: StrokeStyle(lineWidth: isPicking ? 1.4 : 1, dash: isPicking ? [] : [3, 3])
                             )
                     )
                     .contentShape(Rectangle())
@@ -529,25 +516,15 @@ struct MenuPopoverView: View {
 
             // Size slider + live readout
             HStack(spacing: 8) {
-                Text(isLowRes ? "SIZE" : "Size")
-                    .font(.system(size: isLowRes ? 10 : 11.5))
+                Text("Size")
+                    .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
                     .frame(width: 46, alignment: .leading)
-                if isLowRes {
-                    pixelSegmentedSlider(
-                        value: Binding(
-                            get: { viewModel.settings.sizeScale },
-                            set: { v in viewModel.update(animated: false) { $0.sizeScale = v } }
-                        ),
-                        range: 0.5...1.5
-                    )
-                } else {
-                    Slider(value: Binding(
-                        get: { viewModel.settings.sizeScale },
-                        set: { v in viewModel.update(animated: false) { $0.sizeScale = v } }
-                    ), in: 0.5...1.5)
-                    .controlSize(.mini)
-                }
+                Slider(value: Binding(
+                    get: { viewModel.settings.sizeScale },
+                    set: { v in viewModel.update(animated: false) { $0.sizeScale = v } }
+                ), in: 0.5...1.5)
+                .controlSize(.mini)
                 Text(String(format: "%.1f×", viewModel.settings.sizeScale))
                     .font(.system(size: 10.5).monospacedDigit())
                     .foregroundStyle(.tertiary)
@@ -556,25 +533,15 @@ struct MenuPopoverView: View {
 
             // Opacity slider + live readout
             HStack(spacing: 8) {
-                Text(isLowRes ? "OPAC" : "Opacity")
-                    .font(.system(size: isLowRes ? 10 : 11.5))
+                Text("Opacity")
+                    .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
                     .frame(width: 46, alignment: .leading)
-                if isLowRes {
-                    pixelSegmentedSlider(
-                        value: Binding(
-                            get: { viewModel.settings.webOpacity },
-                            set: { v in viewModel.update(animated: false) { $0.webOpacity = v } }
-                        ),
-                        range: 0.15...1.0
-                    )
-                } else {
-                    Slider(value: Binding(
-                        get: { viewModel.settings.webOpacity },
-                        set: { v in viewModel.update(animated: false) { $0.webOpacity = v } }
-                    ), in: 0.15...1.0)
-                    .controlSize(.mini)
-                }
+                Slider(value: Binding(
+                    get: { viewModel.settings.webOpacity },
+                    set: { v in viewModel.update(animated: false) { $0.webOpacity = v } }
+                ), in: 0.15...1.0)
+                .controlSize(.mini)
                 Text("\(Int((viewModel.settings.webOpacity * 100).rounded()))%")
                     .font(.system(size: 10.5).monospacedDigit())
                     .foregroundStyle(.tertiary)
@@ -589,16 +556,16 @@ struct MenuPopoverView: View {
                     Image(systemName: "square.grid.3x3.fill")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(isLowRes ? uiAccent : .secondary)
-                    Text(isLowRes ? "LOW-RES PIXEL MODE" : "Low-Res Pixel Mode")
-                        .font(.system(size: isLowRes ? 10 : 11, weight: .semibold))
-                        .foregroundStyle(isLowRes ? uiAccent : .primary)
+                    Text("Low-Res Pixel Mode")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.primary)
                     Spacer()
                     ZStack(alignment: isLowRes ? .trailing : .leading) {
-                        RoundedRectangle(cornerRadius: isLowRes ? 0 : 7, style: .continuous)
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
                             .fill(isLowRes ? uiAccent : Color.primary.opacity(0.16))
                             .frame(width: 28, height: 14)
-                        RoundedRectangle(cornerRadius: isLowRes ? 0 : 5, style: .continuous)
-                            .fill(isLowRes ? Color.black.opacity(0.85) : Color.white)
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .fill(Color.white)
                             .frame(width: 10, height: 10)
                             .padding(2)
                     }
@@ -611,12 +578,12 @@ struct MenuPopoverView: View {
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: uiPillRadius, style: .continuous)
-                        .stroke(isLowRes ? uiAccent.opacity(0.85) : Color.primary.opacity(0.08), lineWidth: isLowRes ? 1.1 : 0.7)
+                        .stroke(isLowRes ? uiAccent.opacity(0.55) : Color.primary.opacity(0.08), lineWidth: 0.7)
                 )
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("Toggle retro voxel spiders, pixel webs, 16-bit bugs & pixel UI")
+            .help("Toggle retro pixel spiders, webs, bugs & effects")
         .accessibilityLabel("Low-Res Mode")
         }
         .padding(10)
@@ -673,7 +640,7 @@ struct MenuPopoverView: View {
                     .padding(.horizontal, 7)
                     .frame(height: 19)
                     .background(
-                        RoundedRectangle(cornerRadius: isLowRes ? 0 : 999, style: .continuous)
+                        RoundedRectangle(cornerRadius: 999, style: .continuous)
                             .fill(uiAccent.opacity(0.14))
                     )
                 }
@@ -1196,10 +1163,10 @@ struct MenuPopoverView: View {
 
     private var bentoCardBackground: some View {
         RoundedRectangle(cornerRadius: uiCornerRadius, style: .continuous)
-            .fill(Color.primary.opacity(isLowRes ? 0.065 : 0.045))
+            .fill(Color.primary.opacity(0.045))
             .overlay(
                 RoundedRectangle(cornerRadius: uiCornerRadius, style: .continuous)
-                    .stroke(Color.primary.opacity(isLowRes ? 0.18 : 0.08), lineWidth: isLowRes ? 1.2 : 0.7)
+                    .stroke(Color.primary.opacity(0.08), lineWidth: 0.7)
             )
     }
 
