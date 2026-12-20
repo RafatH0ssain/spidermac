@@ -1595,43 +1595,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     // MARK: - Menu bar icon
 
     /// M1 · Descending Drop template icon hanging cleanly from the top edge of the macOS menu bar.
+    /// I2c · Wide-Legged Minimal 18x18 template spider icon for the macOS menu bar.
     private func makeMenuBarSpiderIcon() -> NSImage {
         let size = NSSize(width: 18, height: 18)
         let image = NSImage(size: size, flipped: false) { _ in
-            NSColor.black.setStroke()
-            NSColor.black.setFill()
+            guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
+            let color = NSColor.black.cgColor
+            ctx.saveGState()
+            ctx.setFillColor(color)
+            ctx.setStrokeColor(color)
+            ctx.setLineCap(.round)
+            ctx.setLineJoin(.round)
+            ctx.setLineWidth(1.22)
 
-            let thread = NSBezierPath()
-            thread.lineWidth = 1.15
-            thread.lineCapStyle = .round
-            thread.move(to: NSPoint(x: 9, y: 18))
-            thread.line(to: NSPoint(x: 9, y: 11.5))
-            thread.stroke()
-
-            let abd = NSBezierPath(ovalIn: NSRect(x: 6.2, y: 6.2, width: 5.6, height: 6.0))
-            abd.fill()
-            let head = NSBezierPath(ovalIn: NSRect(x: 7.0, y: 3.3, width: 4.0, height: 3.8))
-            head.fill()
-
-            let legs = NSBezierPath()
-            legs.lineWidth = 1.2
-            legs.lineCapStyle = .round
-            legs.lineJoinStyle = .round
-
-            let pairs: [(CGFloat, CGFloat, CGFloat, CGFloat, CGFloat)] = [
-                (9.0, 4.5, 11.8, 6.2, 13.8),
-                (7.6, 5.8, 8.6, 7.6, 7.0),
-                (6.0, 5.6, 5.0, 7.4, 3.0),
-                (4.8, 4.0, 2.2, 5.4, 0.8)
+            let legs: [(CGPoint, CGPoint, CGPoint)] = [
+                (CGPoint(x: 8.2, y: 11.0), CGPoint(x: 4.4, y: 15.8), CGPoint(x: 1.8, y: 14.6)),
+                (CGPoint(x: 7.9, y: 10.4), CGPoint(x: 2.6, y: 12.2), CGPoint(x: 1.0, y: 9.2)),
+                (CGPoint(x: 7.9, y: 9.8),  CGPoint(x: 2.6, y: 7.4),  CGPoint(x: 1.2, y: 4.2)),
+                (CGPoint(x: 8.2, y: 9.2),  CGPoint(x: 4.4, y: 4.0),  CGPoint(x: 2.6, y: 1.4))
             ]
-            for s in [-1.0 as CGFloat, 1.0 as CGFloat] {
-                for (hy, kx, ky, fx, fy) in pairs {
-                    legs.move(to: NSPoint(x: 9 + s * 2.0, y: hy))
-                    legs.line(to: NSPoint(x: 9 + s * kx, y: ky))
-                    legs.line(to: NSPoint(x: 9 + s * fx, y: fy))
+            for (h, k, f) in legs {
+                for side in [-1.0 as CGFloat, 1.0 as CGFloat] {
+                    let m: (CGPoint) -> CGPoint = { p in CGPoint(x: 9.0 + (p.x - 9.0) * side, y: p.y) }
+                    ctx.beginPath()
+                    ctx.move(to: m(h))
+                    ctx.addLine(to: m(k))
+                    ctx.addLine(to: m(f))
+                    ctx.strokePath()
                 }
             }
-            legs.stroke()
+
+            // Compact cephalothorax + tapered teardrop abdomen
+            ctx.fillEllipse(in: CGRect(x: 7.5, y: 9.5, width: 3.0, height: 3.0))
+            let abd = CGMutablePath()
+            abd.move(to: CGPoint(x: 9.0, y: 9.1))
+            abd.addCurve(to: CGPoint(x: 9.0, y: 2.4), control1: CGPoint(x: 5.5, y: 8.2), control2: CGPoint(x: 6.2, y: 3.4))
+            abd.addCurve(to: CGPoint(x: 9.0, y: 9.1), control1: CGPoint(x: 11.8, y: 3.4), control2: CGPoint(x: 12.5, y: 8.2))
+            abd.closeSubpath()
+            ctx.addPath(abd)
+            ctx.fillPath()
+            ctx.restoreGState()
             return true
         }
         image.isTemplate = true
