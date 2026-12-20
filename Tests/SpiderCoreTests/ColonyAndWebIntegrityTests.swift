@@ -285,7 +285,9 @@ final class ColonyAndWebIntegrityTests: XCTestCase {
         }
         // Interrupt via Stay Where Dropped on a much smaller floating web and step weaving again.
         sim.settleWebAtDropPoint(Vec2(x: 200, y: 200), newBounds: Rect2(x: 0, y: 0, width: 400, height: 400))
+        XCTAssertNotNil(sim.floatingWebCenter)
         sim.setWebFill(0.0)
+        XCTAssertNotNil(sim.floatingWebCenter, "Changing web fill % after Stay Where Dropped must keep the circular floating web")
         for _ in 0..<180 {
             sim.step(dt: 1.0 / 60.0)
         }
@@ -301,7 +303,7 @@ final class ColonyAndWebIntegrityTests: XCTestCase {
             ambientBugsEnabled: false
         )
         settings.activeRoster = [.builtIn(.jumpingSpider), .builtIn(.jumpingSpider), .builtIn(.jumpingSpider)]
-        var sim = WorldSimulation(bounds: bounds, settings: settings, prebuildWebFraction: 0.75)
+        var sim = WorldSimulation(bounds: bounds, settings: settings, prebuildWebFraction: 1.0)
 
         // Force all 3 jumping spiders into a tight triangle near the hub to provoke circling.
         let hub = sim.web.hubPosition
