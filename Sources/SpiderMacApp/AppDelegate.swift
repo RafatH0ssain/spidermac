@@ -1048,9 +1048,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private func setupMenuBarItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = item.button {
-            button.image = primaryColony.simulation.settings.lowResMode
-                ? makePixelMenuBarSpiderIcon()
-                : makeMenuBarSpiderIcon()
+            button.image = makeMenuBarSpiderIcon()
             button.image?.isTemplate = true
             button.action = #selector(togglePopover(_:))
             button.target = self
@@ -1062,7 +1060,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     private func updateMenuBarIcon(lowRes: Bool) {
         guard let button = statusItem?.button else { return }
-        button.image = lowRes ? makePixelMenuBarSpiderIcon() : makeMenuBarSpiderIcon()
+        button.image = makeMenuBarSpiderIcon()
         button.image?.isTemplate = true
     }
 
