@@ -243,6 +243,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     ) -> NSRect? {
         guard let targetScreen = screen(forDisplayIndex: displayIndex) else { return nil }
         let vf = targetScreen.visibleFrame
+        // For top-anchored webs, extend all the way to the physical top edge (screen.frame.maxY)
+        // so webs reach the top of notched MacBook displays and cradle cleanly around the camera notch.
+        let topEdgeY = targetScreen.frame.maxY
 
         switch settings.territorySpan {
         case .corner:
@@ -250,19 +253,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             let maxH = clamping.clampHeight ? min(400.0, vf.height * 0.46) : 400.0
             let size = min(min(maxW, maxH), min(vf.width, vf.height) * 0.65)
             let x = settings.homeCorner.isLeft ? vf.minX : (vf.maxX - size)
-            let y = settings.homeCorner.isTop ? (vf.maxY - size) : vf.minY
+            let y = settings.homeCorner.isTop ? (topEdgeY - size) : vf.minY
             return NSRect(x: x, y: y, width: size, height: size)
 
         case .halfTop:
             let w = vf.width * (clamping.clampWidth ? 0.48 : 0.54)
             let h = min(380.0, vf.height * (clamping.clampHeight ? 0.46 : 0.52))
             let x = settings.homeCorner.isLeft ? vf.minX : (vf.maxX - w)
-            let y = settings.homeCorner.isTop ? (vf.maxY - h) : vf.minY
+            let y = settings.homeCorner.isTop ? (topEdgeY - h) : vf.minY
             return NSRect(x: x, y: y, width: w, height: h)
 
         case .fullTop:
             let h = min(380.0, vf.height * 0.52)
-            let y = settings.homeCorner.isTop ? (vf.maxY - h) : vf.minY
+            let y = settings.homeCorner.isTop ? (topEdgeY - h) : vf.minY
             return NSRect(x: vf.minX, y: y, width: vf.width, height: h)
 
         case .allMonitors:
@@ -278,7 +281,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             }
             let bandH = min(380.0, minHeight * 0.52)
             let primaryVF = screens[0].visibleFrame
-            let y = settings.homeCorner.isTop ? (primaryVF.maxY - bandH) : primaryVF.minY
+            let y = settings.homeCorner.isTop ? (screens[0].frame.maxY - bandH) : primaryVF.minY
             return NSRect(x: minX, y: y, width: maxX - minX, height: bandH)
         }
     }

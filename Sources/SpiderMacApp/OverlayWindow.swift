@@ -30,6 +30,11 @@ final class OverlayWindow: NSPanel {
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+
+    // Allow top-anchored overlays to extend up to screen.frame.maxY alongside the MacBook notch.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        frameRect
+    }
 }
 
 final class SpiderCanvasView: NSView {
