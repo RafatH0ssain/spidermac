@@ -6,6 +6,8 @@ public struct WorldSimulation: Sendable {
     public var notchRect: Rect2? = nil
     /// Top titlebar edge of the frontmost app window in overlay coordinates, for Window-Edge Patrol.
     public var activeWindowTopEdge: (minX: Double, maxX: Double, y: Double)? = nil
+    /// Non-nil when the web was settled at a drop point via Stay Where Dropped (keeps circular floating web on fill/regen).
+    public private(set) var floatingWebCenter: Vec2? = nil
     public var settings: SpiderSettings
     /// Mirrors the macOS Reduce Motion setting. Not saved.
     public var reduceMotion: Bool = false
@@ -272,6 +274,7 @@ public struct WorldSimulation: Sendable {
         guard (newBounds != bounds || newNotch != notchRect), newBounds.width > 80, newBounds.height > 80 else { return }
         bounds = newBounds
         notchRect = newNotch
+        floatingWebCenter = nil
         rebuildWeb(prebuildFraction: 0.75)
     }
 
@@ -296,6 +299,7 @@ public struct WorldSimulation: Sendable {
             synced.customSpiders != settings.customSpiders
         settings = synced
         if needsLayoutRebuild {
+            floatingWebCenter = nil
             rebuildWeb(prebuildFraction: spanChanged ? 1.0 : 0.75)
         } else {
             if rosterChanged || speciesChanged {
@@ -387,15 +391,25 @@ public struct WorldSimulation: Sendable {
 
     public mutating func rebuildWeb(prebuildFraction: Double = 0.0) {
         bugs.releaseTrappedBugs()
-        web.generateLayout(
-            in: bounds,
-            corner: settings.homeCorner,
-            territorySpan: settings.territorySpan,
-            species: settings.species,
-            sizeScale: settings.sizeScale,
-            prebuildFraction: prebuildFraction,
-            notchRect: notchRect
-        )
+        if let center = floatingWebCenter {
+            web.generateFloatingWeb(
+                in: bounds,
+                center: center,
+                species: settings.species,
+                sizeScale: settings.sizeScale,
+                prebuildFraction: prebuildFraction
+            )
+        } else {
+            web.generateLayout(
+                in: bounds,
+                corner: settings.homeCorner,
+                territorySpan: settings.territorySpan,
+                species: settings.species,
+                sizeScale: settings.sizeScale,
+                prebuildFraction: prebuildFraction,
+                notchRect: notchRect
+            )
+        }
         let heading = settings.homeCorner.inwardDiagonal.angle
         spider = SpiderAgent(position: web.hubPosition, heading: heading, agentIndex: 0)
         spider.ik.reset(
@@ -438,6 +452,9 @@ public struct WorldSimulation: Sendable {
             cursorPosition += delta
             prevCursorPosition += delta
             lastSteppedCursorPosition += delta
+        }
+        if let center = floatingWebCenter {
+            floatingWebCenter = center + delta
         }
         if let src = cursorRadiationSource {
             cursorRadiationSource = src + delta
@@ -485,6 +502,7 @@ public struct WorldSimulation: Sendable {
     /// Builds a web where the spider was dropped (Stay Where Dropped).
     public mutating func settleWebAtDropPoint(_ point: Vec2, newBounds: Rect2) {
         bounds = newBounds
+        floatingWebCenter = point
         bugs.releaseTrappedBugs()
         web.generateFloatingWeb(
             in: newBounds,
