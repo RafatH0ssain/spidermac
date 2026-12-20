@@ -64,7 +64,7 @@ final class ProUpgradeWindowController: NSObject, NSWindowDelegate {
     }
 }
 
-private struct ProUpgradeView: View {
+struct ProUpgradeView: View {
     @ObservedObject var storeManager: ProStoreManager
     let highlightedFeature: ProFeature?
     let onDismiss: () -> Void

@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SpiderMac — Desktop Spiders &amp; Notch Webs for macOS</title>
+  <meta name="description" content="Realistic physics-driven spiders that weave webs around your MacBook notch, hunt bugs, and flip into 16-bit Pixel Mode. Pure Swift, lightweight, zero data collected." />
+  <style>
+    :root {
+      --bg: #0b0c10;
+      --surface: #14161c;
+      --surface-2: #1c1f27;
+      --border: rgba(255, 255, 255, 0.09);
+      --text: #f3f5f8;
+      --muted: #9aa3b2;
+      --accent: #3b82f6;
+      --accent-soft: rgba(59, 130, 246, 0.14);
+      --green: #34d399;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", sans-serif;
+      background: radial-gradient(1200px 600px at 50% -10%, rgba(59, 130, 246, 0.14), transparent 60%), var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .container { max-width: 960px; margin: 0 auto; padding: 0 24px; }
+
+    /* Nav */
+    header {
+      border-bottom: 1px solid var(--border);
+      backdrop-filter: blur(16px);
+      position: sticky;
+      top: 0;
+      background: rgba(11, 12, 16, 0.78);
+      z-index: 10;
+    }
+    .nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 60px;
+    }
+    .brand {
+      font-weight: 700;
+      font-size: 17px;
+      letter-spacing: -0.02em;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .nav-links { display: flex; gap: 22px; font-size: 14px; }
+    .nav-links a { color: var(--muted); }
+    .nav-links a:hover { color: var(--text); text-decoration: none; }
+
+    /* Hero */
+    .hero { text-align: center; padding: 84px 0 60px; }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      font-size: 13px;
+      color: var(--muted);
+      margin-bottom: 22px;
+    }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); }
+    h1 {
+      font-size: clamp(36px, 6vw, 56px);
+      font-weight: 750;
+      letter-spacing: -0.035em;
+      line-height: 1.08;
+      margin-bottom: 18px;
+    }
+    .subtitle {
+      font-size: 18px;
+      color: var(--muted);
+      max-width: 620px;
+      margin: 0 auto 32px;
+    }
+    .cta-row { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 12px 24px;
+      border-radius: 12px;
+      font-weight: 600;
+      font-size: 15px;
+      transition: transform 0.15s ease, opacity 0.15s ease;
+    }
+    .btn:hover { text-decoration: none; transform: translateY(-1px); }
+    .btn-primary { background: #fff; color: #0b0c10; }
+    .btn-secondary { background: var(--surface); color: var(--text); border: 1px solid var(--border); }
+    .meta-note { margin-top: 14px; font-size: 13px; color: var(--muted); }
+
+    /* Feature Grid */
+    section { padding: 48px 0; }
+    h2 {
+      font-size: 28px;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      margin-bottom: 24px;
+      text-align: center;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 16px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 22px;
+    }
+    .card h3 { font-size: 16px; font-weight: 650; margin-bottom: 8px; }
+    .card p { font-size: 14px; color: var(--muted); }
+
+    /* Pricing */
+    .pricing-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+      gap: 18px;
+      max-width: 720px;
+      margin: 0 auto;
+    }
+    .price-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 26px;
+    }
+    .price-card.pro {
+      border-color: rgba(59, 130, 246, 0.45);
+      background: linear-gradient(180deg, rgba(59, 130, 246, 0.08), var(--surface) 45%);
+    }
+    .price-tag { font-size: 32px; font-weight: 750; letter-spacing: -0.03em; margin: 8px 0 4px; }
+    .price-sub { font-size: 13px; color: var(--muted); margin-bottom: 18px; }
+    ul.check { list-style: none; display: grid; gap: 8px; font-size: 14px; color: var(--muted); }
+    ul.check li::before { content: "✓ "; color: var(--green); font-weight: 700; }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 36px 0 48px;
+      margin-top: 40px;
+      text-align: center;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .footer-links { display: flex; justify-content: center; gap: 20px; margin-bottom: 12px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container nav">
+      <a class="brand" href="index.html">SpiderMac</a>
+      <nav class="nav-links">
+        <a href="#features">Features</a>
+        <a href="#pricing">Free vs. Pro</a>
+        <a href="support.html">Support</a>
+        <a href="privacy.html">Privacy</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <div class="pill"><span class="dot"></span>Native Swift for macOS 14+ · Zero Data Collected</div>
+      <h1>Physics-driven spiders<br />for your MacBook notch.</h1>
+      <p class="subtitle">
+        Weave living Verlet-physics silk around your camera notch, watch 8-leg IK spiders hunt bugs across your screen, and flip into 16-bit Pixel Mode anytime.
+      </p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="#pricing">Download Free on Mac App Store</a>
+        <a class="btn btn-secondary" href="support.html">FAQ &amp; Support</a>
+      </div>
+      <p class="meta-note">macOS 14 Sonoma or later · Apple Silicon &amp; Intel · Free with optional $2.99 one-time Pro unlock</p>
+    </section>
+
+    <section id="features">
+      <h2>Built like a native Mac toy, not a bloated widget.</h2>
+      <div class="grid">
+        <div class="card">
+          <h3>MacBook Notch Webs</h3>
+          <p>Webs anchor flush to the top of your screen and organically cradle around the MacBook camera notch — or tuck neatly into any corner.</p>
+        </div>
+        <div class="card">
+          <h3>Real Verlet Silk Physics</h3>
+          <p>Brush your cursor through silk to pluck vibrations, swipe fast to tear strands, and watch spiders sprint out to repair their web.</p>
+        </div>
+        <div class="card">
+          <h3>18 Unique Spiders &amp; Powers</h3>
+          <p>Black Widow, Jumping Spider, Ink, Bioluminescent, Origami, and Robot spiders — each with distinct hunting rituals, leaps, cloaking, or phase-warp teleports.</p>
+        </div>
+        <div class="card">
+          <h3>16-Bit Low-Res Pixel Mode</h3>
+          <p>Flip the switch to transform every spider, web, bug, and particle effect into crisp retro pixel art at under 0.5 ms per frame.</p>
+        </div>
+        <div class="card">
+          <h3>Window-Edge Patrol</h3>
+          <p>Spiders occasionally rappel down from their web to walk along the top titlebar of your active app window, then climb right back up.</p>
+        </div>
+        <div class="card">
+          <h3>Ultra-Light &amp; Private</h3>
+          <p>Pure Swift &amp; CoreGraphics with auto-hide for fullscreen apps and screen sharing. Zero analytics, zero tracking, zero network calls.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="pricing">
+      <h2>Free to enjoy. $2.99 once for everything.</h2>
+      <div class="pricing-grid">
+        <div class="price-card">
+          <h3>SpiderMac Free</h3>
+          <div class="price-tag">$0</div>
+          <div class="price-sub">No ads, no account, no time limit</div>
+          <ul class="check">
+            <li>Black Widow &amp; Jumping Spider (6 color variants)</li>
+            <li>Normal &amp; 16-Bit Low-Res Pixel Mode</li>
+            <li>Corner &amp; Half-Screen webs + Natural silk</li>
+            <li>Random bug spawner &amp; custom ambient interval</li>
+            <li>Window-Edge Patrol, Drag Dangle &amp; Trackpad Haptics</li>
+            <li>Auto-Hide Fullscreen &amp; Screen Share</li>
+            <li>Full Spider Studio editor &amp; live preview</li>
+          </ul>
+        </div>
+        <div class="price-card pro">
+          <h3>SpiderMac Pro</h3>
+          <div class="price-tag">$2.99</div>
+          <div class="price-sub">One-time purchase · No subscription · Family Sharing</div>
+          <ul class="check">
+            <li>12 Pro spiders &amp; powers (Ink, Bioluminescent, Origami, Robot)</li>
+            <li>Dual Colonies across corners or multiple displays</li>
+            <li>Full-Top (Notch) &amp; All-Displays spanning webs</li>
+            <li>Dewdrop, Cobweb &amp; Gossamer silk styles</li>
+            <li>Deploy custom Spider Studio creations to your desktop</li>
+            <li>Specific bug picker (10 species), Curiosity slider &amp; Stay Where Dropped</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container">
+      <div class="footer-links">
+        <a href="privacy.html">Privacy Policy</a>
+        <a href="support.html">Support</a>
+      </div>
+      <p>Copyright &copy; 2026 SpiderMac. All rights reserved.</p>
+    </div>
+  </footer>
+</body>
+</html>

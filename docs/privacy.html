@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Privacy Policy — SpiderMac</title>
+  <style>
+    :root { --bg: #0b0c10; --surface: #14161c; --border: rgba(255,255,255,0.09); --text: #f3f5f8; --muted: #9aa3b2; --accent: #3b82f6; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif; background: var(--bg); color: var(--text); line-height: 1.65; }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .container { max-width: 720px; margin: 0 auto; padding: 48px 24px 80px; }
+    .back { font-size: 14px; color: var(--muted); display: inline-block; margin-bottom: 24px; }
+    h1 { font-size: 32px; font-weight: 750; letter-spacing: -0.03em; margin-bottom: 8px; }
+    .updated { font-size: 13px; color: var(--muted); margin-bottom: 32px; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 26px; display: grid; gap: 20px; }
+    h2 { font-size: 17px; font-weight: 650; margin-bottom: 6px; }
+    p { font-size: 14.5px; color: var(--muted); }
+    strong { color: var(--text); }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <a class="back" href="index.html">&larr; Back to SpiderMac</a>
+    <h1>Privacy Policy</h1>
+    <p class="updated">Effective Date: December 2026</p>
+
+    <div class="card">
+      <div>
+        <h2>1. Zero Data Collection</h2>
+        <p>
+          <strong>SpiderMac does not collect, store, share, or transmit any personal data.</strong>
+          The app contains no third-party analytics, no advertising SDKs, no crash-reporting beacons, and makes no outbound network requests of its own.
+        </p>
+      </div>
+
+      <div>
+        <h2>2. Local Preferences Only</h2>
+        <p>
+          Your settings (chosen spider species, web layout, size, opacity, and custom Spider Studio presets) are stored exclusively on your Mac using macOS <code>UserDefaults</code>. Exporting or importing custom spider presets only accesses files you explicitly choose through the standard macOS Open/Save dialog.
+        </p>
+      </div>
+
+      <div>
+        <h2>3. Window Bounds &amp; Screen-Share Auto-Hide</h2>
+        <p>
+          SpiderMac reads on-screen window geometry via macOS <code>CGWindowListCopyWindowInfo</code> solely on-device to detect the top edge of your active window (for optional Window-Edge Patrol) and to automatically hide overlays during fullscreen apps or screen sharing. <strong>No window contents, screenshots, keystrokes, or personal information are ever captured or recorded.</strong>
+        </p>
+      </div>
+
+      <div>
+        <h2>4. In-App Purchases</h2>
+        <p>
+          Optional one-time SpiderMac Pro purchases are processed entirely by Apple through StoreKit 2 and the Mac App Store. We never receive or store your payment information or Apple ID.
+        </p>
+      </div>
+
+      <div>
+        <h2>5. Contact</h2>
+        <p>
+          If you have any questions about this privacy policy, please visit our <a href="support.html">Support page</a>.
+        </p>
+      </div>
+    </div>
+  </main>
+</body>
+</html>
