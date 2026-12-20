@@ -20,7 +20,9 @@ final class ProStoreManager: ObservableObject {
     private let previewProOverride: Bool
 
     init() {
-        #if DEBUG
+        #if SPIDERMAC_LOCAL_PRO
+        self.previewProOverride = true
+        #elseif DEBUG
         self.previewProOverride = (ProcessInfo.processInfo.environment["SPIDERMAC_PREVIEW_PRO"] == "1")
         #else
         self.previewProOverride = false
