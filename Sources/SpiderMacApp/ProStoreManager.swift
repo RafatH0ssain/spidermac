@@ -6,14 +6,13 @@ import SpiderCore
 @MainActor
 final class ProStoreManager: ObservableObject {
     @Published private(set) var isPro: Bool = false
-    @Published private(set) var displayPrice: String = ProEntitlements.fallbackDisplayPrice
+    /// Nil until the App Store answers, so the wrong price or currency is never shown.
+    @Published private(set) var displayPrice: String?
     @Published private(set) var isPurchasing: Bool = false
     @Published private(set) var isRestoring: Bool = false
     @Published var statusMessage: String? = nil
 
     var onEntitlementChanged: ((Bool) -> Void)?
-    var onInitialEntitlementResolved: ((Bool) -> Void)?
-    private(set) var hasResolvedInitialEntitlement: Bool = false
 
     private var product: Product?
     private var updatesTask: Task<Void, Never>?
@@ -46,7 +45,8 @@ final class ProStoreManager: ObservableObject {
         await loadProduct()
     }
 
-    private func loadProduct() async {
+    func loadProduct() async {
+        guard product == nil else { return }
         do {
             let products = try await Product.products(for: [ProEntitlements.productID])
             if let found = products.first {
@@ -54,17 +54,13 @@ final class ProStoreManager: ObservableObject {
                 self.displayPrice = found.displayPrice
             }
         } catch {
-            // Offline or unsigned local dev build — keep fallback "$2.99" price cleanly.
+            // Offline or unsigned build. The upgrade window tries again when it opens.
         }
     }
 
     func refreshEntitlements() async {
         if previewProOverride {
             setPro(true)
-            if !hasResolvedInitialEntitlement {
-                hasResolvedInitialEntitlement = true
-                onInitialEntitlementResolved?(isPro)
-            }
             return
         }
         var unlocked = false
@@ -77,10 +73,6 @@ final class ProStoreManager: ObservableObject {
             }
         }
         setPro(unlocked)
-        if !hasResolvedInitialEntitlement {
-            hasResolvedInitialEntitlement = true
-            onInitialEntitlementResolved?(isPro)
-        }
     }
 
     func purchase() async {
@@ -89,9 +81,7 @@ final class ProStoreManager: ObservableObject {
         isPurchasing = true
         defer { isPurchasing = false }
 
-        if product == nil {
-            await loadProduct()
-        }
+        await loadProduct()
         guard let product else {
             #if DEBUG
             statusMessage = "StoreKit product unavailable in this unsigned debug build."
@@ -136,7 +126,15 @@ final class ProStoreManager: ObservableObject {
             await refreshEntitlements()
             statusMessage = isPro ? "Purchases restored!" : "No previous Pro purchase found."
         } catch {
-            statusMessage = "Restore failed: \(error.localizedDescription)"
+            // The sync can fail while the purchase is already on this Mac.
+            await refreshEntitlements()
+            if isPro {
+                statusMessage = "Purchases restored!"
+            } else if case StoreKitError.userCancelled = error {
+                statusMessage = nil
+            } else {
+                statusMessage = "Restore failed: \(error.localizedDescription)"
+            }
         }
     }
 
@@ -148,6 +146,7 @@ final class ProStoreManager: ObservableObject {
                    tx.productID == ProEntitlements.productID {
                     await tx.finish()
                     await self.refreshEntitlements()
+                    if self.isPro { self.statusMessage = nil }
                 }
             }
         }

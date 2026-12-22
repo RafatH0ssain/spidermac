@@ -56,7 +56,6 @@ public enum ProFeature: String, CaseIterable, Identifiable, Sendable {
 /// Pure, deterministic entitlement rules for SpiderMac Free vs. Pro ($2.99 one-time).
 public enum ProEntitlements {
     public static let productID = "com.spidermac.app.pro"
-    public static let fallbackDisplayPrice = "$2.99"
 
     /// Free species: Black Widow (.orbWeaver) & Jumping Spider (.jumpingSpider), all 3 colors each.
     /// Pro species: Ink Spider, Bioluminescent, Origami Spider, Robot Spider (12 variants + powers).

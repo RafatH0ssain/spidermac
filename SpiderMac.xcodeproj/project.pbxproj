@@ -13,6 +13,7 @@
 		93F8432979AED6F7665E7D44 /* Math2D.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDC5B5F0A88CD68DA4913E29 /* Math2D.swift */; };
 		A1EA9F1F751BDEFE4CDF24CB /* MultiColony.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89C80CE4315A870867B2AE80 /* MultiColony.swift */; };
 		F75AEAB2F86CBF8BC50FEFE8 /* PreyRitual.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2C6A2F166B9860E0FA18916 /* PreyRitual.swift */; };
+		804FC9D8304F95919B56377E /* SavedSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E7DF1038F4A741A306ED2C6 /* SavedSettings.swift */; };
 		932BEE2C507AAB3E2F8AD6AB /* Settings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36D0D16903E39A70C892AF9B /* Settings.swift */; };
 		68F081CE3CAA8618BD8DF2CE /* SpiderActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 794EEDD3960053DB9EB7AFE1 /* SpiderActivity.swift */; };
 		6685C19D098ED54F3882C584 /* SpiderBrain.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3FDD103862BCDA97D2389A9B /* SpiderBrain.swift */; };
@@ -59,6 +60,7 @@
 		DDC5B5F0A88CD68DA4913E29 /* Math2D.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Math2D.swift"; path = "Sources/SpiderCore/Math2D.swift"; sourceTree = "<group>"; };
 		89C80CE4315A870867B2AE80 /* MultiColony.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "MultiColony.swift"; path = "Sources/SpiderCore/MultiColony.swift"; sourceTree = "<group>"; };
 		E2C6A2F166B9860E0FA18916 /* PreyRitual.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "PreyRitual.swift"; path = "Sources/SpiderCore/PreyRitual.swift"; sourceTree = "<group>"; };
+		5E7DF1038F4A741A306ED2C6 /* SavedSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "SavedSettings.swift"; path = "Sources/SpiderCore/SavedSettings.swift"; sourceTree = "<group>"; };
 		36D0D16903E39A70C892AF9B /* Settings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Settings.swift"; path = "Sources/SpiderCore/Settings.swift"; sourceTree = "<group>"; };
 		794EEDD3960053DB9EB7AFE1 /* SpiderActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "SpiderActivity.swift"; path = "Sources/SpiderCore/SpiderActivity.swift"; sourceTree = "<group>"; };
 		3FDD103862BCDA97D2389A9B /* SpiderBrain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "SpiderBrain.swift"; path = "Sources/SpiderCore/SpiderBrain.swift"; sourceTree = "<group>"; };
@@ -131,6 +133,7 @@
 				DDC5B5F0A88CD68DA4913E29 /* Math2D.swift */,
 				89C80CE4315A870867B2AE80 /* MultiColony.swift */,
 				E2C6A2F166B9860E0FA18916 /* PreyRitual.swift */,
+				5E7DF1038F4A741A306ED2C6 /* SavedSettings.swift */,
 				36D0D16903E39A70C892AF9B /* Settings.swift */,
 				794EEDD3960053DB9EB7AFE1 /* SpiderActivity.swift */,
 				3FDD103862BCDA97D2389A9B /* SpiderBrain.swift */,
@@ -275,6 +278,7 @@
 				93F8432979AED6F7665E7D44 /* Math2D.swift in Sources */,
 				A1EA9F1F751BDEFE4CDF24CB /* MultiColony.swift in Sources */,
 				F75AEAB2F86CBF8BC50FEFE8 /* PreyRitual.swift in Sources */,
+				804FC9D8304F95919B56377E /* SavedSettings.swift in Sources */,
 				932BEE2C507AAB3E2F8AD6AB /* Settings.swift in Sources */,
 				68F081CE3CAA8618BD8DF2CE /* SpiderActivity.swift in Sources */,
 				6685C19D098ED54F3882C584 /* SpiderBrain.swift in Sources */,

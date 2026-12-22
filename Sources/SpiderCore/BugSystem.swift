@@ -246,6 +246,7 @@ public struct BugSystem: Sendable {
             )
         } else {
             bugs[idx].state = .flying
+            bugs[idx].life = max(bugs[idx].life, 10.0)
             bugs[idx].silk = 0
             bugs[idx].exertion = 1
             bugs[idx].velocity = Vec2(x: 20, y: 15)

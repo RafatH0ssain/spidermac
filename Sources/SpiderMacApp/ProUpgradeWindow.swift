@@ -21,6 +21,7 @@ final class ProUpgradeWindowController: NSObject, NSWindowDelegate {
         if !storeManager.isPurchasing && !storeManager.isRestoring {
             storeManager.statusMessage = nil
         }
+        Task { await storeManager.loadProduct() }
         let view = ProUpgradeView(storeManager: storeManager, highlightedFeature: feature) { [weak self] in
             self?.window?.close()
         }
@@ -186,7 +187,7 @@ struct ProUpgradeView: View {
                                 ProgressView()
                                     .controlSize(.small)
                             }
-                            Text(storeManager.isPurchasing ? "Purchasing…" : "Unlock Pro — \(storeManager.displayPrice)")
+                            Text(storeManager.isPurchasing ? "Purchasing…" : storeManager.displayPrice.map { "Unlock Pro — \($0)" } ?? "Unlock Pro")
                                 .font(.system(size: 13, weight: .semibold))
                         }
                         .foregroundStyle(.white)

@@ -19,17 +19,17 @@ final class MacOSSystemBridge {
         SMAppService.mainApp.status == .enabled
     }
 
+    /// Returns whether it is on afterwards. If macOS wants the user's approval first, opens the page where they give it.
     static func setLaunchAtLogin(_ enabled: Bool) -> Bool {
-        do {
-            if enabled {
-                try SMAppService.mainApp.register()
-            } else {
-                try SMAppService.mainApp.unregister()
-            }
-            return true
-        } catch {
-            return false
+        if enabled {
+            try? SMAppService.mainApp.register()
+        } else {
+            try? SMAppService.mainApp.unregister()
         }
+        if enabled && !isLaunchAtLoginEnabled {
+            SMAppService.openSystemSettingsLoginItems()
+        }
+        return isLaunchAtLoginEnabled
     }
 
     // MARK: - Global hotkeys

@@ -314,6 +314,8 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
     public var isHidden: Bool
     /// Low-Res Pixel/Voxel mode: blocky spiders, dual-tone pixel web, 16-bit bugs, voxel VFX & pixel UI.
     public var lowResMode: Bool
+    /// ⌥⌘S and ⌥⌘B. Off until asked for, since Finder and browsers use the same keys.
+    public var globalShortcutsEnabled: Bool
     /// Optional second independent spider colony (up to 2 colonies total).
     public var secondaryColony: SecondaryColonyConfig?
 
@@ -342,6 +344,7 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
         stayWhereDropped: Bool = false,
         isHidden: Bool = false,
         lowResMode: Bool = false,
+        globalShortcutsEnabled: Bool = false,
         secondaryColony: SecondaryColonyConfig? = nil
     ) {
         self.customSpiders = customSpiders
@@ -378,6 +381,7 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
         self.stayWhereDropped = stayWhereDropped
         self.isHidden = isHidden
         self.lowResMode = lowResMode
+        self.globalShortcutsEnabled = globalShortcutsEnabled
         self.secondaryColony = secondaryColony
     }
 
@@ -423,6 +427,7 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
         stayWhereDropped = (try? c.decodeIfPresent(Bool.self, forKey: .stayWhereDropped)) ?? false
         isHidden = (try? c.decodeIfPresent(Bool.self, forKey: .isHidden)) ?? false
         lowResMode = (try? c.decodeIfPresent(Bool.self, forKey: .lowResMode)) ?? false
+        globalShortcutsEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .globalShortcutsEnabled)) ?? false
         secondaryColony = (try? c.decodeIfPresent(SecondaryColonyConfig.self, forKey: .secondaryColony)) ?? nil
     }
 
@@ -454,6 +459,7 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
             stayWhereDropped: stayWhereDropped,
             isHidden: isHidden,
             lowResMode: lowResMode,
+            globalShortcutsEnabled: globalShortcutsEnabled,
             secondaryColony: nil
         )
     }
