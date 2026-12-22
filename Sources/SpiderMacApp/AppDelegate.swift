@@ -73,8 +73,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var studioController: SpiderStudioWindowController?
     private var storeManager: ProStoreManager!
     private var upgradeController: ProUpgradeWindowController?
-    private var rawLoadedSettings: SpiderSettings?
-    private var userModifiedSettingsBeforeEntitlementCheck: Bool = false
+    private var controlsWindow: NSWindow?
     private var pendingSaveWorkItem: DispatchWorkItem?
 
     private var primaryColony: ColonyInstance!
@@ -98,6 +97,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     private let settingsKey = "spidermac.settings.v2"
     private let statsKey = "spidermac.stats.v2"
+    private let dropsKey = "spidermac.drops.v1"
+    private let hasLaunchedKey = "spidermac.hasLaunched"
+
+    /// Dropped webs by colony index.
+    private var dropRecords: [Int: DropRecord] = [:] {
+        didSet {
+            guard dropRecords != oldValue, let data = try? JSONEncoder().encode(dropRecords) else { return }
+            UserDefaults.standard.set(data, forKey: dropsKey)
+        }
+    }
 
     private var allColonies: [ColonyInstance] {
         if let sec = secondaryColony {
@@ -117,13 +126,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         storeManager = ProStoreManager()
         upgradeController = ProUpgradeWindowController(storeManager: storeManager)
 
-        var savedSettings = loadSettings()
-        rawLoadedSettings = savedSettings
-        if !storeManager.isPro {
-            ProEntitlements.enforceFreeTier(&savedSettings)
-        }
-        ColonyRules.sanitize(&savedSettings, monitorCount: monitorCount)
         let savedStats = loadStats()
+        viewModel = SpiderAppViewModel(settings: loadSettings(), stats: savedStats, monitorCount: monitorCount, isPro: storeManager.isPro)
+        let savedSettings = viewModel.settings
+        if let data = UserDefaults.standard.data(forKey: dropsKey) {
+            dropRecords = (try? JSONDecoder().decode([Int: DropRecord].self, from: data)) ?? [:]
+        }
         self.lastSavedStats = savedStats
 
         let clamping = layoutClampingForDisplay0(savedSettings)
@@ -145,33 +153,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         primarySim.reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
 
         primaryColony = ColonyInstance(index: 0, displayIndex: 0, simulation: primarySim)
-        viewModel = SpiderAppViewModel(settings: savedSettings, stats: savedStats, monitorCount: monitorCount, isPro: storeManager.isPro)
         studioController = SpiderStudioWindowController(viewModel: viewModel)
-        storeManager.onInitialEntitlementResolved = { [weak self] unlocked in
-            guard let self else { return }
-            if unlocked, !self.userModifiedSettingsBeforeEntitlementCheck, let raw = self.rawLoadedSettings {
-                self.rawLoadedSettings = nil
-                self.viewModel.restoreProSettingsOnLaunch(raw)
-            } else {
-                self.rawLoadedSettings = nil
-                self.viewModel.setProUnlocked(unlocked)
-            }
-        }
         storeManager.onEntitlementChanged = { [weak self] unlocked in
             guard let self else { return }
-            if self.storeManager.hasResolvedInitialEntitlement {
-                self.viewModel.setProUnlocked(unlocked)
-            }
+            self.viewModel.setProUnlocked(unlocked)
         }
         setupViewModelCallbacks()
         setupOverlayWindow(for: primaryColony, frame: primaryRect)
         syncSecondaryColony(with: savedSettings)
+        syncDropRecords()
         setupMenuBarItem()
         setupGlobalHotkeys()
         setupTrackpadMonitor()
         observeSystemEvents()
         updateTimerCadence()
         updateScreenShareTimer()
+
+        if !UserDefaults.standard.bool(forKey: hasLaunchedKey) {
+            UserDefaults.standard.set(true, forKey: hasLaunchedKey)
+            // The menu bar item needs a moment to get its place.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+                self?.showControls()
+            }
+        }
+    }
+
+    /// Opening the app again is the way back in when the menu bar icon is hidden.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showControls()
+        return false
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -197,10 +207,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         pendingSaveWorkItem = nil
         foldSecondaryStatsIntoPrimary()
         if let primary = primaryColony {
-            // Avoid overwriting a paid Pro user's saved preferences if terminating before async StoreKit check finished.
-            if storeManager?.hasResolvedInitialEntitlement == true || userModifiedSettingsBeforeEntitlementCheck {
-                saveSettings(viewModel?.settings ?? primary.simulation.settings)
-            }
+            saveSettings(viewModel.saved)
             saveStats(primary.simulation.stats)
         }
     }
@@ -320,7 +327,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             let notchMaxX = auxRight.minX
             guard notchMaxX - notchMinX > 20.0 else { continue }
             let notchBottomY = screen.frame.maxY - topInset
-            let globalNotch = NSRect(x: notchMinX, y: notchBottomY, width: notchMaxX - notchMinX, height: topInset)
+            // In All Displays the band hangs from the top of every display, so the notch is always at the top of the band.
+            let isTopBand = territorySpan == .allMonitors && overlayFrame.maxY == screens[0].frame.maxY
+            let globalNotch = NSRect(x: notchMinX, y: isTopBand ? overlayFrame.maxY - topInset : notchBottomY, width: notchMaxX - notchMinX, height: topInset)
             let expandedOverlay = overlayFrame.insetBy(dx: 0, dy: -topInset - 6)
             guard expandedOverlay.intersects(globalNotch) else { continue }
             return Rect2(
@@ -400,7 +409,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             let layoutExplicitlyChanged =
                 oldSettings.homeCorner != secSettings.homeCorner ||
                 oldSettings.territorySpan != secSettings.territorySpan ||
-                existing.displayIndex != secDisplay
+                existing.displayIndex != secDisplay ||
+                (oldSettings.stayWhereDropped && !secSettings.stayWhereDropped && existing.isSettledAtDropPoint)
             let frameChanged =
                 abs(existing.simulationFrame.width - targetFrame.width) > 1.0 ||
                 abs(existing.simulationFrame.height - targetFrame.height) > 1.0 ||
@@ -455,15 +465,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private func setupViewModelCallbacks() {
         viewModel.onSettingsChanged = { [weak self] rawSettings in
             guard let self else { return }
-            if !self.storeManager.hasResolvedInitialEntitlement {
-                self.userModifiedSettingsBeforeEntitlementCheck = true
-            }
             let liveMonitors = max(1, NSScreen.screens.count)
-            var newSettings = rawSettings
-            if !self.storeManager.isPro {
-                ProEntitlements.enforceFreeTier(&newSettings)
-            }
-            ColonyRules.sanitize(&newSettings, monitorCount: liveMonitors)
+            let newSettings = rawSettings.effective(isPro: self.storeManager.isPro, monitorCount: liveMonitors)
             self.viewModel.syncSanitizedSettings(newSettings, monitorCount: liveMonitors)
 
             let oldSettings = self.primaryColony.simulation.settings
@@ -529,7 +532,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
             self.primaryColony.simulation.applySettings(newSettings)
             self.syncSecondaryColony(with: newSettings)
-            self.scheduleSaveSettings(newSettings)
+            self.syncDropRecords()
+            self.scheduleSaveSettings(self.viewModel.saved)
 
             if oldSettings.windowEdgeWebbing != newSettings.windowEdgeWebbing {
                 self.syncWindowEdgeTethers()
@@ -543,6 +547,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             if oldSettings.trackpadGesturesEnabled != newSettings.trackpadGesturesEnabled ||
                oldSettings.isHidden != newSettings.isHidden {
                 self.syncTrackpadMonitor()
+            }
+            if oldSettings.globalShortcutsEnabled != newSettings.globalShortcutsEnabled {
+                self.syncGlobalHotkeys()
             }
             if oldSettings.lowResMode != newSettings.lowResMode {
                 self.updateMenuBarIcon(lowRes: newSettings.lowResMode)
@@ -660,10 +667,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             if !colony.isExpandedForDrag {
                 colony.preDragWindowFrame = oldSimFrame
             }
-            var fullFrame = screen.visibleFrame.union(oldSimFrame)
-            if colony.simulation.settings.territorySpan == .allMonitors {
+            let spansAll = self.spansAllDisplays(colony)
+            var fullFrame = self.roamFrame(of: screen).union(oldSimFrame)
+            if spansAll {
                 for sc in NSScreen.screens {
-                    fullFrame = fullFrame.union(sc.visibleFrame)
+                    fullFrame = fullFrame.union(self.roamFrame(of: sc))
                 }
             }
 
@@ -674,11 +682,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 )
                 colony.isExpandedForDrag = true
                 colony.simulationFrame = fullFrame
-                if colony.simulation.settings.territorySpan == .allMonitors && NSScreen.screens.count > 1 {
+                if spansAll {
                     let screens = NSScreen.screens
-                    colony.overlayWindow?.setFrame(screens[0].visibleFrame, display: false)
+                    colony.overlayWindow?.setFrame(self.roamFrame(of: screens[0]), display: false)
                     for (idx, sc) in screens.dropFirst().enumerated() where idx < colony.secondaryOverlays.count {
-                        colony.secondaryOverlays[idx].window.setFrame(sc.visibleFrame, display: false)
+                        colony.secondaryOverlays[idx].window.setFrame(self.roamFrame(of: sc), display: false)
                     }
                 } else {
                     colony.overlayWindow?.setFrame(fullFrame, display: false)
@@ -771,20 +779,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 let newY = max(vf.minY, min(vf.maxY - boxSize, dropGlobal.y - boxSize * 0.5))
                 let newFrame = NSRect(x: newX, y: newY, width: boxSize, height: boxSize)
                 let localDrop = Vec2(x: Double(dropGlobal.x - newX), y: Double(dropGlobal.y - newY))
-
-                colony.isExpandedForDrag = false
-                colony.isSettledAtDropPoint = true
-                colony.preDragWindowFrame = nil
-                for sec in colony.secondaryOverlays {
-                    sec.window.orderOut(nil)
-                }
-                colony.secondaryOverlays.removeAll()
-                colony.simulationFrame = newFrame
-                colony.overlayWindow?.setFrame(newFrame, display: false)
-                colony.simulation.settleWebAtDropPoint(
-                    localDrop,
-                    newBounds: Rect2(x: 0, y: 0, width: Double(boxSize), height: Double(boxSize))
+                self.dropRecords[colony.index] = DropRecord(
+                    frame: Rect2(x: Double(newX), y: Double(newY), width: Double(boxSize), height: Double(boxSize)),
+                    point: localDrop,
+                    colony: colony.index,
+                    settings: self.viewModel.saved
                 )
+                self.settle(colony, in: newFrame, at: localDrop)
             } else {
                 _ = colony.simulation.endInteractiveDrag()
                 if !wasSpiderDrag, !colony.simulation.isAnySpiderHeadingHome, colony.isExpandedForDrag, let restore = colony.preDragWindowFrame {
@@ -806,17 +807,62 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
     }
 
+    private func settle(_ colony: ColonyInstance, in frame: NSRect, at point: Vec2) {
+        colony.isExpandedForDrag = false
+        colony.isSettledAtDropPoint = true
+        colony.preDragWindowFrame = nil
+        for sec in colony.secondaryOverlays {
+            sec.window.orderOut(nil)
+        }
+        colony.secondaryOverlays.removeAll()
+        colony.simulationFrame = frame
+        colony.overlayWindow?.setFrame(frame, display: false)
+        colony.simulation.settleWebAtDropPoint(
+            point,
+            newBounds: Rect2(x: 0, y: 0, width: Double(frame.width), height: Double(frame.height))
+        )
+    }
+
+    private func isOnScreen(_ frame: NSRect) -> Bool {
+        NSScreen.screens.contains { $0.frame.contains(frame) }
+    }
+
+    /// Forgets drops the user has since undone and puts the rest back once their display is connected.
+    private func syncDropRecords() {
+        dropRecords = dropRecords.filter { $0.value.isValid(for: viewModel.saved, colony: $0.key) }
+        for colony in allColonies where colony.simulation.settings.stayWhereDropped
+            && !colony.isSettledAtDropPoint && !colony.isDraggingSpider && !colony.isExpandedForDrag {
+            guard let record = dropRecords[colony.index] else { continue }
+            let frame = NSRect(x: record.frame.x, y: record.frame.y, width: record.frame.width, height: record.frame.height)
+            if isOnScreen(frame) {
+                settle(colony, in: frame, at: record.point)
+            }
+        }
+    }
+
     private func screenBandFrame(for screen: NSScreen, settings: SpiderSettings, bandHeight: CGFloat) -> NSRect {
         let vf = screen.visibleFrame
         let h = min(bandHeight, vf.height)
-        let y = settings.homeCorner.isTop ? (vf.maxY - h) : vf.minY
+        let y = settings.homeCorner.isTop ? (screen.frame.maxY - h) : vf.minY
         return NSRect(x: vf.minX, y: y, width: vf.width, height: h)
+    }
+
+    /// One band drawn across a window per display. A dropped web is a single box, whatever the area setting says.
+    private func spansAllDisplays(_ colony: ColonyInstance) -> Bool {
+        colony.index == 0 && !colony.isSettledAtDropPoint
+            && colony.simulation.settings.territorySpan == .allMonitors && NSScreen.screens.count > 1
+    }
+
+    /// A display from the Dock up to the physical top edge.
+    private func roamFrame(of screen: NSScreen) -> NSRect {
+        let vf = screen.visibleFrame
+        return NSRect(x: vf.minX, y: vf.minY, width: vf.width, height: screen.frame.maxY - vf.minY)
     }
 
     private func renderOffset(for windowFrame: NSRect, in colony: ColonyInstance) -> CGPoint {
         let dx = colony.simulationFrame.minX - windowFrame.minX
         let dy: CGFloat
-        if !colony.isExpandedForDrag && colony.simulation.settings.territorySpan == .allMonitors && NSScreen.screens.count > 1 {
+        if !colony.isExpandedForDrag && spansAllDisplays(colony) {
             dy = colony.simulation.settings.homeCorner.isTop ? (windowFrame.height - colony.simulationFrame.height) : 0
         } else {
             dy = colony.simulationFrame.minY - windowFrame.minY
@@ -825,13 +871,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     private func globalToSimulation(_ globalPt: NSPoint, in colony: ColonyInstance) -> Vec2 {
-        if !colony.isExpandedForDrag && colony.simulation.settings.territorySpan == .allMonitors && NSScreen.screens.count > 1 {
+        if !colony.isExpandedForDrag && spansAllDisplays(colony) {
             let sc = NSScreen.screens.first { $0.frame.contains(globalPt) }
                 ?? NSScreen.screens.first
             let localX = Double(globalPt.x - colony.simulationFrame.minX)
             if let sc {
                 let localY = colony.simulation.settings.homeCorner.isTop
-                    ? Double(colony.simulationFrame.height - (sc.visibleFrame.maxY - globalPt.y))
+                    ? Double(colony.simulationFrame.height - (sc.frame.maxY - globalPt.y))
                     : Double(globalPt.y - sc.visibleFrame.minY)
                 return Vec2(x: localX, y: localY)
             }
@@ -846,7 +892,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private func applyOverlayFrames(for colony: ColonyInstance, simFrame: NSRect, settings: SpiderSettings) {
         colony.simulationFrame = simFrame
         let screens = NSScreen.screens
-        if colony.index == 0 && settings.territorySpan == .allMonitors && screens.count > 1 {
+        if colony.index == 0 && !colony.isSettledAtDropPoint && settings.territorySpan == .allMonitors && screens.count > 1 {
             let primaryFrame = screenBandFrame(for: screens[0], settings: settings, bandHeight: simFrame.height)
             colony.overlayWindow?.setFrame(primaryFrame, display: false)
 
@@ -896,7 +942,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             self.updateTimerCadence()
             target.refreshAll()
         }
-        systemBridge.registerGlobalHotkeys()
+        syncGlobalHotkeys()
+    }
+
+    private func syncGlobalHotkeys() {
+        if viewModel.settings.globalShortcutsEnabled {
+            systemBridge.registerGlobalHotkeys()
+        } else {
+            systemBridge.unregisterGlobalHotkeys()
+        }
         viewModel.unavailableHotkeys = systemBridge.unavailableHotkeys
     }
 
@@ -1166,6 +1220,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 ? min(max(0, currentSettings.secondaryColony?.displayIndex ?? 0), monitorCount - 1)
                 : 0
             colony.displayIndex = dispIdx
+            if colony.isSettledAtDropPoint && !colony.isExpandedForDrag && isOnScreen(colony.simulationFrame) {
+                continue
+            }
             colony.isSettledAtDropPoint = false
 
             let clamping = dispIdx == 0 ? clamping0 : .none
@@ -1186,6 +1243,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 notchRect: notch
             )
         }
+        syncDropRecords()
         updateOverlayVisibility()
         refreshAllOverlays()
     }
@@ -1198,6 +1256,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             showStatusBarContextMenu(from: button)
             return
         }
+        if popover?.isShown == true {
+            popover?.performClose(sender)
+        } else {
+            showPopover(from: button)
+        }
+    }
+
+    /// Opens the popover, or the same controls in a window when the icon has no room in the menu bar.
+    private func showControls() {
+        if let button = statusItem?.button, menuBarIconHasRoom(button) {
+            if popover?.isShown != true { showPopover(from: button) }
+            return
+        }
+        if controlsWindow == nil {
+            let hosting = NSHostingController(rootView: MenuPopoverView(viewModel: viewModel))
+            let win = NSWindow(contentViewController: hosting)
+            win.title = "SpiderMac"
+            win.styleMask = [.titled, .closable]
+            win.isReleasedWhenClosed = false
+            win.setContentSize(hosting.view.fittingSize)
+            win.center()
+            controlsWindow = win
+        }
+        viewModel.stats = primaryColony.simulation.stats
+        NSApp.activate()
+        controlsWindow?.makeKeyAndOrderFront(nil)
+        controlsWindow?.orderFrontRegardless()
+    }
+
+    /// Icons that do not fit are parked behind or left of the notch, or off the screen.
+    private func menuBarIconHasRoom(_ button: NSStatusBarButton) -> Bool {
+        guard let window = button.window, let screen = window.screen else { return false }
+        guard let rightOfNotch = screen.auxiliaryTopRightArea else { return true }
+        return window.frame.minX >= rightOfNotch.minX - 1
+    }
+
+    private func showPopover(from button: NSStatusBarButton) {
         if popover == nil {
             let hosting = NSHostingController(rootView: MenuPopoverView(viewModel: viewModel))
             hosting.sizingOptions = [.preferredContentSize]
@@ -1209,16 +1304,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             self.popover = pop
         }
         guard let popover else { return }
-        if popover.isShown {
-            popover.performClose(sender)
-        } else {
-            foldSecondaryStatsIntoPrimary()
-            if viewModel.stats != primaryColony.simulation.stats {
-                viewModel.stats = primaryColony.simulation.stats
-            }
-            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-            NSApp.activate()
+        foldSecondaryStatsIntoPrimary()
+        if viewModel.stats != primaryColony.simulation.stats {
+            viewModel.stats = primaryColony.simulation.stats
         }
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        NSApp.activate()
     }
 
     private func showStatusBarContextMenu(from button: NSStatusBarButton) {
@@ -1243,7 +1334,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     func popoverDidClose(_ notification: Notification) {
-        if studioController?.isVisible != true && upgradeController?.isVisible != true {
+        if studioController?.isVisible != true && upgradeController?.isVisible != true && controlsWindow?.isVisible != true {
             NSApp.deactivate()
         }
     }
@@ -1321,10 +1412,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
             let isModifierDragging = colony.isDraggingSpider && !colony.isGlobalTwoFingerDragging
             let isGestureLatched = (latchedPinchColony === colony || latchedRotateColony === colony)
-            let canCaptureModifierGesture = canModifierDrag && !anyColonyDragging && (
-                colony.simulation.isCursorOverDraggable(localPt)
-                || (colony.simulation.settings.trackpadGesturesEnabled && colony.simulation.isCursorOverSpider(localPt, extraRadius: 32.0))
-            )
+            // Only when a click would pick something up. Anything wider swallows ⌘-clicks meant for the app below.
+            let canCaptureModifierGesture = canModifierDrag && !anyColonyDragging && colony.simulation.isCursorOverDraggable(localPt)
             let shouldCapture = !claimedMouseCapture && (
                 isModifierDragging || isGestureLatched || canCaptureModifierGesture
             )
@@ -1340,7 +1429,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
             if colony.simulation.needsActiveRendering || colony.isDraggingSpider {
                 anyStepped = true
-                colony.simulation.step(dt: min(0.05, rawDt))
+                colony.simulation.advance(dt: rawDt)
                 triggerOptionalFeedback(for: colony.simulation.lastFrameEvents)
 
                 colony.refreshLive()
@@ -1441,12 +1530,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     private func syncWindowEdgeTethers() {
         for colony in allColonies {
-            guard let window = colony.overlayWindow, !colony.isDraggingSpider else { continue }
+            guard !colony.isDraggingSpider else { continue }
             if !colony.simulation.web.windowTethers.isEmpty {
                 colony.simulation.web.updateWindowEdgeTethers(windowTopEdge: nil)
             }
             if colony.simulation.settings.windowEdgeWebbing {
-                colony.simulation.activeWindowTopEdge = MacOSSystemBridge.frontmostWindowTopEdge(inWindowFrame: window.frame)
+                colony.simulation.activeWindowTopEdge = colony.allWindows.lazy.compactMap { window in
+                    guard let edge = MacOSSystemBridge.frontmostWindowTopEdge(inWindowFrame: window.frame) else { return nil }
+                    let offset = self.renderOffset(for: window.frame, in: colony)
+                    return (edge.minX - Double(offset.x), edge.maxX - Double(offset.x), edge.y - Double(offset.y))
+                }.first
             } else {
                 colony.simulation.activeWindowTopEdge = nil
             }
@@ -1454,7 +1547,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     private func updateScreenShareTimer() {
-        if primaryColony.simulation.settings.autoHideScreenShare && !primaryColony.simulation.settings.isHidden && !isScreenAsleep {
+        let settings = primaryColony.simulation.settings
+        if (settings.autoHideScreenShare || settings.autoHideFullscreen) && !primaryColony.simulation.settings.isHidden && !isScreenAsleep {
             guard screenShareTimer == nil else { return }
             let timer = Timer(timeInterval: 2.0, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated {
@@ -1515,18 +1609,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
         guard !targetScreens.isEmpty else { return false }
 
-        let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
-        guard let infoList = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else {
+        guard let infoList = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] else {
             return false
         }
 
         let primaryH = NSScreen.screens.first?.frame.height ?? targetScreens[0].frame.height
+        let desktopLayer = Int(CGWindowLevelForKey(.desktopIconWindow))
+        var appWindows: [NSRect] = []
+        var desktops: [NSRect] = []
 
         for info in infoList {
-            guard let ownerPID = info[kCGWindowOwnerPID as String] as? pid_t,
-                  ownerPID == frontApp.processIdentifier,
-                  let layer = info[kCGWindowLayer as String] as? Int,
-                  layer == 0,
+            guard let layer = info[kCGWindowLayer as String] as? Int,
+                  layer == 0 || layer == desktopLayer,
                   let boundsDict = info[kCGWindowBounds as String] as? [String: CGFloat],
                   let x = boundsDict["X"],
                   let yTop = boundsDict["Y"],
@@ -1534,16 +1628,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                   let h = boundsDict["Height"] else {
                 continue
             }
-            let appKitY = primaryH - yTop - h
-            let winRect = NSRect(x: x, y: appKitY, width: w, height: h)
-            for targetScreen in targetScreens {
-                let targetFrame = targetScreen.frame
-                if winRect.intersects(targetFrame) && w >= targetFrame.width - 2 && h >= targetFrame.height - 2 {
-                    return true
-                }
+            let rect = NSRect(x: x, y: primaryH - yTop - h, width: w, height: h)
+            if layer == desktopLayer {
+                desktops.append(rect)
+            } else if info[kCGWindowOwnerPID as String] as? pid_t == frontApp.processIdentifier {
+                appWindows.append(rect)
             }
         }
-        return false
+
+        return targetScreens.contains { screen in
+            let desktopVisible = desktops.contains { $0.contains(NSPoint(x: screen.frame.midX, y: screen.frame.midY)) }
+            return appWindows.contains { window in
+                window.intersects(screen.frame) && FullscreenRule.isFullscreen(
+                    windowWidth: Double(window.width),
+                    windowHeight: Double(window.height),
+                    screenWidth: Double(screen.frame.width),
+                    screenHeight: Double(screen.frame.height),
+                    notchInset: Double(screen.safeAreaInsets.top),
+                    desktopVisible: desktopVisible
+                )
+            }
+        }
     }
 
     private func updateOverlayVisibility() {

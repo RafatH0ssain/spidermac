@@ -3,7 +3,10 @@ import SpiderCore
 
 @MainActor
 final class SpiderAppViewModel: ObservableObject {
-    @Published var settings: SpiderSettings
+    /// What is running now, trimmed to Free/Pro and the connected displays.
+    @Published private(set) var settings: SpiderSettings
+    /// What the user asked for. This is the copy that gets saved.
+    private(set) var saved: SpiderSettings
     @Published var stats: SpiderStats
     /// 0 = primary colony, 1 = secondary colony (when present).
     @Published var selectedColonyIndex: Int = 0
@@ -28,11 +31,8 @@ final class SpiderAppViewModel: ObservableObject {
 
     init(settings: SpiderSettings, stats: SpiderStats, monitorCount: Int = 1, isPro: Bool = false) {
         self.isPro = isPro
-        var sanitized = settings
-        if !isPro {
-            ProEntitlements.enforceFreeTier(&sanitized)
-        }
-        ColonyRules.sanitize(&sanitized, monitorCount: monitorCount)
+        let sanitized = settings.effective(isPro: isPro, monitorCount: monitorCount)
+        self.saved = settings
         self.settings = sanitized
         self.stats = stats
         self.monitorCount = max(1, monitorCount)
@@ -116,15 +116,31 @@ final class SpiderAppViewModel: ObservableObject {
     func update(animated: Bool = false, _ transform: (inout SpiderSettings) -> Void) {
         var next = settings
         transform(&next)
-        if !isPro {
-            ProEntitlements.enforceFreeTier(&next)
-        }
-        ColonyRules.sanitize(&next, monitorCount: monitorCount)
+        commit(next)
+    }
+
+    private func commit(_ edited: SpiderSettings) {
+        let next = edited.effective(isPro: isPro, monitorCount: monitorCount)
+        saved = saved.applyingEdits(from: settings, to: next)
+        run(saved.effective(isPro: isPro, monitorCount: monitorCount))
+    }
+
+    private func run(_ next: SpiderSettings) {
         if next.secondaryColony == nil && selectedColonyIndex != 0 {
             selectedColonyIndex = 0
         }
         settings = next
         onSettingsChanged?(next)
+    }
+
+    /// Rebuilds the running copy after Pro or the display count changes.
+    private func reapplySaved() {
+        let next = saved.effective(isPro: isPro, monitorCount: monitorCount)
+        guard next != settings else { return }
+        for slot in next.activeRoster {
+            preferredSlotBySpecies[slot.resolvedSpecies(in: next.customSpiders)] = slot
+        }
+        run(next)
     }
 
     func setProUnlocked(_ unlocked: Bool) {
@@ -134,23 +150,8 @@ final class SpiderAppViewModel: ObservableObject {
             for (sp, slot) in preferredSlotBySpecies where ProEntitlements.isProSlot(slot, customSpiders: settings.customSpiders) {
                 preferredSlotBySpecies.removeValue(forKey: sp)
             }
-            update { _ in }
         }
-    }
-
-    func restoreProSettingsOnLaunch(_ restored: SpiderSettings) {
-        isPro = true
-        var next = restored
-        ColonyRules.sanitize(&next, monitorCount: monitorCount)
-        if next.secondaryColony == nil && selectedColonyIndex != 0 {
-            selectedColonyIndex = 0
-        }
-        settings = next
-        for slot in next.activeRoster {
-            let sp = slot.resolvedSpecies(in: next.customSpiders)
-            preferredSlotBySpecies[sp] = slot
-        }
-        onSettingsChanged?(next)
+        reapplySaved()
     }
 
     func syncSanitizedSettings(_ sanitized: SpiderSettings, monitorCount: Int) {
@@ -167,20 +168,8 @@ final class SpiderAppViewModel: ObservableObject {
     }
 
     func updateMonitorCount(_ count: Int) {
-        let clamped = max(1, count)
-        monitorCount = clamped
-        var next = settings
-        if !isPro {
-            ProEntitlements.enforceFreeTier(&next)
-        }
-        ColonyRules.sanitize(&next, monitorCount: clamped)
-        if next.secondaryColony == nil && selectedColonyIndex != 0 {
-            selectedColonyIndex = 0
-        }
-        if next != settings {
-            settings = next
-            onSettingsChanged?(next)
-        }
+        monitorCount = max(1, count)
+        reapplySaved()
     }
 
     func addSecondColony() {
@@ -194,10 +183,8 @@ final class SpiderAppViewModel: ObservableObject {
         }
         var next = settings
         next.secondaryColony = sec
-        ColonyRules.sanitize(&next, monitorCount: monitorCount)
-        settings = next
-        selectedColonyIndex = (next.secondaryColony != nil) ? 1 : 0
-        onSettingsChanged?(next)
+        commit(next)
+        selectedColonyIndex = hasSecondColony ? 1 : 0
     }
 
     func removeSecondColony() {

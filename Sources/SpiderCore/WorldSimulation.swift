@@ -44,6 +44,15 @@ public struct WorldSimulation: Sendable {
         public var webTorn: Bool = false
         public var bugCaught: Bool = false
         public var venomFired: Bool = false
+
+        func merged(with other: FrameFeedbackEvents) -> FrameFeedbackEvents {
+            FrameFeedbackEvents(
+                webPlucked: webPlucked || other.webPlucked,
+                webTorn: webTorn || other.webTorn,
+                bugCaught: bugCaught || other.bugCaught,
+                venomFired: venomFired || other.venomFired
+            )
+        }
     }
 
     public init(
@@ -271,7 +280,7 @@ public struct WorldSimulation: Sendable {
     }
 
     public mutating func resize(bounds newBounds: Rect2, notchRect newNotch: Rect2? = nil) {
-        guard (newBounds != bounds || newNotch != notchRect), newBounds.width > 80, newBounds.height > 80 else { return }
+        guard newBounds != bounds || newNotch != notchRect || floatingWebCenter != nil, newBounds.width > 80, newBounds.height > 80 else { return }
         bounds = newBounds
         notchRect = newNotch
         floatingWebCenter = nil
@@ -345,13 +354,18 @@ public struct WorldSimulation: Sendable {
     /// Scales existing web nodes, waypoints, and spider positions proportionally without tearing down built strands.
     private mutating func rescaleWebInPlace(from oldScale: Double, to newScale: Double) {
         guard oldScale > 0.05 else { return }
-        let ratio = newScale / oldScale
+        // A dropped web grows around its own center, by the same rule generateFloatingWeb sizes it with.
+        let center = floatingWebCenter
+        let ratio = center == nil ? newScale / oldScale : (0.45 + 0.55 * newScale) / (0.45 + 0.55 * oldScale)
         let corner = settings.homeCorner
         let isCanopy = settings.territorySpan != .corner
         let anchorX = corner.isLeft ? bounds.minX : bounds.maxX
         let anchorY = corner.isTop ? bounds.maxY : bounds.minY
 
         func scaledPoint(_ pt: Vec2) -> Vec2 {
+            if let center {
+                return bounds.clamped(center + (pt - center) * ratio, inset: 2.0)
+            }
             let nx = isCanopy ? pt.x : (anchorX + (pt.x - anchorX) * ratio)
             let ny = anchorY + (pt.y - anchorY) * ratio
             return bounds.clamped(Vec2(x: nx, y: ny), inset: 2.0)
@@ -716,6 +730,18 @@ public struct WorldSimulation: Sendable {
             if companions.contains(where: { cursorPosition.distance(to: $0.agent.position) < wakeRadius }) { return true }
         }
         return false
+    }
+
+    /// Steps through a whole display frame. `step` is capped at 1/20 s, so slower frame rates need more than one.
+    public mutating func advance(dt: Double) {
+        let total = Math2D.clamp(dt, min: 1.0 / 240.0, max: 0.1)
+        let count = max(1, Int((total * 20.0).rounded(.up)))
+        var events = FrameFeedbackEvents()
+        for _ in 0..<count {
+            step(dt: total / Double(count))
+            events = events.merged(with: lastFrameEvents)
+        }
+        lastFrameEvents = events
     }
 
     public mutating func step(dt: Double) {

@@ -1,6 +1,11 @@
 import SwiftUI
 import SpiderCore
 
+enum AppLinks {
+    static let privacy = URL(string: "https://rafath0ssain.github.io/spidermac/privacy.html")!
+    static let support = URL(string: "https://rafath0ssain.github.io/spidermac/support.html")!
+}
+
 struct MenuPopoverView: View {
     @ObservedObject var viewModel: SpiderAppViewModel
     @State private var showingSettings = false
@@ -645,7 +650,7 @@ struct MenuPopoverView: View {
                     )
                 }
                 .buttonStyle(.plain)
-                .help("Unlock SpiderMac Pro ($2.99 one-time)")
+                .help("Unlock SpiderMac Pro (one-time purchase)")
             }
 
             Button {
@@ -1062,6 +1067,7 @@ struct MenuPopoverView: View {
                     get: { viewModel.settings.autoHideScreenShare },
                     set: { v in viewModel.update { $0.autoHideScreenShare = v } }
                 ))
+                .help("Works with Zoom, Microsoft Teams and Apple Screen Sharing")
                 alignedToggle("Subtle Sound", isOn: Binding(
                     get: { viewModel.settings.soundEnabled },
                     set: { v in viewModel.update { $0.soundEnabled = v } }
@@ -1069,9 +1075,7 @@ struct MenuPopoverView: View {
                 alignedToggle("Launch at Login", isOn: Binding(
                     get: { launchAtLogin },
                     set: { v in
-                        if MacOSSystemBridge.setLaunchAtLogin(v) {
-                            launchAtLogin = v
-                        }
+                        launchAtLogin = MacOSSystemBridge.setLaunchAtLogin(v)
                     }
                 ))
             }
@@ -1111,6 +1115,16 @@ struct MenuPopoverView: View {
             .popover(isPresented: $showShortcuts, arrowEdge: .trailing) {
                 shortcutsPopover
             }
+
+            HStack(spacing: 5) {
+                Link("Privacy Policy", destination: AppLinks.privacy)
+                Text("·")
+                Link("Support", destination: AppLinks.support)
+                Text("·")
+                Text("Version \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev")")
+            }
+            .font(.system(size: 10))
+            .foregroundStyle(.secondary)
         }
         .padding(14)
         .frame(width: menuWidth, height: menuHeight, alignment: .top)
@@ -1126,6 +1140,15 @@ struct MenuPopoverView: View {
                 shortcutRow(key: "⌃ hold", desc: "Lure spiders to cursor")
                 shortcutRow(key: "2 fingers", desc: "Drag, pinch, or twist")
             }
+            Divider()
+            alignedToggle("Use ⌥⌘S and ⌥⌘B", isOn: Binding(
+                get: { viewModel.settings.globalShortcutsEnabled },
+                set: { v in viewModel.update { $0.globalShortcutsEnabled = v } }
+            ))
+            Text("Replaces these keys in Finder and your browser while SpiderMac is open.")
+                .font(.system(size: 9.5))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(12)
         .frame(width: 248)
