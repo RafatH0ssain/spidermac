@@ -37,8 +37,8 @@ You can also make your own in Spider Studio by picking colors, markings and legs
 
 | | |
 | :--- | :--- |
-| Hide or show | `⌥⌘S` |
-| Drop in a bug | `⌥⌘B` |
+| Hide or show | `⌥⌘S`, once turned on in Settings |
+| Drop in a bug | `⌥⌘B`, same |
 | Lure them to the cursor | hold `⌃` |
 | Move a spider or bug | `⌥`-drag, or two-finger drag |
 | Resize, spin or poke | pinch, twist, or two-finger double-tap |
