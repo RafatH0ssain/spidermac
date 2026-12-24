@@ -294,8 +294,8 @@ private struct ColorSwatchButton: View {
 // MARK: - View
 
 private enum AppearanceTab: String, CaseIterable, Identifiable {
-    case procedural = "Procedural"
-    case sprite = "PNG Sprite"
+    case procedural = "Drawn"
+    case sprite = "Image"
     var id: String { rawValue }
 }
 
@@ -623,14 +623,14 @@ private struct SpiderStudioView: View {
                     Image(systemName: "photo")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
-                    Text("A PNG sprite is overriding body colors.")
+                    Text("An image is covering the drawn body.")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Button("Clear Sprite") {
+                    Button("Clear Image") {
                         draft.spritePNGData = nil
                         commitDraft()
-                        flashStatus("Switched to procedural")
+                        flashStatus("Back to the drawn body")
                     }
                     .controlSize(.mini)
                 }
@@ -749,7 +749,7 @@ private struct SpiderStudioView: View {
     private var spriteControls: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Button("Choose PNG / Image…") {
+                Button("Choose Image…") {
                     pickSpriteImage()
                 }
                 .controlSize(.small)
@@ -758,19 +758,19 @@ private struct SpiderStudioView: View {
                     Button("Clear Image") {
                         draft.spritePNGData = nil
                         commitDraft()
-                        flashStatus("Cleared sprite")
+                        flashStatus("Cleared image")
                     }
                     .controlSize(.small)
                 }
 
                 Spacer()
 
-                Text(draft.spritePNGData == nil ? "No image loaded" : "Sprite loaded (≤160px)")
+                Text(draft.spritePNGData == nil ? "No image loaded" : "Image loaded")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             }
 
-            Toggle("Draw animated 8-leg IK underneath sprite", isOn: Binding(
+            Toggle("Draw moving legs under the image", isOn: Binding(
                 get: { draft.spriteDrawsProceduralLegs },
                 set: { v in draft.spriteDrawsProceduralLegs = v; commitDraft() }
             ))
@@ -778,7 +778,7 @@ private struct SpiderStudioView: View {
             .controlSize(.small)
             .font(.system(size: 12))
 
-            Text("Transparent PNGs work best (top-down facing up). Images are auto-resized to ≤160px to keep RAM minimal.")
+            Text("Transparent PNGs work best. Use a view from above, facing up.")
                 .font(.system(size: 10.5))
                 .foregroundStyle(.tertiary)
         }
@@ -894,7 +894,7 @@ private struct SpiderStudioView: View {
             }
             draft.spritePNGData = png
             commitDraft()
-            flashStatus("Loaded sprite")
+            flashStatus("Loaded image")
         }
     }
 
