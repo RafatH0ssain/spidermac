@@ -650,7 +650,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
 
         canvas.onDragBegan = { [weak self, weak window, weak colony] pt in
-            guard let self, let colony, let screen = self.screenContainingCursor() else { return }
+            guard let self, let colony else { return }
             let simPt: Vec2
             if let window {
                 let offset = self.renderOffset(for: window.frame, in: colony)
@@ -667,38 +667,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             if !colony.isExpandedForDrag {
                 colony.preDragWindowFrame = oldSimFrame
             }
-            let spansAll = self.spansAllDisplays(colony)
-            var fullFrame = self.roamFrame(of: screen).union(oldSimFrame)
-            if spansAll {
-                for sc in NSScreen.screens {
-                    fullFrame = fullFrame.union(self.roamFrame(of: sc))
-                }
-            }
-
-            if oldSimFrame != fullFrame {
-                let delta = Vec2(
-                    x: Double(oldSimFrame.origin.x - fullFrame.origin.x),
-                    y: Double(oldSimFrame.origin.y - fullFrame.origin.y)
-                )
-                colony.isExpandedForDrag = true
-                colony.simulationFrame = fullFrame
-                if spansAll {
-                    let screens = NSScreen.screens
-                    colony.overlayWindow?.setFrame(self.roamFrame(of: screens[0]), display: false)
-                    for (idx, sc) in screens.dropFirst().enumerated() where idx < colony.secondaryOverlays.count {
-                        colony.secondaryOverlays[idx].window.setFrame(self.roamFrame(of: sc), display: false)
-                    }
-                } else {
-                    colony.overlayWindow?.setFrame(fullFrame, display: false)
-                }
-                colony.simulation.shiftOrigin(
-                    by: delta,
-                    newBounds: Rect2(x: 0, y: 0, width: Double(fullFrame.width), height: Double(fullFrame.height))
-                )
-                colony.simulation.beginInteractiveDrag(at: simPt + delta)
-            } else {
-                colony.simulation.beginInteractiveDrag(at: simPt)
-            }
+            colony.isExpandedForDrag = true
+            let fullFrame = self.dragFrame(for: colony)
+            let delta = Vec2(
+                x: Double(oldSimFrame.origin.x - fullFrame.origin.x),
+                y: Double(oldSimFrame.origin.y - fullFrame.origin.y)
+            )
+            colony.simulationFrame = fullFrame
+            self.layOutWindows(for: colony, frames: NSScreen.screens.map(self.roamFrame(of:)))
+            colony.simulation.shiftOrigin(
+                by: delta,
+                newBounds: Rect2(x: 0, y: 0, width: Double(fullFrame.width), height: Double(fullFrame.height))
+            )
+            colony.simulation.beginInteractiveDrag(at: simPt + delta)
             self.updateTimerCadence()
             colony.refreshAll()
         }
@@ -710,10 +691,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             colony.refreshLive()
         }
 
-        canvas.onDragDelta = { [weak colony] delta in
-            guard let colony else { return }
+        canvas.onDragDelta = { [weak self, weak colony] delta in
+            guard let self, let colony else { return }
             let currentPos = colony.simulation.activeDraggedPosition
-            let next = colony.simulation.bounds.clamped(currentPos + delta, inset: 12)
+            var next = colony.simulation.bounds.clamped(currentPos + delta, inset: 12)
+            // Displays of different sizes leave gaps; stay on the current one instead of going into them.
+            let point = self.simulationToGlobal(next, in: colony)
+            if !NSScreen.screens.contains(where: { $0.frame.contains(point) }),
+               let screen = NSScreen.screens.first(where: { $0.frame.contains(self.simulationToGlobal(currentPos, in: colony)) }) {
+                let area = screen.frame.insetBy(dx: 12, dy: 12)
+                next.x += Double(min(max(point.x, area.minX), area.maxX) - point.x)
+                next.y += Double(min(max(point.y, area.minY), area.maxY) - point.y)
+            }
             colony.simulation.updateInteractiveDrag(to: next)
             colony.refreshLive()
         }
@@ -766,10 +755,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
             let wasSpiderDrag = (colony.simulation.draggedBugId == nil)
             let dropLocal = colony.simulation.activeDraggedPosition
-            let dropGlobal = NSPoint(
-                x: colony.simulationFrame.origin.x + CGFloat(dropLocal.x),
-                y: colony.simulationFrame.origin.y + CGFloat(dropLocal.y)
-            )
+            let dropGlobal = self.simulationToGlobal(dropLocal, in: colony)
             let dropScreen = NSScreen.screens.first { $0.frame.contains(dropGlobal) } ?? self.screenContainingCursor()
 
             if wasSpiderDrag && colony.simulation.settings.stayWhereDropped, let screen = dropScreen {
@@ -811,12 +797,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         colony.isExpandedForDrag = false
         colony.isSettledAtDropPoint = true
         colony.preDragWindowFrame = nil
-        for sec in colony.secondaryOverlays {
-            sec.window.orderOut(nil)
-        }
-        colony.secondaryOverlays.removeAll()
         colony.simulationFrame = frame
-        colony.overlayWindow?.setFrame(frame, display: false)
+        layOutWindows(for: colony, frames: [frame])
         colony.simulation.settleWebAtDropPoint(
             point,
             newBounds: Rect2(x: 0, y: 0, width: Double(frame.width), height: Double(frame.height))
@@ -859,10 +841,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         return NSRect(x: vf.minX, y: vf.minY, width: vf.width, height: screen.frame.maxY - vf.minY)
     }
 
+    /// Room for a drag to reach every display. In All Displays the webs keep hanging from their own edges.
+    private func dragFrame(for colony: ColonyInstance) -> NSRect {
+        let roams = NSScreen.screens.map(roamFrame(of:))
+        let all = roams.reduce(colony.simulationFrame) { $0.union($1) }
+        guard spansAllDisplays(colony) else { return all }
+        let band = colony.simulationFrame
+        let height = roams.map(\.height).max() ?? band.height
+        let y = colony.simulation.settings.homeCorner.isTop ? band.maxY - height : band.minY
+        return NSRect(x: band.minX, y: y, width: band.width, height: height)
+    }
+
+    /// One window per frame, reusing the ones already open.
+    private func layOutWindows(for colony: ColonyInstance, frames: [NSRect]) {
+        guard let first = frames.first else { return }
+        colony.overlayWindow?.setFrame(first, display: false)
+        while colony.secondaryOverlays.count > frames.count - 1 {
+            colony.secondaryOverlays.removeLast().window.orderOut(nil)
+        }
+        for (idx, frame) in frames.dropFirst().enumerated() {
+            if idx < colony.secondaryOverlays.count {
+                colony.secondaryOverlays[idx].window.setFrame(frame, display: false)
+            } else {
+                let window = OverlayWindow(frame: frame)
+                let canvas = SpiderCanvasView(frame: NSRect(origin: .zero, size: frame.size))
+                canvas.autoresizingMask = [.width, .height]
+                wireCanvasCallbacks(canvas, window: window, colony: colony)
+                window.contentView = canvas
+                window.orderFrontRegardless()
+                colony.secondaryOverlays.append((window: window, canvas: canvas))
+            }
+        }
+    }
+
     private func renderOffset(for windowFrame: NSRect, in colony: ColonyInstance) -> CGPoint {
         let dx = colony.simulationFrame.minX - windowFrame.minX
         let dy: CGFloat
-        if !colony.isExpandedForDrag && spansAllDisplays(colony) {
+        if spansAllDisplays(colony) {
             dy = colony.simulation.settings.homeCorner.isTop ? (windowFrame.height - colony.simulationFrame.height) : 0
         } else {
             dy = colony.simulationFrame.minY - windowFrame.minY
@@ -871,7 +886,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     private func globalToSimulation(_ globalPt: NSPoint, in colony: ColonyInstance) -> Vec2 {
-        if !colony.isExpandedForDrag && spansAllDisplays(colony) {
+        if spansAllDisplays(colony) {
             let sc = NSScreen.screens.first { $0.frame.contains(globalPt) }
                 ?? NSScreen.screens.first
             let localX = Double(globalPt.x - colony.simulationFrame.minX)
@@ -889,39 +904,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         )
     }
 
+    private func simulationToGlobal(_ pt: Vec2, in colony: ColonyInstance) -> NSPoint {
+        let frame = colony.simulationFrame
+        let x = frame.minX + CGFloat(pt.x)
+        guard spansAllDisplays(colony),
+              let screen = NSScreen.screens.first(where: { ($0.frame.minX..<$0.frame.maxX).contains(x) }) else {
+            return NSPoint(x: x, y: frame.minY + CGFloat(pt.y))
+        }
+        let y = colony.simulation.settings.homeCorner.isTop
+            ? screen.frame.maxY - frame.height + CGFloat(pt.y)
+            : screen.visibleFrame.minY + CGFloat(pt.y)
+        return NSPoint(x: x, y: y)
+    }
+
     private func applyOverlayFrames(for colony: ColonyInstance, simFrame: NSRect, settings: SpiderSettings) {
         colony.simulationFrame = simFrame
         let screens = NSScreen.screens
-        if colony.index == 0 && !colony.isSettledAtDropPoint && settings.territorySpan == .allMonitors && screens.count > 1 {
-            let primaryFrame = screenBandFrame(for: screens[0], settings: settings, bandHeight: simFrame.height)
-            colony.overlayWindow?.setFrame(primaryFrame, display: false)
-
-            let extraScreens = Array(screens.dropFirst())
-            while colony.secondaryOverlays.count > extraScreens.count {
-                let removed = colony.secondaryOverlays.removeLast()
-                removed.window.orderOut(nil)
-            }
-            for (idx, sc) in extraScreens.enumerated() {
-                let secFrame = screenBandFrame(for: sc, settings: settings, bandHeight: simFrame.height)
-                if idx < colony.secondaryOverlays.count {
-                    colony.secondaryOverlays[idx].window.setFrame(secFrame, display: false)
-                } else {
-                    let secWindow = OverlayWindow(frame: secFrame)
-                    let secCanvas = SpiderCanvasView(frame: NSRect(origin: .zero, size: secFrame.size))
-                    secCanvas.autoresizingMask = [.width, .height]
-                    wireCanvasCallbacks(secCanvas, window: secWindow, colony: colony)
-                    secWindow.contentView = secCanvas
-                    secWindow.orderFrontRegardless()
-                    colony.secondaryOverlays.append((window: secWindow, canvas: secCanvas))
-                }
-            }
-        } else {
-            for sec in colony.secondaryOverlays {
-                sec.window.orderOut(nil)
-            }
-            colony.secondaryOverlays.removeAll()
-            colony.overlayWindow?.setFrame(simFrame, display: false)
-        }
+        let spansAll = colony.index == 0 && !colony.isSettledAtDropPoint && settings.territorySpan == .allMonitors && screens.count > 1
+        layOutWindows(for: colony, frames: spansAll
+            ? screens.map { screenBandFrame(for: $0, settings: settings, bandHeight: simFrame.height) }
+            : [simFrame])
     }
 
     private func refreshAllOverlays() {
