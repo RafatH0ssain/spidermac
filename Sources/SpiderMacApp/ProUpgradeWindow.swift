@@ -21,7 +21,10 @@ final class ProUpgradeWindowController: NSObject, NSWindowDelegate {
         if !storeManager.isPurchasing && !storeManager.isRestoring {
             storeManager.statusMessage = nil
         }
-        Task { await storeManager.loadProduct() }
+        Task {
+            if !storeManager.isPro { await storeManager.refreshEntitlements() }
+            await storeManager.loadProduct()
+        }
         let view = ProUpgradeView(storeManager: storeManager, highlightedFeature: feature) { [weak self] in
             self?.window?.close()
         }

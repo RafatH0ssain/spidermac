@@ -58,21 +58,23 @@ final class ProStoreManager: ObservableObject {
         }
     }
 
-    func refreshEntitlements() async {
+    /// `refunded` is a transaction StoreKit has just reported as refunded.
+    func refreshEntitlements(refunded: UInt64? = nil) async {
         if previewProOverride {
             setPro(true)
             return
         }
-        var unlocked = false
-        for await result in Transaction.currentEntitlements {
-            if case .verified(let tx) = result,
-               tx.productID == ProEntitlements.productID,
-               tx.revocationDate == nil {
-                unlocked = true
-                break
-            }
+        func unlocksPro(_ result: VerificationResult<Transaction>) -> Bool {
+            guard case .verified(let tx) = result else { return false }
+            return tx.productID == ProEntitlements.productID && tx.revocationDate == nil && tx.id != refunded
         }
-        setPro(unlocked)
+        for await result in Transaction.currentEntitlements where unlocksPro(result) {
+            setPro(true)
+            return
+        }
+        // StoreKit sometimes leaves a paid purchase out of currentEntitlements, so ask for it by name too.
+        let latest = await Transaction.latest(for: ProEntitlements.productID)
+        setPro(latest.map(unlocksPro) ?? false)
     }
 
     func purchase() async {
@@ -110,6 +112,8 @@ final class ProStoreManager: ObservableObject {
             @unknown default:
                 break
             }
+        } catch StoreKitError.networkError {
+            statusMessage = "Unable to reach the App Store. Please check your connection and try again."
         } catch {
             statusMessage = "Purchase failed: \(error.localizedDescription)"
         }
@@ -145,7 +149,12 @@ final class ProStoreManager: ObservableObject {
                 if case .verified(let tx) = result,
                    tx.productID == ProEntitlements.productID {
                     await tx.finish()
-                    await self.refreshEntitlements()
+                    // Go by the transaction itself. StoreKit's lists can take a moment to catch up with it.
+                    if tx.revocationDate == nil {
+                        self.setPro(true)
+                    } else {
+                        await self.refreshEntitlements(refunded: tx.id)
+                    }
                     if self.isPro { self.statusMessage = nil }
                 }
             }
