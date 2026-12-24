@@ -583,12 +583,14 @@ private struct SpiderStudioView: View {
                         return
                     }
                     let currentRoster = viewModel.activeRoster
-                    if currentRoster.count < 3 && !currentRoster.contains(.custom(draft.id)) {
-                        viewModel.setSlot(.custom(draft.id), at: currentRoster.count)
+                    if currentRoster.contains(.custom(draft.id)) {
+                        flashStatus("Already in the colony")
+                    } else if currentRoster.count >= 3 {
+                        flashStatus("Colony is full. Remove one first.")
                     } else {
-                        viewModel.selectSlot(.custom(draft.id))
+                        viewModel.setSlot(.custom(draft.id), at: currentRoster.count)
+                        flashStatus("Added \(draft.name)")
                     }
-                    flashStatus("Added \(draft.name)")
                 } label: {
                     HStack(spacing: 5) {
                         if !viewModel.isPro {
@@ -986,7 +988,7 @@ private struct SpiderStudioView: View {
         if panel.runModal() == .OK, let url = panel.url {
             guard let fileSize = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize,
                   fileSize > 0, fileSize <= 2 * 1024 * 1024 else {
-                flashStatus("JSON file too large (max 2 MB)")
+                flashStatus("JSON file is empty or over 2 MB")
                 return
             }
             if let str = try? String(contentsOf: url, encoding: .utf8),

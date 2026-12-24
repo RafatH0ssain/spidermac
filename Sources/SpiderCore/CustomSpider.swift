@@ -160,6 +160,10 @@ public struct CustomSpiderPreset: Equatable, Identifiable, Codable, Sendable {
         guard let data = json.data(using: .utf8) else {
             throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "Invalid UTF-8 JSON"))
         }
+        // Every field has a default, so without this any JSON object would pass for a spider.
+        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any], object["behaviorSpecies"] != nil else {
+            throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "Not a spider"))
+        }
         var preset = try JSONDecoder().decode(CustomSpiderPreset.self, from: data)
         preset.id = UUID()
         if preset.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

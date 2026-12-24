@@ -252,19 +252,6 @@ final class SpiderAppViewModel: ObservableObject {
         activeRoster.last(where: { $0.resolvedSpecies(in: settings.customSpiders) == species })
     }
 
-    func selectSlot(_ slot: SpiderSlot) {
-        let sp = slot.resolvedSpecies(in: settings.customSpiders)
-        preferredSlotBySpecies[sp] = slot
-        update { s in
-            if self.isEditingSecondary, s.secondaryColony != nil {
-                s.secondaryColony?.activeRoster = [slot]
-            } else {
-                s.activeRoster = [slot]
-                self.syncRosterFields(&s)
-            }
-        }
-    }
-
     func setSlot(_ slot: SpiderSlot, at index: Int) {
         let sp = slot.resolvedSpecies(in: settings.customSpiders)
         preferredSlotBySpecies[sp] = slot
