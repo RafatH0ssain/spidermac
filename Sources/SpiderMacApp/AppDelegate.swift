@@ -1485,7 +1485,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             let isTwoFingerActive = colony.isGlobalTwoFingerDragging || (colony.canvasView?.isTwoFingerDragging ?? false)
                 || colony.secondaryOverlays.contains { $0.canvas.isTwoFingerDragging }
             if colony.isDraggingSpider && !isTwoFingerActive && NSEvent.pressedMouseButtons == 0 {
-                cancelActiveDrag(for: colony)
+                // This can run just before the mouse-up arrives, so it has to count as letting go.
+                colony.canvasView?.cancelActiveDrag()
+                for sec in colony.secondaryOverlays { sec.canvas.cancelActiveDrag() }
+                colony.canvasView?.onDragEnded?()
             }
 
             let isModifierDragging = colony.isDraggingSpider && !colony.isGlobalTwoFingerDragging
