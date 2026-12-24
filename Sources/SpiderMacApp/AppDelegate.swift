@@ -1385,7 +1385,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             viewModel.stats = primaryColony.simulation.stats
         }
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-        NSApp.activate()
+        // macOS turns down plain activate() here, and then the first click on a menu does nothing.
+        NSApp.activate(ignoringOtherApps: true)
     }
 
     private func showStatusBarContextMenu(from button: NSStatusBarButton) {
