@@ -274,6 +274,10 @@ public struct SpiderAgent: Sendable {
         pounceBugId = nil
         pounceHitCount = 0
         headTurnTimer = 0
+        // A reaction already on its way would pull it out of the hand.
+        reactionDelay = 0
+        reactionBugId = nil
+        reactionTarget = nil
     }
 
     public mutating func updateDangle(to cursor: Vec2, dt: Double = 1.0 / 60.0) {
