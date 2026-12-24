@@ -123,29 +123,30 @@ public struct CustomSpiderPreset: Equatable, Identifiable, Codable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
-        let rawName = (try c.decodeIfPresent(String.self, forKey: .name) ?? "Custom Spider")
+        // Field by field, so one unreadable value does not cost the user the whole spider.
+        id = (try? c.decodeIfPresent(UUID.self, forKey: .id)) ?? UUID()
+        let rawName = ((try? c.decodeIfPresent(String.self, forKey: .name)) ?? "Custom Spider")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         name = rawName.isEmpty ? "Untitled Spider" : String(rawName.prefix(64))
-        behaviorSpecies = try c.decodeIfPresent(SpiderSpecies.self, forKey: .behaviorSpecies) ?? .orbWeaver
-        let decodedBody = try c.decodeIfPresent(RGBColor.self, forKey: .bodyColor) ?? RGBColor(r: 0.10, g: 0.10, b: 0.13)
-        let decodedAbdomen = try c.decodeIfPresent(RGBColor.self, forKey: .abdomenColor) ?? RGBColor(r: 0.07, g: 0.07, b: 0.10)
-        let decodedLeg = try c.decodeIfPresent(RGBColor.self, forKey: .legColor) ?? RGBColor(r: 0.14, g: 0.14, b: 0.18)
-        let decodedAccent = try c.decodeIfPresent(RGBColor.self, forKey: .accentColor) ?? RGBColor(r: 0.92, g: 0.14, b: 0.22)
-        let decodedEye = try c.decodeIfPresent(RGBColor.self, forKey: .eyeColor) ?? RGBColor(r: 0.96, g: 0.28, b: 0.34)
+        behaviorSpecies = (try? c.decodeIfPresent(SpiderSpecies.self, forKey: .behaviorSpecies)) ?? .orbWeaver
+        let decodedBody = (try? c.decodeIfPresent(RGBColor.self, forKey: .bodyColor)) ?? RGBColor(r: 0.10, g: 0.10, b: 0.13)
+        let decodedAbdomen = (try? c.decodeIfPresent(RGBColor.self, forKey: .abdomenColor)) ?? RGBColor(r: 0.07, g: 0.07, b: 0.10)
+        let decodedLeg = (try? c.decodeIfPresent(RGBColor.self, forKey: .legColor)) ?? RGBColor(r: 0.14, g: 0.14, b: 0.18)
+        let decodedAccent = (try? c.decodeIfPresent(RGBColor.self, forKey: .accentColor)) ?? RGBColor(r: 0.92, g: 0.14, b: 0.22)
+        let decodedEye = (try? c.decodeIfPresent(RGBColor.self, forKey: .eyeColor)) ?? RGBColor(r: 0.96, g: 0.28, b: 0.34)
         bodyColor = RGBColor(r: decodedBody.r, g: decodedBody.g, b: decodedBody.b)
         abdomenColor = RGBColor(r: decodedAbdomen.r, g: decodedAbdomen.g, b: decodedAbdomen.b)
         legColor = RGBColor(r: decodedLeg.r, g: decodedLeg.g, b: decodedLeg.b)
         accentColor = RGBColor(r: decodedAccent.r, g: decodedAccent.g, b: decodedAccent.b)
         eyeColor = RGBColor(r: decodedEye.r, g: decodedEye.g, b: decodedEye.b)
-        marking = try c.decodeIfPresent(CustomMarking.self, forKey: .marking) ?? .hourglass
-        legSilhouette = try c.decodeIfPresent(CustomLegSilhouette.self, forKey: .legSilhouette) ?? .slender
-        if let rawSprite = try c.decodeIfPresent(Data.self, forKey: .spritePNGData), rawSprite.count <= 512_000 {
+        marking = (try? c.decodeIfPresent(CustomMarking.self, forKey: .marking)) ?? .hourglass
+        legSilhouette = (try? c.decodeIfPresent(CustomLegSilhouette.self, forKey: .legSilhouette)) ?? .slender
+        if let rawSprite = try? c.decodeIfPresent(Data.self, forKey: .spritePNGData), rawSprite.count <= 512_000 {
             spritePNGData = rawSprite
         } else {
             spritePNGData = nil
         }
-        spriteDrawsProceduralLegs = try c.decodeIfPresent(Bool.self, forKey: .spriteDrawsProceduralLegs) ?? true
+        spriteDrawsProceduralLegs = (try? c.decodeIfPresent(Bool.self, forKey: .spriteDrawsProceduralLegs)) ?? true
     }
 
     public func exportJSON() throws -> String {

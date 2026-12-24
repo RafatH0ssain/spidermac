@@ -120,8 +120,7 @@ final class SpiderAppViewModel: ObservableObject {
     }
 
     private func commit(_ edited: SpiderSettings) {
-        let next = edited.effective(isPro: isPro, monitorCount: monitorCount)
-        saved = saved.applyingEdits(from: settings, to: next)
+        saved = saved.applyingEdits(from: settings, to: edited)
         run(saved.effective(isPro: isPro, monitorCount: monitorCount))
     }
 

@@ -1,5 +1,6 @@
 import XCTest
 @testable import SpiderCore
+@testable import SpiderMacApp
 
 final class SavedSettingsTests: XCTestCase {
     private let proConfig = SpiderSettings(
@@ -80,5 +81,33 @@ final class SavedSettingsTests: XCTestCase {
         var single = proConfig
         single.secondaryColony = nil
         XCTAssertNil(DropRecord(frame: Rect2(x: 0, y: 0, width: 400, height: 400), point: .zero, colony: 1, settings: single))
+    }
+
+    @MainActor func testTryingAllDisplaysKeepsTheSecondColony() {
+        var settings = SpiderSettings()
+        settings.secondaryColony = SecondaryColonyConfig(activeRoster: [.builtIn(.mossback), .builtIn(.inkMinimal)], homeCorner: .bottomLeft, silkTint: .gossamer)
+        let viewModel = SpiderAppViewModel(settings: settings, stats: SpiderStats(), monitorCount: 2, isPro: true)
+        viewModel.setActiveTerritorySpan(.allMonitors)
+        XCTAssertNil(viewModel.settings.secondaryColony)
+        viewModel.setActiveTerritorySpan(.corner)
+        XCTAssertEqual(viewModel.settings.secondaryColony, settings.secondaryColony)
+    }
+
+    /// For example after going back to an older version that does not know a new marking.
+    func testOneUnknownFieldKeepsTheCustomSpider() throws {
+        let mine = CustomSpiderPreset(name: "Mine", behaviorSpecies: .mossback, marking: .koiScales)
+        let data = try JSONEncoder().encode(SpiderSettings(customSpiders: [mine], activeRoster: [.custom(mine.id)]))
+        let json = String(decoding: data, as: UTF8.self).replacingOccurrences(of: "koiScales", with: "newMarking").replacingOccurrences(of: "koi_scales", with: "newMarking")
+        XCTAssertTrue(json.contains("newMarking"))
+        let back = try JSONDecoder().decode(SpiderSettings.self, from: Data(json.utf8))
+        XCTAssertEqual(back.customSpiders.first?.name, "Mine")
+        XCTAssertEqual(back.activeSpecies, [.mossback])
+    }
+
+    func testUnknownSpeciesDoesNotEmptyTheDesktop() throws {
+        let unknown = Data(#"{"species":"jumping_spider","activeRoster":[{"builtIn":{"_0":"tarantula"}}]}"#.utf8)
+        XCTAssertEqual(try JSONDecoder().decode(SpiderSettings.self, from: unknown).activeRoster, [.builtIn(.jumpingSpider)])
+        let empty = Data(#"{"activeRoster":[]}"#.utf8)
+        XCTAssertEqual(try JSONDecoder().decode(SpiderSettings.self, from: empty).activeRoster, [])
     }
 }

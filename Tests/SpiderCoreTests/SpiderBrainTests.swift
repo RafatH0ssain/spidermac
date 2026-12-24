@@ -454,7 +454,7 @@ final class SpiderBrainTests: XCTestCase {
         {
           "customSpiders": [
             {"name": "Keep Me", "marking": "hourglass"},
-            {"name": "Drop Me", "marking": "not_a_marking"}
+            "not a spider"
           ]
         }
         """
