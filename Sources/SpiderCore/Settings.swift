@@ -393,7 +393,11 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
         customSpiders = decodedCustom
         if let decodedSlots = (try? c.decodeIfPresent([FailableDecodable<SpiderSlot>].self, forKey: .activeRoster))?
             .compactMap({ $0.value }) {
-            let validSlots = Array(decodedSlots.prefix(3))
+            var validSlots = Array(decodedSlots.prefix(3))
+            // Nothing readable in a list that did have spiders. An empty list is the user's own choice.
+            if validSlots.isEmpty, let raw = try? c.nestedUnkeyedContainer(forKey: .activeRoster), !raw.isAtEnd {
+                validSlots = [.builtIn(decodedSpecies)]
+            }
             activeRoster = validSlots
             activeSpecies = validSlots.map { $0.resolvedSpecies(in: decodedCustom) }
             species = activeSpecies.first ?? decodedSpecies

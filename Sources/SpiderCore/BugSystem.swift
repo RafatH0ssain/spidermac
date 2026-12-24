@@ -231,7 +231,7 @@ public struct BugSystem: Sendable {
         guard let idx = bugs.firstIndex(where: { $0.id == id }) else { return nil }
         let pos = bugs[idx].position
         // A bug dropped on the web sticks straight away and plucks the silk, so spiders come over.
-        if let snagNode = web.findSnagNode(near: pos, radius: 28.0) {
+        if !bugs[idx].isRejected, let snagNode = web.findSnagNode(near: pos, radius: 28.0) {
             bugs[idx].state = .trapped(nodeIndex: snagNode)
             bugs[idx].velocity = .zero
             bugs[idx].struggleTimer = 0.0

@@ -22,7 +22,7 @@ let package = Package(
         ),
         .testTarget(
             name: "SpiderCoreTests",
-            dependencies: ["SpiderCore"],
+            dependencies: ["SpiderCore", "SpiderMacApp"],
             path: "Tests/SpiderCoreTests"
         )
     ]

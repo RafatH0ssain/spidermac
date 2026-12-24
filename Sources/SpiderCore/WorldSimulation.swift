@@ -196,7 +196,7 @@ public struct WorldSimulation: Sendable {
             var res = bounds.clamped(p, inset: legSafeMargin)
             if let notch = web.notchRect, notch.minY < bounds.maxY - 2.0 {
                 let clearY = max(bounds.minY + legSafeMargin, notch.minY - 16.0)
-                if res.x > notch.minX - 14.0 && res.x < notch.maxX + 14.0 && res.y > clearY {
+                if res.x > notch.minX - 14.0 && res.x < notch.maxX + 14.0 && res.y > clearY && res.y <= notch.maxY {
                     res.y = clearY
                 }
             }
@@ -304,7 +304,7 @@ public struct WorldSimulation: Sendable {
             spanChanged
 
         let oldScale = settings.sizeScale
-        let scaleChanged = abs(synced.sizeScale - oldScale) > 0.005
+        let scaleChanged = synced.sizeScale != oldScale
         let rosterChanged =
             synced.activeSpecies != settings.activeSpecies ||
             synced.activeRoster != settings.activeRoster ||
@@ -383,7 +383,7 @@ public struct WorldSimulation: Sendable {
         for i in web.strands.indices {
             let a = web.nodes[web.strands[i].a].restPosition
             let b = web.nodes[web.strands[i].b].restPosition
-            web.strands[i].restLength = max(4.0, a.distance(to: b))
+            web.strands[i].restLength = a.distance(to: b)
         }
         web.retreatPosition = scaledPoint(web.retreatPosition)
         web.webRadius = max(55.0, web.webRadius * ratio)
@@ -458,6 +458,12 @@ public struct WorldSimulation: Sendable {
     public mutating func giveBackDragRoom(by delta: Vec2, newBounds: Rect2) {
         homeBounds = nil
         shiftOrigin(by: delta, newBounds: newBounds)
+        // Crowded out of the perch, a spider can settle just past the edge, where it would be cut off.
+        let inset = 14.0 * max(0.5, settings.sizeScale)
+        spider.position = newBounds.clamped(spider.position, inset: inset)
+        for i in companions.indices {
+            companions[i].agent.position = newBounds.clamped(companions[i].agent.position, inset: inset)
+        }
     }
 
     /// Moves everything when the overlay window changes size, such as during a drag.
@@ -518,6 +524,14 @@ public struct WorldSimulation: Sendable {
         func isHome(_ agent: SpiderAgent, perch: Vec2) -> Bool {
             territory.contains(agent.position) || agent.position.distance(to: perch) < homeRadius
         }
+        /// Resting, or busy somewhere on its own web.
+        func isSettledIn(_ agent: SpiderAgent) -> Bool {
+            switch agent.activity {
+            case .perched: return true
+            case .weaving, .grooming, .waving, .silkPatrol, .feeding, .chomping, .sleeping: return !agent.isHeadingHome && territory.contains(agent.position)
+            default: return false
+            }
+        }
         var allHome = true
         if case .perched = spider.activity, !isHome(spider, perch: perchForSpider(index: 0, total: total)) {
             spider.headHome()
@@ -527,9 +541,9 @@ public struct WorldSimulation: Sendable {
                !isHome(companions[i].agent, perch: perchForSpider(index: i + 1, total: total)) {
                 companions[i].agent.headHome()
             }
-            if case .perched = companions[i].agent.activity {} else { allHome = false }
+            if !isSettledIn(companions[i].agent) { allHome = false }
         }
-        if case .perched = spider.activity {} else { allHome = false }
+        if !isSettledIn(spider) { allHome = false }
         return allHome
     }
 
@@ -742,7 +756,7 @@ public struct WorldSimulation: Sendable {
         if companions.contains(where: { $0.agent.isMoving }) { return true }
         if !bugs.bugs.isEmpty || !bugs.debris.isEmpty { return true }
         if cursorRadiation > 0.02 || !cursorIsotopes.isEmpty { return true }
-        if web.kineticEnergy > 0.03 { return true }
+        if web.kineticEnergy > 0.03 || web.needsPhysicsWake { return true }
         if !web.danglingThreads.isEmpty { return true }
         if hasSpiders && (web.nextStrandToBuild() != nil || web.nextStrandToRepair() != nil) { return true }
         let wakeRadius = max(web.webRadius * 1.45, 220)

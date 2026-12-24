@@ -171,7 +171,7 @@ public struct SpiderAgent: Sendable {
     }
 
     public var isMoving: Bool {
-        if velocity.lengthSquared > 1.0 || hopOffset > 0.1 || isDangling {
+        if velocity.lengthSquared > 1.0 || hopOffset > 0.1 || hopVelocity > 0 || isDangling {
             return true
         }
         if !venomProjectiles.isEmpty || !venomSplatters.isEmpty || !inkRipples.isEmpty || !enderParticles.isEmpty || !isotopeMotes.isEmpty || bioPulse > 0.05 || venomStrikePulse > 0.05 || symbioteSurge > 0.05 || warpArrivePulse > 0.02 || isVanished {
@@ -1521,7 +1521,7 @@ public struct SpiderAgent: Sendable {
                 var c = bounds.clamped(p, inset: legSafeMargin)
                 if let notch = web.notchRect, notch.minY < bounds.maxY - 2.0 {
                     let clearY = max(bounds.minY + legSafeMargin, notch.minY - 16.0)
-                    if c.x > notch.minX - 14.0 && c.x < notch.maxX + 14.0 && c.y > clearY {
+                    if c.x > notch.minX - 14.0 && c.x < notch.maxX + 14.0 && c.y > clearY && c.y <= notch.maxY {
                         c.y = clearY
                     }
                 }
@@ -2155,7 +2155,7 @@ public struct SpiderAgent: Sendable {
             position = bounds.clamped(position, inset: legSafeMargin)
             if let notch = web.notchRect, notch.minY < bounds.maxY - 2.0 {
                 let clearY = max(bounds.minY + legSafeMargin, notch.minY - 16.0)
-                if position.x > notch.minX - 14.0 && position.x < notch.maxX + 14.0 && position.y > clearY {
+                if position.x > notch.minX - 14.0 && position.x < notch.maxX + 14.0 && position.y > clearY && position.y <= notch.maxY {
                     position.y = clearY
                 }
             }
@@ -2573,7 +2573,7 @@ public struct SpiderAgent: Sendable {
                 }
                 if let notch = currentNotchRect, notch.minY < currentBounds.maxY - 2.0 {
                     let clearY = max(currentBounds.minY + currentSafeMargin, notch.minY - 16.0)
-                    if probe.x > notch.minX - 14.0 && probe.x < notch.maxX + 14.0 && probe.y > clearY {
+                    if probe.x > notch.minX - 14.0 && probe.x < notch.maxX + 14.0 && probe.y > clearY && probe.y <= notch.maxY {
                         return true
                     }
                 }
