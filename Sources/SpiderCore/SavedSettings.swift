@@ -84,8 +84,11 @@ public enum FullscreenRule {
         screenWidth: Double,
         screenHeight: Double,
         notchInset: Double,
-        desktopVisible: Bool
+        desktopVisible: Bool,
+        isFrontApp: Bool
     ) -> Bool {
+        // A fullscreen Space stays fullscreen while you work on another display. A borderless window only counts in front.
+        guard isFrontApp || !desktopVisible else { return false }
         guard windowWidth >= screenWidth - 2 else { return false }
         if windowHeight >= screenHeight - 2 { return true }
         return notchInset > 0 && !desktopVisible && windowHeight >= screenHeight - notchInset - 8

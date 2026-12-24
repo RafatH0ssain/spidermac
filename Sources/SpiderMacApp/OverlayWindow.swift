@@ -147,6 +147,12 @@ final class SpiderCanvasView: NSView {
     // MARK: - Trackpad
 
     /// Two-finger drag, same as an Option-drag.
+    /// Follows the fingers whichever way the user has scrolling set.
+    static func dragDelta(for event: NSEvent) -> Vec2 {
+        let speed = event.isDirectionInvertedFromDevice ? 1.15 : -1.15
+        return Vec2(x: Double(event.scrollingDeltaX) * speed, y: Double(event.scrollingDeltaY) * -speed)
+    }
+
     override func scrollWheel(with event: NSEvent) {
         // Trackpads only, and ignore the coasting after the fingers lift.
         guard event.hasPreciseScrollingDeltas, event.momentumPhase.isEmpty else {
@@ -168,10 +174,7 @@ final class SpiderCanvasView: NSView {
                 onDragBegan?(pt)
             }
             if isTwoFingerDragging {
-                let invert: Double = event.isDirectionInvertedFromDevice ? 1.0 : -1.0
-                let dx = Double(event.scrollingDeltaX) * 1.4 * invert
-                let dy = -Double(event.scrollingDeltaY) * 1.4 * invert
-                onDragDelta?(Vec2(x: dx, y: dy))
+                onDragDelta?(Self.dragDelta(for: event))
             }
         case .ended, .cancelled:
             if isTwoFingerDragging {
