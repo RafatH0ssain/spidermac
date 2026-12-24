@@ -84,7 +84,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var isTimerHighRate: Bool = false
     private var lastTickTime: CFTimeInterval = CACurrentMediaTime()
     private var statsSyncCounter: Int = 0
-    private var isAutoHiddenForFullscreen: Bool = false
+    private var isHiddenForSharing = false
+    private var coveredDisplays: [NSRect] = []
     private var isScreenAsleep: Bool = false
     private var observerTokens: [NSObjectProtocol] = []
     private var trackpadMonitor: Any? = nil
@@ -351,6 +352,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         if colony.isDraggingSpider {
             colony.isDraggingSpider = false
             _ = colony.simulation.endInteractiveDrag()
+            updateVisibility(of: colony)
         }
         for w in colony.allWindows {
             w.ignoresMouseEvents = true
@@ -541,7 +543,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             if oldSettings.autoHideFullscreen != newSettings.autoHideFullscreen ||
                oldSettings.autoHideScreenShare != newSettings.autoHideScreenShare ||
                oldSettings.isHidden != newSettings.isHidden {
-                self.updateFullscreenAutoHide()
+                self.updateAutoHide()
                 self.updateScreenShareTimer()
             }
             if oldSettings.trackpadGesturesEnabled != newSettings.trackpadGesturesEnabled ||
@@ -550,9 +552,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             }
             if oldSettings.globalShortcutsEnabled != newSettings.globalShortcutsEnabled {
                 self.syncGlobalHotkeys()
-            }
-            if oldSettings.lowResMode != newSettings.lowResMode {
-                self.updateMenuBarIcon(lowRes: newSettings.lowResMode)
             }
             self.updateOverlayVisibility()
             self.updateTimerCadence()
@@ -788,6 +787,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                     )
                 }
             }
+            self.updateVisibility(of: colony)
             self.updateTimerCadence()
             colony.refreshAll()
         }
@@ -868,10 +868,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 canvas.autoresizingMask = [.width, .height]
                 wireCanvasCallbacks(canvas, window: window, colony: colony)
                 window.contentView = canvas
-                window.orderFrontRegardless()
                 colony.secondaryOverlays.append((window: window, canvas: canvas))
             }
         }
+        updateVisibility(of: colony)
     }
 
     private func renderOffset(for windowFrame: NSRect, in colony: ColonyInstance) -> CGPoint {
@@ -1001,8 +1001,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     @discardableResult
     private func handleTrackpadGestureEvent(_ event: NSEvent) -> Bool {
         guard primaryColony.simulation.settings.trackpadGesturesEnabled,
-              !primaryColony.simulation.settings.isHidden,
-              !isAutoHiddenForFullscreen else { return false }
+              !isHiddenEverywhere else { return false }
 
         let mouseGlobal = NSEvent.mouseLocation
         let gesturePad = 32.0
@@ -1013,8 +1012,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             guard event.hasPreciseScrollingDeltas, event.momentumPhase.isEmpty else { return false }
             switch event.phase {
             case .changed:
-                let delta = Vec2(x: Double(event.scrollingDeltaX) * 1.15, y: Double(-event.scrollingDeltaY) * 1.15)
-                draggingColony.canvasView?.onDragDelta?(delta)
+                draggingColony.canvasView?.onDragDelta?(SpiderCanvasView.dragDelta(for: event))
             case .ended, .cancelled:
                 draggingColony.isGlobalTwoFingerDragging = false
                 draggingColony.canvasView?.onDragEnded?()
@@ -1053,6 +1051,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 return true
             }
         }
+
+        guard !coveredDisplays.contains(where: { $0.contains(mouseGlobal) }) else { return false }
 
         // Otherwise route to the first colony whose spider/bug is under the cursor.
         for colony in allColonies {
@@ -1114,12 +1114,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         self.statusItem = item
     }
 
-    private func updateMenuBarIcon(lowRes: Bool) {
-        guard let button = statusItem?.button else { return }
-        button.image = makeMenuBarSpiderIcon()
-        button.image?.isTemplate = true
-    }
-
     private func observeSystemEvents() {
         let screenObs = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification,
@@ -1143,7 +1137,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 for colony in self.allColonies where colony.isDraggingSpider && !colony.isGlobalTwoFingerDragging {
                     self.cancelActiveDrag(for: colony)
                 }
-                self.updateFullscreenAutoHide()
+                self.updateAutoHide()
+                self.syncWindowEdgeTethers()
             }
         }
         let spaceObs = wsCenter.addObserver(
@@ -1152,7 +1147,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.updateFullscreenAutoHide()
+                self?.updateAutoHide()
+                self?.syncWindowEdgeTethers()
             }
         }
         observerTokens.append(appObs)
@@ -1247,6 +1243,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
         syncDropRecords()
         updateOverlayVisibility()
+        updateAutoHide()
+        updateTimerCadence()
         refreshAllOverlays()
     }
 
@@ -1353,14 +1351,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     // MARK: - Timer
 
     private func updateTimerCadence() {
-        if primaryColony.simulation.settings.isHidden || isAutoHiddenForFullscreen || isScreenAsleep {
+        if isScreenAsleep || !allColonies.contains(where: isShown) {
             tickTimer?.invalidate()
             tickTimer = nil
             isTimerHighRate = false
             return
         }
 
-        let wantHighRate = allColonies.contains { $0.simulation.needsActiveRendering || $0.isDraggingSpider }
+        let wantHighRate = allColonies.contains { isShown($0) && ($0.simulation.needsActiveRendering || $0.isDraggingSpider) }
         let wantLowRes = primaryColony.simulation.settings.lowResMode
         let targetInterval = wantHighRate ? (wantLowRes ? (1.0 / 15.0) : (1.0 / 36.0)) : 0.20
         if let existing = tickTimer,
@@ -1389,7 +1387,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let rawDt = max(1.0 / 240.0, now - lastTickTime)
         lastTickTime = now
 
-        guard !primaryColony.simulation.settings.isHidden && !isAutoHiddenForFullscreen else {
+        guard allColonies.contains(where: isShown) else {
             updateTimerCadence()
             return
         }
@@ -1402,7 +1400,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         var claimedMouseCapture = false
 
         var anyStepped = false
-        for colony in allColonies {
+        for colony in allColonies where isShown(colony) {
             let localPt = globalToSimulation(mouseGlobal, in: colony)
             colony.simulation.updateCursor(to: localPt, dt: min(0.25, rawDt))
             colony.simulation.isLureActive = lureActive
@@ -1491,7 +1489,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 lastSavedStats = primaryColony.simulation.stats
                 saveStats(primaryColony.simulation.stats)
             }
-            if popover?.isShown == true && viewModel.stats != primaryColony.simulation.stats {
+            if (popover?.isShown == true || controlsWindow?.isVisible == true) && viewModel.stats != primaryColony.simulation.stats {
                 viewModel.stats = primaryColony.simulation.stats
             }
         }
@@ -1554,7 +1552,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             guard screenShareTimer == nil else { return }
             let timer = Timer(timeInterval: 2.0, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated {
-                    self?.pollScreenSharingOnly()
+                    self?.updateAutoHide()
                 }
             }
             timer.tolerance = 1.0
@@ -1566,63 +1564,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
     }
 
-    private func pollScreenSharingOnly() {
-        guard !primaryColony.simulation.settings.isHidden, !anyColonyDragging, !isScreenAsleep else { return }
-        let sharing = primaryColony.simulation.settings.autoHideScreenShare && MacOSSystemBridge.isScreenSharingActive()
-        let fullscreen = primaryColony.simulation.settings.autoHideFullscreen && isActiveAppFullscreen()
-        let shouldHide = sharing || fullscreen
-        if shouldHide != isAutoHiddenForFullscreen {
-            isAutoHiddenForFullscreen = shouldHide
+    private func updateAutoHide() {
+        let settings = primaryColony.simulation.settings
+        guard !settings.isHidden, !anyColonyDragging, !isScreenAsleep else { return }
+
+        let sharing = settings.autoHideScreenShare && MacOSSystemBridge.isScreenSharingActive()
+        let covered = settings.autoHideFullscreen ? fullscreenDisplays() : []
+        if sharing != isHiddenForSharing || covered != coveredDisplays {
+            isHiddenForSharing = sharing
+            coveredDisplays = covered
             updateOverlayVisibility()
             updateTimerCadence()
-            if !shouldHide { refreshAllOverlays() }
+            refreshAllOverlays()
         }
     }
 
-    private func updateFullscreenAutoHide() {
-        guard !primaryColony.simulation.settings.isHidden, !anyColonyDragging else { return }
-
-        var shouldHide = false
-        if primaryColony.simulation.settings.autoHideFullscreen && isActiveAppFullscreen() {
-            shouldHide = true
-        }
-        if !shouldHide && primaryColony.simulation.settings.autoHideScreenShare && MacOSSystemBridge.isScreenSharingActive() {
-            shouldHide = true
+    /// Frames of the displays a fullscreen window fills.
+    private func fullscreenDisplays() -> [NSRect] {
+        guard let infoList = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]],
+              let primaryH = NSScreen.screens.first?.frame.height else {
+            return []
         }
 
-        if shouldHide != isAutoHiddenForFullscreen {
-            isAutoHiddenForFullscreen = shouldHide
-            updateOverlayVisibility()
-            updateTimerCadence()
-        }
-        if !shouldHide {
-            syncWindowEdgeTethers()
-        }
-    }
-
-    private func isActiveAppFullscreen() -> Bool {
-        guard let frontApp = NSWorkspace.shared.frontmostApplication,
-              frontApp.bundleIdentifier != Bundle.main.bundleIdentifier else {
-            return false
-        }
-
-        let targetScreens: [NSScreen] = allColonies.compactMap {
-            $0.overlayWindow?.screen ?? screen(forDisplayIndex: $0.displayIndex)
-        }
-        guard !targetScreens.isEmpty else { return false }
-
-        guard let infoList = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] else {
-            return false
-        }
-
-        let primaryH = NSScreen.screens.first?.frame.height ?? targetScreens[0].frame.height
+        let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
         let desktopLayer = Int(CGWindowLevelForKey(.desktopIconWindow))
-        var appWindows: [NSRect] = []
+        var appWindows: [(rect: NSRect, isFront: Bool)] = []
         var desktops: [NSRect] = []
 
         for info in infoList {
             guard let layer = info[kCGWindowLayer as String] as? Int,
                   layer == 0 || layer == desktopLayer,
+                  let pid = info[kCGWindowOwnerPID as String] as? pid_t,
+                  pid != ProcessInfo.processInfo.processIdentifier,
+                  (info[kCGWindowAlpha as String] as? Double ?? 1) > 0,
                   let boundsDict = info[kCGWindowBounds as String] as? [String: CGFloat],
                   let x = boundsDict["X"],
                   let yTop = boundsDict["Y"],
@@ -1633,36 +1607,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             let rect = NSRect(x: x, y: primaryH - yTop - h, width: w, height: h)
             if layer == desktopLayer {
                 desktops.append(rect)
-            } else if info[kCGWindowOwnerPID as String] as? pid_t == frontApp.processIdentifier {
-                appWindows.append(rect)
+            } else {
+                appWindows.append((rect, pid == frontPID))
             }
         }
 
-        return targetScreens.contains { screen in
+        return NSScreen.screens.filter { screen in
             let desktopVisible = desktops.contains { $0.contains(NSPoint(x: screen.frame.midX, y: screen.frame.midY)) }
             return appWindows.contains { window in
-                window.intersects(screen.frame) && FullscreenRule.isFullscreen(
-                    windowWidth: Double(window.width),
-                    windowHeight: Double(window.height),
+                let part = window.rect.intersection(screen.frame)
+                return FullscreenRule.isFullscreen(
+                    windowWidth: Double(part.width),
+                    windowHeight: Double(part.height),
                     screenWidth: Double(screen.frame.width),
                     screenHeight: Double(screen.frame.height),
                     notchInset: Double(screen.safeAreaInsets.top),
-                    desktopVisible: desktopVisible
+                    desktopVisible: desktopVisible,
+                    isFrontApp: window.isFront
                 )
             }
-        }
+        }.map(\.frame)
+    }
+
+    private var isHiddenEverywhere: Bool {
+        viewModel.settings.isHidden || isHiddenForSharing
+    }
+
+    /// A colony being dragged keeps its windows, or it would stop getting the mouse.
+    private func isCovered(_ window: NSWindow, of colony: ColonyInstance) -> Bool {
+        !colony.isDraggingSpider && coveredDisplays.contains { $0.contains(NSPoint(x: window.frame.midX, y: window.frame.midY)) }
+    }
+
+    private func isShown(_ colony: ColonyInstance) -> Bool {
+        !isHiddenEverywhere && colony.allWindows.contains { !isCovered($0, of: colony) }
     }
 
     private func updateOverlayVisibility() {
-        let hidden = primaryColony.simulation.settings.isHidden || isAutoHiddenForFullscreen
-        if hidden {
-            cancelAllActiveDrags()
-            for colony in allColonies {
-                for w in colony.allWindows { w.orderOut(nil) }
-            }
-        } else {
-            for colony in allColonies {
-                for w in colony.allWindows { w.orderFrontRegardless() }
+        if isHiddenEverywhere { cancelAllActiveDrags() }
+        for colony in allColonies { updateVisibility(of: colony) }
+    }
+
+    private func updateVisibility(of colony: ColonyInstance) {
+        for window in colony.allWindows {
+            if isHiddenEverywhere || isCovered(window, of: colony) {
+                window.orderOut(nil)
+            } else if !window.isVisible {
+                window.orderFrontRegardless()
             }
         }
     }
@@ -1743,37 +1733,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             ctx.addPath(abd)
             ctx.fillPath()
             ctx.restoreGState()
-            return true
-        }
-        image.isTemplate = true
-        return image
-    }
-
-    /// M6 · Crisp symmetrical 18x18 pixel-art template spider icon for Low-Res Mode in the macOS menu bar.
-    private func makePixelMenuBarSpiderIcon() -> NSImage {
-        let size = NSSize(width: 18, height: 18)
-        let image = NSImage(size: size, flipped: false) { _ in
-            NSColor.black.setFill()
-            func px(_ x: Int, _ y: Int, _ w: Int = 1, _ h: Int = 1) {
-                NSRect(x: x, y: y, width: w, height: h).fill()
-            }
-            for s in [-1, 1] {
-                func leg(_ ox: Int, _ y: Int, _ w: Int) {
-                    px(s > 0 ? 9 + ox : 9 - ox - w, y, w, 1)
-                }
-                leg(3, 13, 2); leg(5, 14, 2)
-                leg(3, 10, 3); leg(6, 11, 1)
-                leg(3, 7, 3);  leg(6, 6, 1)
-                leg(3, 4, 2);  leg(5, 3, 2)
-            }
-            px(6, 2, 6, 6)
-            px(7, 8, 4, 1) // centered waist bridge connecting abdomen & head
-            // Head with additive fills leaving (7, 12) and (10, 12) empty for negative-space pixel eyes
-            px(6, 9, 6, 3)
-            px(6, 12, 1, 1)
-            px(8, 12, 2, 1)
-            px(11, 12, 1, 1)
-            px(6, 13, 6, 1)
             return true
         }
         image.isTemplate = true
