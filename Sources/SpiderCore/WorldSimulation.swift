@@ -36,6 +36,8 @@ public struct WorldSimulation: Sendable {
     public private(set) var cursorRadiationSource: Vec2? = nil
     /// Custom preset ID of the Radioactive spider irradiating the cursor, if any.
     public private(set) var cursorRadiationCustomId: UUID? = nil
+    /// The web's own area while a drag has the simulation covering every display.
+    public private(set) var homeBounds: Rect2?
     public private(set) var cursorIsotopes: [IsotopeMote] = []
     private var cursorIsotopeCooldown: Double = 0
 
@@ -280,6 +282,7 @@ public struct WorldSimulation: Sendable {
     }
 
     public mutating func resize(bounds newBounds: Rect2, notchRect newNotch: Rect2? = nil) {
+        homeBounds = nil
         guard newBounds != bounds || newNotch != notchRect || floatingWebCenter != nil, newBounds.width > 80, newBounds.height > 80 else { return }
         bounds = newBounds
         notchRect = newNotch
@@ -359,16 +362,17 @@ public struct WorldSimulation: Sendable {
         let ratio = center == nil ? newScale / oldScale : (0.45 + 0.55 * newScale) / (0.45 + 0.55 * oldScale)
         let corner = settings.homeCorner
         let isCanopy = settings.territorySpan != .corner
-        let anchorX = corner.isLeft ? bounds.minX : bounds.maxX
-        let anchorY = corner.isTop ? bounds.maxY : bounds.minY
+        let home = homeBounds ?? bounds
+        let anchorX = corner.isLeft ? home.minX : home.maxX
+        let anchorY = corner.isTop ? home.maxY : home.minY
 
         func scaledPoint(_ pt: Vec2) -> Vec2 {
             if let center {
-                return bounds.clamped(center + (pt - center) * ratio, inset: 2.0)
+                return home.clamped(center + (pt - center) * ratio, inset: 2.0)
             }
             let nx = isCanopy ? pt.x : (anchorX + (pt.x - anchorX) * ratio)
             let ny = anchorY + (pt.y - anchorY) * ratio
-            return bounds.clamped(Vec2(x: nx, y: ny), inset: 2.0)
+            return home.clamped(Vec2(x: nx, y: ny), inset: 2.0)
         }
 
         for i in web.nodes.indices {
@@ -392,6 +396,8 @@ public struct WorldSimulation: Sendable {
         for i in web.shedMolts.indices {
             web.shedMolts[i].position = scaledPoint(web.shedMolts[i].position)
         }
+        // Spiders out on a drag stay where they are.
+        guard homeBounds == nil else { return }
         spider.position = scaledPoint(spider.position)
         for i in companions.indices {
             companions[i].agent.position = scaledPoint(companions[i].agent.position)
@@ -407,7 +413,7 @@ public struct WorldSimulation: Sendable {
         bugs.releaseTrappedBugs()
         if let center = floatingWebCenter {
             web.generateFloatingWeb(
-                in: bounds,
+                in: homeBounds ?? bounds,
                 center: center,
                 species: settings.species,
                 sizeScale: settings.sizeScale,
@@ -415,7 +421,7 @@ public struct WorldSimulation: Sendable {
             )
         } else {
             web.generateLayout(
-                in: bounds,
+                in: homeBounds ?? bounds,
                 corner: settings.homeCorner,
                 territorySpan: settings.territorySpan,
                 species: settings.species,
@@ -443,9 +449,23 @@ public struct WorldSimulation: Sendable {
         bugs.spawnBug(in: bounds, corner: settings.homeCorner, webHub: web.hubPosition, waypoints: web.patrolWaypoints, kind: kind, reduceMotion: reduceMotion)
     }
 
+    /// Widens the area for a drag. The web keeps belonging to `homeBounds` until the room is given back.
+    public mutating func makeRoomForDrag(by delta: Vec2, newBounds: Rect2) {
+        homeBounds = homeBounds ?? bounds
+        shiftOrigin(by: delta, newBounds: newBounds)
+    }
+
+    public mutating func giveBackDragRoom(by delta: Vec2, newBounds: Rect2) {
+        homeBounds = nil
+        shiftOrigin(by: delta, newBounds: newBounds)
+    }
+
     /// Moves everything when the overlay window changes size, such as during a drag.
     public mutating func shiftOrigin(by delta: Vec2, newBounds: Rect2) {
         bounds = newBounds
+        if let home = homeBounds {
+            homeBounds = Rect2(x: home.x + delta.x, y: home.y + delta.y, width: home.width, height: home.height)
+        }
         if let n = notchRect {
             notchRect = Rect2(x: n.x + delta.x, y: n.y + delta.y, width: n.width, height: n.height)
         }
@@ -516,6 +536,7 @@ public struct WorldSimulation: Sendable {
     /// Builds a web where the spider was dropped (Stay Where Dropped).
     public mutating func settleWebAtDropPoint(_ point: Vec2, newBounds: Rect2) {
         bounds = newBounds
+        homeBounds = nil
         floatingWebCenter = point
         bugs.releaseTrappedBugs()
         web.generateFloatingWeb(

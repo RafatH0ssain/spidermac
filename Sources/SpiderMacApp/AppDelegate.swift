@@ -18,6 +18,8 @@ private final class ColonyInstance {
     var isExpandedForDrag: Bool = false
     var isSettledAtDropPoint: Bool = false
     var preDragWindowFrame: NSRect? = nil
+    /// Where the web should go once the spider is home, if the layout changed meanwhile.
+    var frameAfterDrag: NSRect? = nil
     var lastReportedStats: SpiderStats
 
     init(index: Int, displayIndex: Int, simulation: WorldSimulation) {
@@ -70,6 +72,7 @@ private final class ColonyInstance {
 final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var statusItem: NSStatusItem?
     private var popover: NSPopover?
+    private var terminateSignal: DispatchSourceSignal?
     private var studioController: SpiderStudioWindowController?
     private var storeManager: ProStoreManager!
     private var upgradeController: ProUpgradeWindowController?
@@ -86,6 +89,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var statsSyncCounter: Int = 0
     private var isHiddenForSharing = false
     private var coveredDisplays: [NSRect] = []
+    /// Windows seen filling a display while their app had the Dock hidden, as video players and games do.
+    private var ownFullscreenWindows: Set<CGWindowID> = []
     private var isScreenAsleep: Bool = false
     private var observerTokens: [NSObjectProtocol] = []
     private var trackpadMonitor: Any? = nil
@@ -160,11 +165,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             self.viewModel.setProUnlocked(unlocked)
         }
         setupViewModelCallbacks()
+        updateAutoHide()
         setupOverlayWindow(for: primaryColony, frame: primaryRect)
         syncSecondaryColony(with: savedSettings)
         syncDropRecords()
         setupMenuBarItem()
         setupMainMenu()
+        quitCleanlyOnSignal()
         setupGlobalHotkeys()
         setupTrackpadMonitor()
         observeSystemEvents()
@@ -184,6 +191,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         showControls()
         return false
+    }
+
+    /// macOS keeps an auto-hidden menu bar out for as long as a menu bar popover is open, even once its app is gone.
+    /// Only a restart clears that, so close it before quitting.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let popover, popover.isShown else { return .terminateNow }
+        popover.animates = false
+        popover.close()
+        // A timer, because the main queue stands still when the signal handler below is what got us here.
+        let reply = Timer(timeInterval: 0.15, repeats: false) { _ in
+            MainActor.assumeIsolated { NSApp.reply(toApplicationShouldTerminate: true) }
+        }
+        RunLoop.main.add(reply, forMode: .common)
+        return .terminateLater
+    }
+
+    /// `kill` and updaters send SIGTERM. Quit properly instead of dropping dead.
+    private func quitCleanlyOnSignal() {
+        signal(SIGTERM, SIG_IGN)
+        let source = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        source.setEventHandler { NSApp.terminate(nil) }
+        source.resume()
+        terminateSignal = source
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -295,9 +325,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
     }
 
+    /// Counts the top row of pixels, which `NSRect.contains` leaves out.
+    private func screen(at point: NSPoint) -> NSScreen? {
+        NSScreen.screens.first { NSMouseInRect(point, $0.frame, false) }
+    }
+
     private func screenContainingCursor() -> NSScreen? {
-        let mouse = NSEvent.mouseLocation
-        return NSScreen.screens.first { $0.frame.contains(mouse) }
+        return screen(at: NSEvent.mouseLocation)
             ?? primaryColony?.overlayWindow?.screen
             ?? NSScreen.main
             ?? NSScreen.screens.first
@@ -434,7 +468,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 )
             } else if existing.isExpandedForDrag {
                 if !existing.isSettledAtDropPoint {
-                    existing.preDragWindowFrame = targetFrame
+                    existing.frameAfterDrag = targetFrame
                 }
             } else if !existing.isSettledAtDropPoint && frameChanged {
                 applyOverlayFrames(for: existing, simFrame: targetFrame, settings: secSettings)
@@ -517,7 +551,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                     )
                 } else if self.primaryColony.isExpandedForDrag {
                     if !self.primaryColony.isSettledAtDropPoint {
-                        self.primaryColony.preDragWindowFrame = newPrimaryFrame
+                        self.primaryColony.frameAfterDrag = newPrimaryFrame
                     }
                 } else if !self.primaryColony.isSettledAtDropPoint && frameChanged {
                     self.applyOverlayFrames(for: self.primaryColony, simFrame: newPrimaryFrame, settings: newSettings)
@@ -601,7 +635,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         wireCanvasCallbacks(canvas, window: window, colony: colony)
 
         window.contentView = canvas
-        window.orderFrontRegardless()
 
         colony.overlayWindow = window
         colony.canvasView = canvas
@@ -666,6 +699,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             let oldSimFrame = colony.simulationFrame
             if !colony.isExpandedForDrag {
                 colony.preDragWindowFrame = oldSimFrame
+                colony.frameAfterDrag = nil
             }
             colony.isExpandedForDrag = true
             let fullFrame = self.dragFrame(for: colony)
@@ -675,7 +709,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             )
             colony.simulationFrame = fullFrame
             self.layOutWindows(for: colony, frames: NSScreen.screens.map(self.roamFrame(of:)))
-            colony.simulation.shiftOrigin(
+            colony.simulation.makeRoomForDrag(
                 by: delta,
                 newBounds: Rect2(x: 0, y: 0, width: Double(fullFrame.width), height: Double(fullFrame.height))
             )
@@ -697,9 +731,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             var next = colony.simulation.bounds.clamped(currentPos + delta, inset: 12)
             // Displays of different sizes leave gaps; stay on the current one instead of going into them.
             let point = self.simulationToGlobal(next, in: colony)
-            if !NSScreen.screens.contains(where: { $0.frame.contains(point) }),
-               let screen = NSScreen.screens.first(where: { $0.frame.contains(self.simulationToGlobal(currentPos, in: colony)) }) {
-                let area = screen.frame.insetBy(dx: 12, dy: 12)
+            if !NSScreen.screens.contains(where: { self.roamFrame(of: $0).contains(point) }),
+               let screen = self.screen(at: self.simulationToGlobal(currentPos, in: colony)) {
+                let area = self.roamFrame(of: screen).insetBy(dx: 12, dy: 12)
                 next.x += Double(min(max(point.x, area.minX), area.maxX) - point.x)
                 next.y += Double(min(max(point.y, area.minY), area.maxY) - point.y)
             }
@@ -756,7 +790,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             let wasSpiderDrag = (colony.simulation.draggedBugId == nil)
             let dropLocal = colony.simulation.activeDraggedPosition
             let dropGlobal = self.simulationToGlobal(dropLocal, in: colony)
-            let dropScreen = NSScreen.screens.first { $0.frame.contains(dropGlobal) } ?? self.screenContainingCursor()
+            let dropScreen = self.screen(at: dropGlobal) ?? self.screenContainingCursor()
 
             if wasSpiderDrag && colony.simulation.settings.stayWhereDropped, let screen = dropScreen {
                 let vf = screen.visibleFrame
@@ -775,23 +809,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             } else {
                 _ = colony.simulation.endInteractiveDrag()
                 if !wasSpiderDrag, !colony.simulation.isAnySpiderHeadingHome, colony.isExpandedForDrag, let restore = colony.preDragWindowFrame {
-                    let delta = Vec2(
-                        x: Double(colony.simulationFrame.origin.x - restore.origin.x),
-                        y: Double(colony.simulationFrame.origin.y - restore.origin.y)
-                    )
-                    colony.isExpandedForDrag = false
-                    colony.preDragWindowFrame = nil
-                    self.applyOverlayFrames(for: colony, simFrame: restore, settings: colony.simulation.settings)
-                    colony.simulation.shiftOrigin(
-                        by: delta,
-                        newBounds: Rect2(x: 0, y: 0, width: Double(restore.width), height: Double(restore.height))
-                    )
+                    self.giveBackDragRoom(for: colony, to: restore)
                 }
             }
             self.updateVisibility(of: colony)
             self.updateTimerCadence()
             colony.refreshAll()
         }
+    }
+
+    private func giveBackDragRoom(for colony: ColonyInstance, to home: NSRect) {
+        let settings = colony.simulation.settings
+        let delta = Vec2(
+            x: Double(colony.simulationFrame.origin.x - home.origin.x),
+            y: Double(colony.simulationFrame.origin.y - home.origin.y)
+        )
+        colony.isExpandedForDrag = false
+        colony.preDragWindowFrame = nil
+        applyOverlayFrames(for: colony, simFrame: home, settings: settings)
+        colony.simulation.giveBackDragRoom(
+            by: delta,
+            newBounds: Rect2(x: 0, y: 0, width: Double(home.width), height: Double(home.height))
+        )
+        if let next = colony.frameAfterDrag, next != home {
+            applyOverlayFrames(for: colony, simFrame: next, settings: settings)
+            colony.simulation.resize(
+                bounds: Rect2(x: 0, y: 0, width: Double(next.width), height: Double(next.height)),
+                notchRect: computeNotchRect(in: next, territorySpan: settings.territorySpan, displayIndex: colony.displayIndex)
+            )
+        }
+        colony.frameAfterDrag = nil
     }
 
     private func settle(_ colony: ColonyInstance, in frame: NSRect, at point: Vec2) {
@@ -888,8 +935,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     private func globalToSimulation(_ globalPt: NSPoint, in colony: ColonyInstance) -> Vec2 {
         if spansAllDisplays(colony) {
-            let sc = NSScreen.screens.first { $0.frame.contains(globalPt) }
-                ?? NSScreen.screens.first
+            let sc = screen(at: globalPt) ?? NSScreen.screens.first
             let localX = Double(globalPt.x - colony.simulationFrame.minX)
             if let sc {
                 let localY = colony.simulation.settings.homeCorner.isTop
@@ -908,8 +954,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private func simulationToGlobal(_ pt: Vec2, in colony: ColonyInstance) -> NSPoint {
         let frame = colony.simulationFrame
         let x = frame.minX + CGFloat(pt.x)
+        // Displays above one another share the same x, so go by the one the cursor is on.
+        let candidates = NSScreen.screens.filter { ($0.frame.minX..<$0.frame.maxX).contains(x) }
         guard spansAllDisplays(colony),
-              let screen = NSScreen.screens.first(where: { ($0.frame.minX..<$0.frame.maxX).contains(x) }) else {
+              let screen = candidates.first(where: { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) }) ?? candidates.first else {
             return NSPoint(x: x, y: frame.minY + CGFloat(pt.y))
         }
         let y = colony.simulation.settings.homeCorner.isTop
@@ -1053,7 +1101,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             }
         }
 
-        guard !coveredDisplays.contains(where: { $0.contains(mouseGlobal) }) else { return false }
+        guard !coveredDisplays.contains(where: { NSMouseInRect(mouseGlobal, $0, false) }) else { return false }
 
         // Otherwise route to the first colony whose spider/bug is under the cursor.
         for colony in allColonies {
@@ -1434,6 +1482,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             colony.simulation.isLureActive = lureActive
 
             let isTwoFingerActive = colony.isGlobalTwoFingerDragging || (colony.canvasView?.isTwoFingerDragging ?? false)
+                || colony.secondaryOverlays.contains { $0.canvas.isTwoFingerDragging }
             if colony.isDraggingSpider && !isTwoFingerActive && NSEvent.pressedMouseButtons == 0 {
                 cancelActiveDrag(for: colony)
             }
@@ -1448,7 +1497,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             if shouldCapture { claimedMouseCapture = true }
 
             for w in colony.allWindows {
-                let captureThis = shouldCapture && (isModifierDragging || isGestureLatched || w.frame.contains(mouseGlobal))
+                let captureThis = shouldCapture && (isModifierDragging || isGestureLatched || NSMouseInRect(mouseGlobal, w.frame, false))
                 if w.ignoresMouseEvents == captureThis {
                     w.ignoresMouseEvents = !captureThis
                     w.backgroundColor = captureThis ? NSColor(white: 0, alpha: 0.001) : .clear
@@ -1484,17 +1533,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                    width: Double(targetFrame.width),
                    height: Double(targetFrame.height)
                )) {
-                let delta = Vec2(
-                    x: Double(colony.simulationFrame.origin.x - targetFrame.origin.x),
-                    y: Double(colony.simulationFrame.origin.y - targetFrame.origin.y)
-                )
-                colony.isExpandedForDrag = false
-                colony.preDragWindowFrame = nil
-                applyOverlayFrames(for: colony, simFrame: targetFrame, settings: colony.simulation.settings)
-                colony.simulation.shiftOrigin(
-                    by: delta,
-                    newBounds: Rect2(x: 0, y: 0, width: Double(targetFrame.width), height: Double(targetFrame.height))
-                )
+                giveBackDragRoom(for: colony, to: targetFrame)
                 colony.refreshAll()
             }
         }
@@ -1616,12 +1655,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
         let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
         let desktopLayer = Int(CGWindowLevelForKey(.desktopIconWindow))
-        var appWindows: [(rect: NSRect, isFront: Bool)] = []
+        // Front to back.
+        var appWindows: [(id: CGWindowID, rect: NSRect, pid: pid_t)] = []
         var desktops: [NSRect] = []
 
         for info in infoList {
             guard let layer = info[kCGWindowLayer as String] as? Int,
                   layer == 0 || layer == desktopLayer,
+                  let id = info[kCGWindowNumber as String] as? CGWindowID,
                   let pid = info[kCGWindowOwnerPID as String] as? pid_t,
                   pid != ProcessInfo.processInfo.processIdentifier,
                   (info[kCGWindowAlpha as String] as? Double ?? 1) > 0,
@@ -1636,14 +1677,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             if layer == desktopLayer {
                 desktops.append(rect)
             } else {
-                appWindows.append((rect, pid == frontPID))
+                appWindows.append((id, rect, pid))
             }
         }
 
+        // Only known for the app in front, so remember it for when another one is.
+        let frontHidesDock = !NSApp.currentSystemPresentationOptions.isDisjoint(with: [.hideDock, .autoHideDock])
+        ownFullscreenWindows.formIntersection(appWindows.map(\.id))
+
         return NSScreen.screens.filter { screen in
+            // With the menu bar and Dock hidden, a maximized window is as big as a fullscreen one.
+            let maximizedFills = screen.visibleFrame.height >= screen.frame.height - 8
             let desktopVisible = desktops.contains { $0.contains(NSPoint(x: screen.frame.midX, y: screen.frame.midY)) }
-            return appWindows.contains { window in
+            let here = appWindows.filter { screen.frame.contains(NSPoint(x: $0.rect.midX, y: $0.rect.midY)) }
+            return here.enumerated().contains { index, window in
                 let part = window.rect.intersection(screen.frame)
+                if frontHidesDock && window.pid == frontPID && part.width >= screen.frame.width - 2 {
+                    ownFullscreenWindows.insert(window.id)
+                }
                 return FullscreenRule.isFullscreen(
                     windowWidth: Double(part.width),
                     windowHeight: Double(part.height),
@@ -1651,8 +1702,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                     screenHeight: Double(screen.frame.height),
                     notchInset: Double(screen.safeAreaInsets.top),
                     desktopVisible: desktopVisible,
-                    isFrontApp: window.isFront
-                )
+                    isOnTop: index == 0 || window.pid == frontPID,
+                    mayBeMaximized: maximizedFills && !ownFullscreenWindows.contains(window.id)
+                ) && NSRunningApplication(processIdentifier: window.pid)?.activationPolicy == .regular
             }
         }.map(\.frame)
     }

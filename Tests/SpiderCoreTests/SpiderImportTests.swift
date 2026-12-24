@@ -5,6 +5,7 @@ final class SpiderImportTests: XCTestCase {
     func testUnrelatedJSONIsNotASpider() {
         XCTAssertThrowsError(try CustomSpiderPreset.importJSON("{}"))
         XCTAssertThrowsError(try CustomSpiderPreset.importJSON(#"{"name": "left-pad", "version": "1.3.0"}"#))
+        XCTAssertThrowsError(try CustomSpiderPreset.importJSON(#"{"behaviorSpecies": null}"#))
     }
 
     func testExportedSpiderComesBack() throws {

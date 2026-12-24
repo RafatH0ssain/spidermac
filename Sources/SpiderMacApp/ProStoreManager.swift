@@ -17,6 +17,8 @@ final class ProStoreManager: ObservableObject {
     private var product: Product?
     private var updatesTask: Task<Void, Never>?
     private let previewProOverride: Bool
+    /// Goes up with every purchase or refund, so a slower check that began before it cannot undo it.
+    private var changes = 0
 
     init() {
         #if SPIDERMAC_LOCAL_PRO
@@ -68,13 +70,14 @@ final class ProStoreManager: ObservableObject {
             guard case .verified(let tx) = result else { return false }
             return tx.productID == ProEntitlements.productID && tx.revocationDate == nil && tx.id != refunded
         }
+        let before = changes
         for await result in Transaction.currentEntitlements where unlocksPro(result) {
-            setPro(true)
+            if changes == before { setPro(true) }
             return
         }
         // StoreKit sometimes leaves a paid purchase out of currentEntitlements, so ask for it by name too.
         let latest = await Transaction.latest(for: ProEntitlements.productID)
-        setPro(latest.map(unlocksPro) ?? false)
+        if changes == before { setPro(latest.map(unlocksPro) ?? false) }
     }
 
     func purchase() async {
@@ -99,6 +102,7 @@ final class ProStoreManager: ObservableObject {
             case .success(let verification):
                 switch verification {
                 case .verified(let tx):
+                    changes += 1
                     await tx.finish()
                     setPro(true)
                     statusMessage = "SpiderMac Pro unlocked!"
@@ -148,6 +152,7 @@ final class ProStoreManager: ObservableObject {
                 guard let self else { return }
                 if case .verified(let tx) = result,
                    tx.productID == ProEntitlements.productID {
+                    self.changes += 1
                     await tx.finish()
                     // Go by the transaction itself. StoreKit's lists can take a moment to catch up with it.
                     if tx.revocationDate == nil {
