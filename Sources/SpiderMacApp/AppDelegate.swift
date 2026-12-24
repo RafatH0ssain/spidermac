@@ -1298,6 +1298,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             hosting.sizingOptions = [.preferredContentSize]
             let pop = NSPopover()
             pop.behavior = .transient
+            pop.hasFullSizeContent = true
             pop.animates = true
             pop.delegate = self
             pop.contentViewController = hosting

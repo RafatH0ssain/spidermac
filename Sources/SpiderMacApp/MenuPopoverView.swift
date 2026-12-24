@@ -36,6 +36,8 @@ struct MenuPopoverView: View {
         }
         .animation(.easeOut(duration: 0.16), value: showingSettings)
         .frame(width: menuWidth, height: menuHeight)
+        // Keeps the text readable over whatever is behind the popover.
+        .background(Color(nsColor: .windowBackgroundColor).opacity(0.85).ignoresSafeArea())
         .onAppear {
             launchAtLogin = MacOSSystemBridge.isLaunchAtLoginEnabled
             bugIntervalText = "\(Int(viewModel.settings.ambientBugInterval.rounded()))"
@@ -292,38 +294,28 @@ struct MenuPopoverView: View {
                     .fill(Color.primary.opacity(0.12))
                     .frame(width: 1, height: 14)
 
-                ZStack {
+                Menu {
+                    Button("Random Bug") { viewModel.onSpawnBug?(nil, viewModel.selectedColonyIndex) }
+                    Divider()
+                    ForEach(BugKind.allCases) { kind in
+                        if viewModel.isPro {
+                            Button(kind.displayName) {
+                                viewModel.onSpawnBug?(kind, viewModel.selectedColonyIndex)
+                            }
+                        } else {
+                            Button("\(kind.displayName) · Pro") {
+                                viewModel.onRequestUpgrade?(.specificBugPicker)
+                            }
+                        }
+                    }
+                } label: {
                     Image(systemName: "chevron.down")
                         .font(.system(size: 9, weight: .semibold))
                         .foregroundStyle(.secondary)
                         .frame(width: 26, height: 28)
-
-                    Menu {
-                        Button("Random Bug") { viewModel.onSpawnBug?(nil, viewModel.selectedColonyIndex) }
-                        Divider()
-                        ForEach(BugKind.allCases) { kind in
-                            if viewModel.isPro {
-                                Button(kind.displayName) {
-                                    viewModel.onSpawnBug?(kind, viewModel.selectedColonyIndex)
-                                }
-                            } else {
-                                Button {
-                                    viewModel.onRequestUpgrade?(.specificBugPicker)
-                                } label: {
-                                    Label(kind.displayName, systemImage: "lock.fill")
-                                }
-                            }
-                        }
-                    } label: {
-                        Color.clear
-                            .frame(width: 26, height: 28)
-                            .contentShape(Rectangle())
-                    }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.hidden)
-                    .frame(width: 26, height: 28)
+                        .contentShape(Rectangle())
                 }
-                .frame(width: 26, height: 28)
+                .pillMenu()
                 .help(viewModel.isPro ? "Pick specific bug to spawn" : "Browse bugs (specific bug spawning requires Pro)")
                 .accessibilityLabel("Pick specific bug to spawn")
             }
@@ -367,14 +359,8 @@ struct MenuPopoverView: View {
                     Menu {
                         ForEach(0..<viewModel.monitorCount, id: \.self) { idx in
                             let blocked = (idx == 0 && viewModel.settings.territorySpan == .fullTop)
-                            Button {
+                            menuChoice("Display \(idx + 1)", selected: viewModel.activeDisplayIndex == idx) {
                                 viewModel.setSecondaryDisplayIndex(idx)
-                            } label: {
-                                if viewModel.activeDisplayIndex == idx {
-                                    Label("Display \(idx + 1)", systemImage: "checkmark")
-                                } else {
-                                    Text("Display \(idx + 1)")
-                                }
                             }
                             .disabled(blocked)
                         }
@@ -393,7 +379,7 @@ struct MenuPopoverView: View {
                                 .fill(Color.primary.opacity(0.07))
                         )
                     }
-                    .menuStyle(.borderlessButton)
+                    .pillMenu()
                     .fixedSize()
                 }
 
@@ -422,75 +408,47 @@ struct MenuPopoverView: View {
                         .buttonStyle(.plain)
                         .help(isOther ? "\(corner.displayName) (swap with other colony)" : corner.displayName)
                         .accessibilityLabel(corner.displayName)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
                     }
                 }
             }
 
-            // Area & Silk dropdown pills — visual SwiftUI pill + transparent native Menu overlay for exact alignment.
             HStack(spacing: 8) {
-                ZStack {
+                Menu {
+                    ForEach(viewModel.allowedSpansForActiveColony) { span in
+                        let locked = !viewModel.isPro && ProEntitlements.isProTerritory(span)
+                        menuChoice(span.displayName, selected: viewModel.activeTerritorySpan == span, locked: locked) {
+                            if locked {
+                                viewModel.onRequestUpgrade?(.fullAndAllWebs)
+                            } else {
+                                viewModel.setActiveTerritorySpan(span)
+                            }
+                        }
+                    }
+                } label: {
                     dropdownPill(label: "Area", value: shortSpanName(viewModel.activeTerritorySpan))
-                    Menu {
-                        ForEach(viewModel.allowedSpansForActiveColony) { span in
-                            let locked = !viewModel.isPro && ProEntitlements.isProTerritory(span)
-                            Button {
-                                if locked {
-                                    viewModel.onRequestUpgrade?(.fullAndAllWebs)
-                                } else {
-                                    viewModel.setActiveTerritorySpan(span)
-                                }
-                            } label: {
-                                if viewModel.activeTerritorySpan == span {
-                                    Label(span.displayName, systemImage: "checkmark")
-                                } else if locked {
-                                    Label("\(span.displayName) · Pro", systemImage: "lock.fill")
-                                } else {
-                                    Text(span.displayName)
-                                }
-                            }
-                        }
-                    } label: {
-                        Color.clear
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .contentShape(Rectangle())
-                    }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.hidden)
                 }
-                .frame(maxWidth: .infinity)
-                .frame(height: 26)
+                .pillMenu()
+                .accessibilityLabel("Area")
+                .accessibilityValue(shortSpanName(viewModel.activeTerritorySpan))
 
-                ZStack {
-                    dropdownPill(label: "Silk", value: viewModel.activeSilkTint.displayName)
-                    Menu {
-                        ForEach(SilkTint.allCases) { tint in
-                            let locked = !viewModel.isPro && ProEntitlements.isProSilk(tint)
-                            Button {
-                                if locked {
-                                    viewModel.onRequestUpgrade?(.premiumSilk)
-                                } else {
-                                    viewModel.setActiveSilkTint(tint)
-                                }
-                            } label: {
-                                if viewModel.activeSilkTint == tint {
-                                    Label(tint.displayName, systemImage: "checkmark")
-                                } else if locked {
-                                    Label("\(tint.displayName) · Pro", systemImage: "lock.fill")
-                                } else {
-                                    Text(tint.displayName)
-                                }
+                Menu {
+                    ForEach(SilkTint.allCases) { tint in
+                        let locked = !viewModel.isPro && ProEntitlements.isProSilk(tint)
+                        menuChoice(tint.displayName, selected: viewModel.activeSilkTint == tint, locked: locked) {
+                            if locked {
+                                viewModel.onRequestUpgrade?(.premiumSilk)
+                            } else {
+                                viewModel.setActiveSilkTint(tint)
                             }
                         }
-                    } label: {
-                        Color.clear
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .contentShape(Rectangle())
                     }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.hidden)
+                } label: {
+                    dropdownPill(label: "Silk", value: viewModel.activeSilkTint.displayName)
                 }
-                .frame(maxWidth: .infinity)
-                .frame(height: 26)
+                .pillMenu()
+                .accessibilityLabel("Silk")
+                .accessibilityValue(viewModel.activeSilkTint.displayName)
             }
 
             // Web Fill row
@@ -530,6 +488,7 @@ struct MenuPopoverView: View {
                     set: { v in viewModel.update(animated: false) { $0.sizeScale = v } }
                 ), in: 0.5...1.5)
                 .controlSize(.mini)
+                .accessibilityLabel("Size")
                 Text(String(format: "%.1f×", viewModel.settings.sizeScale))
                     .font(.system(size: 10.5).monospacedDigit())
                     .foregroundStyle(.tertiary)
@@ -547,6 +506,7 @@ struct MenuPopoverView: View {
                     set: { v in viewModel.update(animated: false) { $0.webOpacity = v } }
                 ), in: 0.15...1.0)
                 .controlSize(.mini)
+                .accessibilityLabel("Opacity")
                 Text("\(Int((viewModel.settings.webOpacity * 100).rounded()))%")
                     .font(.system(size: 10.5).monospacedDigit())
                     .foregroundStyle(.tertiary)
@@ -589,10 +549,16 @@ struct MenuPopoverView: View {
             }
             .buttonStyle(.plain)
             .help("Toggle retro pixel spiders, webs, bugs & effects")
-        .accessibilityLabel("Low-Res Mode")
+            .accessibilityLabel("Low-Res Mode")
+            .accessibilityValue(isLowRes ? "On" : "Off")
         }
         .padding(10)
         .background(bentoCardBackground)
+    }
+
+    /// Recent macOS hides icons in menus, so the tick is the system's own and Pro is spelled out.
+    private func menuChoice(_ title: String, selected: Bool, locked: Bool = false, action: @escaping () -> Void) -> some View {
+        Toggle(locked ? "\(title) · Pro" : title, isOn: Binding(get: { selected }, set: { _ in action() }))
     }
 
     private func dropdownPill(label: String, value: String) -> some View {
@@ -617,6 +583,7 @@ struct MenuPopoverView: View {
                 .fill(Color.primary.opacity(0.07))
         )
         .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
     }
 
     private var footerBar: some View {
@@ -927,6 +894,7 @@ struct MenuPopoverView: View {
                         set: { v in viewModel.update(animated: false) { $0.curiosity = v } }
                     ), in: 0.0...1.0)
                     .controlSize(.mini)
+                    .accessibilityLabel("Curiosity")
                     .disabled(!viewModel.isPro)
                     .allowsHitTesting(viewModel.isPro)
                     .opacity(viewModel.isPro ? 1.0 : 0.45)
@@ -968,6 +936,7 @@ struct MenuPopoverView: View {
                                     )
                             )
                             .focused($isBugIntervalFocused)
+                            .accessibilityLabel("Seconds between bugs")
                             .onSubmit { commitBugInterval() }
                             .onChange(of: bugIntervalText) { _, newValue in
                                 let filtered = newValue.filter { $0.isNumber }
@@ -998,6 +967,7 @@ struct MenuPopoverView: View {
                     .toggleStyle(.switch)
                     .labelsHidden()
                     .controlSize(.mini)
+                    .accessibilityLabel("Ambient Bugs")
                 }
                 .frame(height: 17)
                 alignedToggle("Window-Edge Patrol", isOn: Binding(
@@ -1193,34 +1163,6 @@ struct MenuPopoverView: View {
             )
     }
 
-    private var pixelCornerTick: some View {
-        Rectangle()
-            .fill(uiAccent)
-            .frame(width: 5, height: 5)
-            .allowsHitTesting(false)
-    }
-
-    private func pixelSegmentedSlider(value: Binding<Double>, range: ClosedRange<Double>) -> some View {
-        let segments = 10
-        let frac = (value.wrappedValue - range.lowerBound) / max(0.0001, range.upperBound - range.lowerBound)
-        return HStack(spacing: 3) {
-            ForEach(0..<segments, id: \.self) { idx in
-                let threshold = Double(idx) / Double(segments - 1)
-                let filled = frac + 0.04 >= threshold
-                Button {
-                    let target = range.lowerBound + threshold * (range.upperBound - range.lowerBound)
-                    value.wrappedValue = min(range.upperBound, max(range.lowerBound, target))
-                } label: {
-                    Rectangle()
-                        .fill(filled ? uiAccent : Color.primary.opacity(0.14))
-                        .frame(height: 8)
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .frame(maxWidth: .infinity)
-    }
-
     private func shortSpanName(_ span: TerritorySpan) -> String {
         switch span {
         case .corner: return "Corner"
@@ -1265,5 +1207,12 @@ struct MenuPopoverView: View {
                 .accessibilityLabel(label)
         }
         .frame(height: 17)
+    }
+}
+
+private extension View {
+    /// The borderless menu style ignores the label's size, which leaves only a sliver to click.
+    func pillMenu() -> some View {
+        menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
     }
 }
