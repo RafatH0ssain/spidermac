@@ -110,7 +110,7 @@ extension SpiderRenderer {
             ctx.saveGState(); ctx.addEllipse(in: rect); ctx.clip()
             if let g = CGGradient(colorsSpace: sRGBSpace, colors: [base.mix(light, 0.42).cg(), base.cg(), base.scaled(0.55).cg()] as CFArray, locations: [0, 0.55, 1]) {
                 ctx.drawRadialGradient(g, startCenter: CGPoint(x: rect.midX + rect.width * 0.12, y: rect.midY + rect.height * 0.16), startRadius: 0,
-                                       endCenter: CGPoint(x: rect.midX, y: rect.midY), endRadius: max(rect.width, rect.height) * 0.56, options: [.drawsAfterEndLocation])
+                                       endCenter: CGPoint(x: rect.midX, y: rect.midY), endRadius: max(rect.width, rect.height) * 0.56, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
             }
             ctx.restoreGState()
         }

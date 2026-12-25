@@ -110,7 +110,7 @@ extension SpiderRenderer {
                 startRadius: 0.6 * s,
                 endCenter: CGPoint(x: -10.4 * s, y: 0.9 * s),
                 endRadius: 11.4 * s,
-                options: [.drawsAfterEndLocation]
+                options: [.drawsBeforeStartLocation, .drawsAfterEndLocation]
             )
         }
 
@@ -212,7 +212,7 @@ extension SpiderRenderer {
             colors: [rimLight.mix(baseChitin, 0.55).cg(), baseChitin.cg(), darkEdge.cg()] as CFArray,
             locations: [0, 0.56, 1]
         ) {
-            ctx.drawRadialGradient(cg, startCenter: CGPoint(x: 2.1 * s, y: -1.3 * s), startRadius: 0.3 * s, endCenter: CGPoint(x: 1.2 * s, y: 0.3 * s), endRadius: 5.4 * s, options: [.drawsAfterEndLocation])
+            ctx.drawRadialGradient(cg, startCenter: CGPoint(x: 2.1 * s, y: -1.3 * s), startRadius: 0.3 * s, endCenter: CGPoint(x: 1.2 * s, y: 0.3 * s), endRadius: 5.4 * s, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
         }
         ctx.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.16))
         ctx.fillEllipse(in: CGRect(x: -0.2 * s, y: -2.6 * s, width: 3.0 * s, height: 1.1 * s))
@@ -298,7 +298,7 @@ extension SpiderRenderer {
                 startRadius: 0.5 * s,
                 endCenter: CGPoint(x: abdX - 0.6 * s, y: 0.6 * s),
                 endRadius: abdLen * 0.66,
-                options: [.drawsAfterEndLocation]
+                options: [.drawsBeforeStartLocation, .drawsAfterEndLocation]
             )
         }
 
@@ -399,7 +399,7 @@ extension SpiderRenderer {
                 startRadius: 0.6 * s,
                 endCenter: CGPoint(x: 1.6 * s, y: 0.4 * s),
                 endRadius: 8.8 * s,
-                options: [.drawsAfterEndLocation]
+                options: [.drawsBeforeStartLocation, .drawsAfterEndLocation]
             )
         }
         // Subtle ocular crown band
@@ -457,7 +457,7 @@ extension SpiderRenderer {
                 startRadius: 0.1 * s,
                 endCenter: CGPoint(x: cx, y: cy),
                 endRadius: r,
-                options: [.drawsAfterEndLocation]
+                options: [.drawsBeforeStartLocation, .drawsAfterEndLocation]
             )
             // Curved optical glass lens reflection arc
             ctx.setStrokeColor(CGColor(srgbRed: 0.88, green: 0.94, blue: 1.0, alpha: isMain ? 0.78 : 0.62))
@@ -515,7 +515,7 @@ extension SpiderRenderer {
             ctx.addPath(abd)
             ctx.clip()
             if let vol = CGGradient(colorsSpace: sRGBSpace, colors: [glass.cg(0.92), deep.cg(0.98)] as CFArray, locations: [0.12, 1.0]) {
-                ctx.drawRadialGradient(vol, startCenter: CGPoint(x: -8.0 * s, y: -1.6 * s), startRadius: 0.6 * s, endCenter: CGPoint(x: -10.2 * s, y: 0), endRadius: 10.4 * s, options: [.drawsAfterEndLocation])
+                ctx.drawRadialGradient(vol, startCenter: CGPoint(x: -8.0 * s, y: -1.6 * s), startRadius: 0.6 * s, endCenter: CGPoint(x: -10.2 * s, y: 0), endRadius: 10.4 * s, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
             }
             if let aura = CGGradient(colorsSpace: sRGBSpace, colors: [glow.cg(min(1, 0.32 * pulseBoost)), glow.cg(0)] as CFArray, locations: [0, 1]) {
                 ctx.drawRadialGradient(aura, startCenter: CGPoint(x: -9.8 * s, y: 0), startRadius: 0.4 * s, endCenter: CGPoint(x: -9.8 * s, y: 0), endRadius: 5.5 * s, options: [])
@@ -553,7 +553,7 @@ extension SpiderRenderer {
                 colors: [shell.cg(), deep.cg(), BodyRGB(r: 0.03, g: 0.01, b: 0.025).cg()] as CFArray,
                 locations: [0, 0.58, 1.0]
             ) {
-                ctx.drawRadialGradient(fg, startCenter: CGPoint(x: -8.6 * s, y: -1.4 * s), startRadius: 0.6 * s, endCenter: CGPoint(x: -10.2 * s, y: 0.4 * s), endRadius: 10.6 * s, options: [.drawsAfterEndLocation])
+                ctx.drawRadialGradient(fg, startCenter: CGPoint(x: -8.6 * s, y: -1.4 * s), startRadius: 0.6 * s, endCenter: CGPoint(x: -10.2 * s, y: 0.4 * s), endRadius: 10.6 * s, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
             }
             let outerRing = CGRect(x: -14.2 * s, y: -3.5 * s, width: 8.6 * s, height: 7.0 * s)
             let innerRing = CGRect(x: -12.4 * s, y: -2.0 * s, width: 5.0 * s, height: 4.0 * s)
@@ -583,7 +583,7 @@ extension SpiderRenderer {
             ctx.addPath(abd)
             ctx.clip()
             if let ag = CGGradient(colorsSpace: sRGBSpace, colors: [shell.cg(), deep.cg(), BodyRGB(r: 0.02, g: 0.02, b: 0.04).cg()] as CFArray, locations: [0, 0.56, 1]) {
-                ctx.drawRadialGradient(ag, startCenter: CGPoint(x: -7.8 * s, y: -1.8 * s), startRadius: 0.8 * s, endCenter: CGPoint(x: -10.2 * s, y: 0.4 * s), endRadius: 10.6 * s, options: [.drawsAfterEndLocation])
+                ctx.drawRadialGradient(ag, startCenter: CGPoint(x: -7.8 * s, y: -1.8 * s), startRadius: 0.8 * s, endCenter: CGPoint(x: -10.2 * s, y: 0.4 * s), endRadius: 10.6 * s, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
             }
             let spots: [(CGFloat, CGFloat, CGFloat)] = [
                 (-6.2, -2.6, 0.65), (-6.4, 2.3, 0.58),
@@ -846,7 +846,7 @@ extension SpiderRenderer {
                     startRadius: 0.2 * s,
                     endCenter: domeCenter,
                     endRadius: domeR,
-                    options: [.drawsAfterEndLocation]
+                    options: [.drawsBeforeStartLocation, .drawsAfterEndLocation]
                 )
             }
             // Suspended toxic venom bubbles inside glass vat

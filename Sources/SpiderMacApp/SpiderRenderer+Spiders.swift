@@ -314,7 +314,7 @@ extension SpiderRenderer {
                     startRadius: 0,
                     endCenter: center,
                     endRadius: haloR,
-                    options: [.drawsAfterEndLocation]
+                    options: [.drawsBeforeStartLocation, .drawsAfterEndLocation]
                 )
                 ctx.restoreGState()
             }

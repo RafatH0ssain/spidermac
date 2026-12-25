@@ -617,7 +617,7 @@ extension SpiderRenderer {
             startRadius: 0,
             endCenter: CGPoint(x: pt.x, y: pt.y),
             endRadius: outerR,
-            options: [.drawsAfterEndLocation]
+            options: [.drawsBeforeStartLocation, .drawsAfterEndLocation]
         )
         ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.96, blue: 0.62, alpha: 0.95))
         ctx.fillEllipse(in: CGRect(x: pt.x - 3.0, y: pt.y - 3.0, width: 6.0, height: 6.0))
@@ -840,7 +840,7 @@ extension SpiderRenderer {
                     startRadius: 0,
                     endCenter: pt,
                     endRadius: auraR,
-                    options: [.drawsAfterEndLocation]
+                    options: [.drawsBeforeStartLocation, .drawsAfterEndLocation]
                 )
             }
         }
