@@ -1498,7 +1498,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             && (flags.contains(.option) || flags.contains(.command))
         var claimedMouseCapture = false
 
-        var anyStepped = false
         for colony in allColonies where isShown(colony) {
             let localPt = globalToSimulation(mouseGlobal, in: colony)
             colony.simulation.updateCursor(to: localPt, dt: min(0.25, rawDt))
@@ -1532,7 +1531,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             }
 
             if colony.simulation.needsActiveRendering || colony.isDraggingSpider {
-                anyStepped = true
                 colony.simulation.advance(dt: rawDt)
                 triggerOptionalFeedback(for: colony.simulation.lastFrameEvents)
 
@@ -1565,12 +1563,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             }
         }
 
-        if anyStepped {
-            windowEdgeCheckCounter += 1
-            if windowEdgeCheckCounter >= 18 {
-                windowEdgeCheckCounter = 0
-                syncWindowEdgeTethers()
-            }
+        // At rest too, or a finished web would never notice the window in front.
+        windowEdgeCheckCounter += 1
+        if windowEdgeCheckCounter >= 18 {
+            windowEdgeCheckCounter = 0
+            syncWindowEdgeTethers()
         }
 
         updateTimerCadence()

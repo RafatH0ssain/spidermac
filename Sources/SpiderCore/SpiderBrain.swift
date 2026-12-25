@@ -171,7 +171,7 @@ public struct SpiderAgent: Sendable {
     }
 
     public var isMoving: Bool {
-        if velocity.lengthSquared > 1.0 || hopOffset > 0.1 || hopVelocity > 0 || isDangling {
+        if velocity.lengthSquared > 1.0 || hopOffset > 0.1 || hopVelocity > 0 || isDangling || isWindowPatrolling {
             return true
         }
         if !venomProjectiles.isEmpty || !venomSplatters.isEmpty || !inkRipples.isEmpty || !enderParticles.isEmpty || !isotopeMotes.isEmpty || bioPulse > 0.05 || venomStrikePulse > 0.05 || symbioteSurge > 0.05 || warpArrivePulse > 0.02 || isVanished {
@@ -475,8 +475,7 @@ public struct SpiderAgent: Sendable {
         bugs: inout BugSystem,
         stats: inout SpiderStats,
         reduceMotion: Bool = false,
-        windowTopEdge: (minX: Double, maxX: Double, y: Double)? = nil,
-        windowPatrolAvailable: Bool = false
+        windowTopEdge: (minX: Double, maxX: Double, y: Double)? = nil
     ) {
         let profile = settings.species.profile
         breathPhase += dt * 2.2
@@ -906,12 +905,12 @@ public struct SpiderAgent: Sendable {
                 activity = .weaving(strandId: nextTorn, isRepair: true, phase: .movingToStart)
                 idleTimer = 0
             } else if !weavePriority && quirkCooldown <= 0 && idleTimer > 1.6 * perchedTimingFactor {
-                triggerIdleQuirk(bounds: bounds, cursor: cursor, myPerch: myPerch, otherSpiders: otherSpiders, minSeparation: minSeparation, settings: settings, web: web, reduceMotion: reduceMotion, windowTopEdge: windowTopEdge, windowPatrolAvailable: windowPatrolAvailable)
+                triggerIdleQuirk(bounds: bounds, cursor: cursor, myPerch: myPerch, otherSpiders: otherSpiders, minSeparation: minSeparation, settings: settings, web: web, reduceMotion: reduceMotion)
             } else if let nextUnbuilt = web.nextStrandToBuild(excluding: claimedStrands, avoiding: otherSpiders, clearance: minSeparation * 1.15), idleTimer > 0.8 * perchedTimingFactor {
                 activity = .weaving(strandId: nextUnbuilt, isRepair: false, phase: .movingToStart)
                 idleTimer = 0
             } else if quirkCooldown <= 0 && idleTimer > 2.4 * perchedTimingFactor {
-                triggerIdleQuirk(bounds: bounds, cursor: cursor, myPerch: myPerch, otherSpiders: otherSpiders, minSeparation: minSeparation, settings: settings, web: web, reduceMotion: reduceMotion, windowTopEdge: windowTopEdge, windowPatrolAvailable: windowPatrolAvailable)
+                triggerIdleQuirk(bounds: bounds, cursor: cursor, myPerch: myPerch, otherSpiders: otherSpiders, minSeparation: minSeparation, settings: settings, web: web, reduceMotion: reduceMotion)
             }
 
         case .leaping(let start, let target, var progress, let duration, let arcHeight):
@@ -2250,6 +2249,24 @@ public struct SpiderAgent: Sendable {
         return false
     }
 
+    /// Rappels down to walk a stretch of the front window's top edge. False if it is busy or the window is out of reach.
+    mutating func startWindowPatrol(along edge: (minX: Double, maxX: Double, y: Double), bounds: Rect2, sizeScale: Double) -> Bool {
+        guard case .perched = activity,
+              edge.maxX - edge.minX >= 120.0,
+              edge.y > bounds.minY + 38.0,
+              edge.y < bounds.maxY - 22.0,
+              position.x >= edge.minX - 120.0,
+              position.x <= edge.maxX + 120.0 else { return false }
+        let inset = min(min(bounds.width, bounds.height) * 0.22, 14.0 * max(0.5, sizeScale))
+        let landingX = Math2D.clamp(position.x, min: edge.minX + 36.0, max: edge.maxX - 36.0)
+        let landing = bounds.clamped(Vec2(x: landingX, y: edge.y), inset: inset)
+        guard (24.0...260.0).contains(position.distance(to: landing)) else { return false }
+        activity = .windowPatrol(phase: .descending(anchor: position, landing: landing))
+        quirkCooldown = 14.0
+        idleTimer = 0
+        return true
+    }
+
     private mutating func triggerIdleQuirk(
         bounds: Rect2,
         cursor: Vec2,
@@ -2258,35 +2275,11 @@ public struct SpiderAgent: Sendable {
         minSeparation: Double,
         settings: SpiderSettings,
         web: WebSystem,
-        reduceMotion: Bool,
-        windowTopEdge: (minX: Double, maxX: Double, y: Double)? = nil,
-        windowPatrolAvailable: Bool = false
+        reduceMotion: Bool
     ) {
         // Mix in the index so spiders of one species choose differently.
         let roll = abs(sin(breathPhase * 7.31 + personalitySeed * 5.73 + Double(position.x) * 0.03 + Double(position.y) * 0.02))
         let safeInset = min(min(bounds.width, bounds.height) * 0.22, 14.0 * max(0.5, settings.sizeScale))
-
-        // Window-Edge Patrol: occasionally rappel down and walk a local stretch of the frontmost app window's top edge.
-        if settings.windowEdgeWebbing,
-           windowPatrolAvailable,
-           !reduceMotion,
-           let edge = windowTopEdge,
-           edge.maxX - edge.minX >= 120.0,
-           edge.y > bounds.minY + 38.0,
-           edge.y < bounds.maxY - 22.0,
-           abs(position.y - edge.y) <= 260.0,
-           position.x >= edge.minX - 120.0,
-           position.x <= edge.maxX + 120.0,
-           roll < 0.16 {
-            let landingX = Math2D.clamp(position.x, min: edge.minX + 36.0, max: edge.maxX - 36.0)
-            let landing = bounds.clamped(Vec2(x: landingX, y: edge.y), inset: safeInset)
-            if position.distance(to: landing) >= 24.0 && position.distance(to: landing) <= 260.0 {
-                activity = .windowPatrol(phase: .descending(anchor: position, landing: landing))
-                quirkCooldown = 14.0
-                idleTimer = 0
-                return
-            }
-        }
 
         // Curious colony-mates occasionally visit a distant neighbor at a polite flanking offset.
         if !otherSpiders.isEmpty && socialCooldown <= 0 && (settings.species == .jumpingSpider || settings.species == .suitSpider) && roll > 0.88 {

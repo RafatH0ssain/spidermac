@@ -40,6 +40,7 @@ public struct WorldSimulation: Sendable {
     public private(set) var homeBounds: Rect2?
     /// True while the drag key is down but nothing is held yet. Spiders near the cursor hold still for it.
     public var isAboutToGrab = false
+    private var untilNextPatrol = 12.0
     public private(set) var cursorIsotopes: [IsotopeMote] = []
     private var cursorIsotopeCooldown: Double = 0
 
@@ -598,6 +599,7 @@ public struct WorldSimulation: Sendable {
         guard !settings.isHidden else { return }
         let totalDt = Math2D.clamp(dt, min: 0.0, max: 0.5)
         elapsedTime += totalDt
+        updateWindowPatrol(dt: totalDt)
         if settings.ambientBugsEnabled {
             var remaining = totalDt
             while remaining > 1e-6 {
@@ -781,6 +783,25 @@ public struct WorldSimulation: Sendable {
         lastFrameEvents = events
     }
 
+    /// Sends one spider down to the front window about once a minute, also when the colony is at rest.
+    private mutating func updateWindowPatrol(dt: Double) {
+        guard settings.windowEdgeWebbing, !reduceMotion, hasSpiders, homeBounds == nil, let edge = activeWindowTopEdge else { return }
+        untilNextPatrol -= dt
+        guard untilNextPatrol <= 0 else { return }
+        // Nobody free, or the window is out of reach. Look again shortly.
+        untilNextPatrol = 3.0
+        guard !spider.isWindowPatrolling, !companions.contains(where: { $0.agent.isWindowPatrolling }) else { return }
+        for index in (0...companions.count).shuffled() {
+            let started = index == 0
+                ? spider.startWindowPatrol(along: edge, bounds: bounds, sizeScale: settings.sizeScale)
+                : companions[index - 1].agent.startWindowPatrol(along: edge, bounds: bounds, sizeScale: settings.sizeScale)
+            if started {
+                untilNextPatrol = .random(in: 45...90)
+                return
+            }
+        }
+    }
+
     private func holdsStill(_ agent: SpiderAgent) -> Bool {
         isAboutToGrab && !agent.isDangling && agent.position.distance(to: cursorPosition) < 80
     }
@@ -798,6 +819,7 @@ public struct WorldSimulation: Sendable {
         guard !settings.isHidden else { return }
         let clampedDt = Math2D.clamp(dt, min: 1.0 / 240.0, max: 1.0 / 20.0)
         elapsedTime += clampedDt
+        updateWindowPatrol(dt: clampedDt)
 
         var vibrations = web.interactWithCursor(
             from: lastSteppedCursorPosition,
@@ -863,8 +885,7 @@ public struct WorldSimulation: Sendable {
                 bugs: &bugs,
                 stats: &stats,
                 reduceMotion: reduceMotion,
-                windowTopEdge: settings.windowEdgeWebbing ? activeWindowTopEdge : nil,
-                windowPatrolAvailable: !companions.contains(where: { $0.agent.isWindowPatrolling })
+                windowTopEdge: settings.windowEdgeWebbing ? activeWindowTopEdge : nil
             )
         }
         if case .weaving(let id, _, _) = spider.activity { claimedStrands.insert(id) }
@@ -880,7 +901,6 @@ public struct WorldSimulation: Sendable {
                 others.append(initialCompanionPositions[j])
             }
             let compPerch = perchForSpider(index: i + 1, total: totalSpiders)
-            let otherPatrolling = spider.isWindowPatrolling || companions.enumerated().contains(where: { $0.offset != i && $0.element.agent.isWindowPatrolling })
 
             companions[i].agent.step(
                 dt: clampedDt,
@@ -898,8 +918,7 @@ public struct WorldSimulation: Sendable {
                 bugs: &bugs,
                 stats: &stats,
                 reduceMotion: reduceMotion,
-                windowTopEdge: settings.windowEdgeWebbing ? activeWindowTopEdge : nil,
-                windowPatrolAvailable: !otherPatrolling
+                windowTopEdge: settings.windowEdgeWebbing ? activeWindowTopEdge : nil
             )
             if case .weaving(let id, _, _) = companions[i].agent.activity { claimedStrands.insert(id) }
             if let bugId = companions[i].agent.preyId { claimedBugIds.insert(bugId) }
