@@ -173,6 +173,12 @@ public struct CustomSpiderPreset: Equatable, Identifiable, Codable, Sendable {
         return preset
     }
 
+    /// The first "Custom Spider N" that is still free.
+    public static func unusedName(among spiders: [CustomSpiderPreset]) -> String {
+        let taken = Set(spiders.map(\.name))
+        return (1...).lazy.map { "Custom Spider \($0)" }.first { !taken.contains($0) }!
+    }
+
     public static func starterTemplate() -> CustomSpiderPreset {
         CustomSpiderPreset(
             name: "Abyssal Widow",

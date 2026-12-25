@@ -48,9 +48,14 @@ final class SpiderStudioWindowController: NSObject, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        let closing = window
         window?.contentViewController = nil
         window = nil
-        NSApp.deactivate()
+        MacOSSystemBridge.giveFocusBack(closing: closing)
+    }
+
+    func close() {
+        window?.close()
     }
 }
 
@@ -238,6 +243,7 @@ private final class LivePreviewNSView: NSView {
         onChange = nil
         NSColorPanel.shared.setTarget(nil)
         NSColorPanel.shared.setAction(nil)
+        NSColorPanel.shared.orderOut(nil)
     }
 
     func show(binding: Binding<SpiderCore.RGBColor>, onChange: @escaping () -> Void) {
@@ -326,7 +332,6 @@ private struct SpiderStudioView: View {
                 commitDraft()
             }
             colorPanelCoordinator.detach()
-            NSColorPanel.shared.orderOut(nil)
         }
         .onAppear {
             if let first = viewModel.settings.customSpiders.first {
@@ -830,9 +835,8 @@ private struct SpiderStudioView: View {
             commitDraft()
         }
         var next = CustomSpiderPreset.starterTemplate()
-        let count = viewModel.settings.customSpiders.count
-        if count > 0 {
-            next.name = "Custom Spider \(count + 1)"
+        if !viewModel.settings.customSpiders.isEmpty {
+            next.name = CustomSpiderPreset.unusedName(among: viewModel.settings.customSpiders)
         }
         viewModel.saveCustomSpider(next)
         selectPreset(next)

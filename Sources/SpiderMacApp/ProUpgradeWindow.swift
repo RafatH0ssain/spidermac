@@ -37,7 +37,7 @@ final class ProUpgradeWindowController: NSObject, NSWindowDelegate {
             return
         }
 
-        let win = NSWindow(contentViewController: hosting)
+        let win = EscapableWindow(contentViewController: hosting)
         win.title = "SpiderMac Pro"
         win.styleMask = [.titled, .closable]
         win.titlebarAppearsTransparent = true
@@ -59,12 +59,7 @@ final class ProUpgradeWindowController: NSObject, NSWindowDelegate {
         let closing = window
         window?.contentViewController = nil
         window = nil
-        let anyNormalWindowVisible = NSApp.windows.contains { win in
-            win.isVisible && win !== closing && win.level == .normal
-        }
-        if !anyNormalWindowVisible {
-            NSApp.deactivate()
-        }
+        MacOSSystemBridge.giveFocusBack(closing: closing)
     }
 }
 

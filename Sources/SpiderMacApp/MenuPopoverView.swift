@@ -683,8 +683,9 @@ struct MenuPopoverView: View {
                     .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(.tertiary)
 
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
+                let rows = min(3, viewModel.settings.customSpiders.count / 2 + 1)
+                ScrollView(.vertical) {
+                    LazyVGrid(columns: columns, spacing: 6) {
                         ForEach(viewModel.settings.customSpiders) { preset in
                             let isSelected = currentSlot == .custom(preset.id)
                             let locked = !viewModel.isPro
@@ -710,6 +711,7 @@ struct MenuPopoverView: View {
                                     }
                                 }
                                 .padding(.horizontal, 8)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                                 .frame(height: 26)
                                 .background(
                                     RoundedRectangle(cornerRadius: 7, style: .continuous)
@@ -730,7 +732,7 @@ struct MenuPopoverView: View {
                             Text("+ New in Studio")
                                 .font(.system(size: 11, weight: .medium))
                                 .foregroundStyle(.secondary)
-                                .padding(.horizontal, 10)
+                                .frame(maxWidth: .infinity)
                                 .frame(height: 26)
                                 .background(
                                     RoundedRectangle(cornerRadius: 7, style: .continuous)
@@ -744,6 +746,7 @@ struct MenuPopoverView: View {
                         .buttonStyle(.plain)
                     }
                 }
+                .frame(height: CGFloat(rows) * 32 - 6)
             }
         }
         .padding(12)
@@ -791,7 +794,7 @@ struct MenuPopoverView: View {
                         Button {
                             activePickerSlot = nil
                             if dotLocked {
-                                viewModel.onRequestUpgrade?(opt.isUserCustom ? .customSpiderDeploy : .proSpecies)
+                                viewModel.onRequestUpgrade?(.proSpecies)
                             } else {
                                 viewModel.setSlot(opt.slot, at: index)
                             }
