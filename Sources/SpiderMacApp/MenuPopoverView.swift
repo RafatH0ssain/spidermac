@@ -192,8 +192,8 @@ struct MenuPopoverView: View {
                     VStack(spacing: 2) {
                         SpiderMiniIcon(species: species, custom: custom, lowRes: isLowRes)
                             .equatable()
-                            .frame(width: 18, height: 18)
-                            .scaleEffect(1.25)
+                            .frame(width: 30, height: 30)
+                            .padding(.vertical, -4)
                         Text(title)
                             .font(.system(size: 10.5, weight: .semibold))
                             .foregroundStyle(.primary)
@@ -206,7 +206,7 @@ struct MenuPopoverView: View {
                     }
                     .padding(.horizontal, 4)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 54)
+                    .frame(height: 62)
                     .background(
                         RoundedRectangle(cornerRadius: uiInnerRadius, style: .continuous)
                             .fill(Color.primary.opacity(isPicking ? 0.12 : 0.065))
@@ -226,7 +226,7 @@ struct MenuPopoverView: View {
                             .foregroundStyle(.tertiary)
                     }
                     .frame(maxWidth: .infinity)
-                    .frame(height: 54)
+                    .frame(height: 62)
                     .background(
                         RoundedRectangle(cornerRadius: uiInnerRadius, style: .continuous)
                             .fill(Color.primary.opacity(isPicking ? 0.08 : 0.03))
@@ -782,8 +782,8 @@ struct MenuPopoverView: View {
                     VStack(spacing: 3) {
                         SpiderMiniIcon(species: species, custom: previewCustom, lowRes: isLowRes)
                             .equatable()
-                            .frame(width: 20, height: 20)
-                            .scaleEffect(1.2)
+                            .frame(width: 32, height: 32)
+                            .padding(.vertical, -4)
                         Text(species.displayName)
                             .font(.system(size: 10.5, weight: isFamilySelected ? .semibold : .medium))
                             .foregroundStyle(.primary)
