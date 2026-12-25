@@ -1461,7 +1461,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     }
 
     func popoverDidClose(_ notification: Notification) {
-        guard !isShowingMenu else { return }
+        // A press on the icon closes the popover before the click arrives. Handing the keyboard back now
+        // would close the menu that a right-click is about to open.
+        let isPressingIcon = NSEvent.pressedMouseButtons != 0
+            && statusItem?.button?.window?.frame.contains(NSEvent.mouseLocation) == true
+        guard !isShowingMenu, !isPressingIcon else { return }
         MacOSSystemBridge.giveFocusBack()
     }
 
