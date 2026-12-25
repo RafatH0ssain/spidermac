@@ -43,6 +43,7 @@ You can also make your own in Spider Studio by picking colors, markings and legs
 | Move a spider or bug | `⌥`-drag, or two-finger drag |
 | Resize | `⌥` and slide two fingers up or down |
 | Turn her | `⌥` and slide two fingers sideways |
+| Make a short video of her | Show Someone, in the controls |
 
 They hide during fullscreen apps and screen sharing in Zoom and Teams, and move less with Reduce Motion on.
 
