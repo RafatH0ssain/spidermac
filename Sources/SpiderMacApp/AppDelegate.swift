@@ -73,6 +73,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private var statusItem: NSStatusItem?
     private var popover: NSPopover?
     private var isShowingMenu = false
+    /// The popover was opened over another app, which gets the keyboard back even if Spider Studio is open behind it.
+    private var isVisitingFromAnotherApp = false
+    /// When the popover last closed with the pointer on the icon, other than by Esc or a finished click.
+    private var closedUnderPointerAt: TimeInterval = 0
     private let popoverEscape = EscapeStack()
     private var popoverMonitors: [Any] = []
     private var terminateSignal: DispatchSourceSignal?
@@ -620,6 +624,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
         viewModel.onOpenStudio = { [weak self] in
             guard let self else { return }
+            self.isVisitingFromAnotherApp = false
             self.popover?.close()
             self.studioController?.show()
             self.controlsWindow?.close()
@@ -627,6 +632,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
         viewModel.onRequestUpgrade = { [weak self] feature in
             guard let self else { return }
+            self.isVisitingFromAnotherApp = false
             self.popover?.close()
             self.upgradeController?.show(highlighting: feature)
             self.controlsWindow?.close()
@@ -1389,7 +1395,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             return
         }
         if popover?.isShown == true {
-            popover?.close()
+            closePopoverOnPurpose()
+        } else if CACurrentMediaTime() - closedUnderPointerAt < 0.5 {
+            // The press already closed it, so this release must not open it again.
+            closedUnderPointerAt = 0
         } else if let window = controlsWindow, window.isKeyWindow {
             // The controls are already open in front, so the icon closes them.
             window.performClose(sender)
@@ -1452,11 +1461,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         }
         viewModel.timesOpened += 1
         storeManager.checkAgainIfFree()
+        isVisitingFromAnotherApp = NSWorkspace.shared.frontmostApplication != .current
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         // macOS turns down plain activate() here, and then the first click on a menu does nothing.
         NSApp.activate(ignoringOtherApps: true)
         popover.contentViewController?.view.window?.makeKey()
         watchForLeaving()
+    }
+
+    private func closePopoverOnPurpose() {
+        popover?.close()
+        closedUnderPointerAt = 0
     }
 
     /// Closes the popover on Esc or on a click anywhere else.
@@ -1477,11 +1492,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             let isEscape = event.type == .keyDown && event.keyCode == 53, isClick = event.type != .keyDown, windowNumber = event.windowNumber
             let isHandled = MainActor.assumeIsolated {
                 guard let self, let popover = self.popover, popover.isShown else { return false }
-                if isEscape, self.popoverEscape.closeTop?() != true { popover.close() }
-                if isClick {
+                if isEscape, self.popoverEscape.closeTop?() != true { self.closePopoverOnPurpose() }
+                // The icon closes the popover itself. Closing on the press too would make the release open it again.
+                if isClick, self.statusItem?.button?.window?.frame.contains(NSEvent.mouseLocation) != true {
                     let own = [popover.contentViewController?.view.window, self.statusItem?.button?.window]
                     let isInside = sequence(first: NSApp.window(withWindowNumber: windowNumber), next: { $0?.parent }).prefix { $0 != nil }.contains { window in own.contains { $0 === window } }
-                    if !isInside { popover.close() }
+                    if !isInside {
+                        self.isVisitingFromAnotherApp = false
+                        popover.close()
+                    }
                 }
                 return isEscape
             }
@@ -1517,6 +1536,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     }
 
     func popoverDidClose(_ notification: Notification) {
+        if statusItem?.button?.window?.frame.contains(NSEvent.mouseLocation) == true {
+            closedUnderPointerAt = CACurrentMediaTime()
+        }
         popoverMonitors.forEach(NSEvent.removeMonitor)
         popoverMonitors = []
         guard !isShowingMenu else { return }
@@ -1524,7 +1546,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         // that has the keyboard by then and must keep it.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
             guard let self, self.popover?.isShown != true, !self.isShowingMenu else { return }
-            MacOSSystemBridge.giveFocusBack()
+            MacOSSystemBridge.giveFocusBack(evenWithWindowsOpen: self.isVisitingFromAnotherApp)
         }
     }
 
