@@ -43,7 +43,7 @@ You can also make your own in Spider Studio by picking colors, markings and legs
 | Move a spider or bug | `⌥`-drag, or two-finger drag |
 | Resize, spin or poke | pinch, twist, or two-finger double-tap |
 
-They hide during fullscreen apps and screen sharing (macOS, Zoom and Teams), and move less with Reduce Motion on.
+They hide during fullscreen apps and screen sharing in Zoom and Teams, and move less with Reduce Motion on.
 
 ## Install
 

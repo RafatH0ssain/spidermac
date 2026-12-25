@@ -40,6 +40,7 @@ public struct WorldSimulation: Sendable {
     public private(set) var homeBounds: Rect2?
     /// True while the drag key is down but nothing is held yet. Spiders near the cursor hold still for it.
     public var isAboutToGrab = false
+    private var heldStillFor = 0.0
     private var untilNextPatrol = 12.0
     public private(set) var cursorIsotopes: [IsotopeMote] = []
     private var cursorIsotopeCooldown: Double = 0
@@ -803,7 +804,8 @@ public struct WorldSimulation: Sendable {
     }
 
     private func holdsStill(_ agent: SpiderAgent) -> Bool {
-        isAboutToGrab && !agent.isDangling && agent.position.distance(to: cursorPosition) < 80
+        // The drag keys are typing keys too, so a long hold lets go of the spiders again.
+        isAboutToGrab && heldStillFor < 4.0 && !agent.isDangling && agent.position.distance(to: cursorPosition) < 80
     }
 
     /// During a drag only the spiders that are out get the extra room. The others would climb off the top of their display.
@@ -819,6 +821,7 @@ public struct WorldSimulation: Sendable {
         guard !settings.isHidden else { return }
         let clampedDt = Math2D.clamp(dt, min: 1.0 / 240.0, max: 1.0 / 20.0)
         elapsedTime += clampedDt
+        heldStillFor = isAboutToGrab ? heldStillFor + clampedDt : 0
         updateWindowPatrol(dt: clampedDt)
 
         var vibrations = web.interactWithCursor(
