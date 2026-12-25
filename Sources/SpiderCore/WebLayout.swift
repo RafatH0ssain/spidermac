@@ -1,6 +1,34 @@
 import Foundation
 
 extension WebSystem {
+    // MARK: - Building order
+
+    /// Real spiders lay spokes from side to side so the web never pulls to one side,
+    /// and close each stretch of the frame once the spokes beside it are up.
+    /// `frame[s]` ties spoke `s` to the next one; `closed` means the last ties back to the first.
+    private static func balancedOrder(spokes: [[Int]], frame: [Int], guys: [Int] = [], closed: Bool) -> [Int] {
+        let count = spokes.count
+        var laid = closed ? [0] : [0, count - 1]
+        var gaps = [(0, closed ? count : count - 1)]
+        while !gaps.isEmpty {
+            let (low, high) = gaps.removeFirst()
+            guard high - low > 1 else { continue }
+            let middle = (low + high) / 2
+            laid.append(middle)
+            gaps += [(low, middle), (middle, high)]
+        }
+        var order: [Int] = [], up: Set<Int> = []
+        for (step, spoke) in laid.enumerated() {
+            order += spokes[spoke]
+            up.insert(spoke)
+            if step == 2 { order += guys }
+            for piece in [(spoke + count - 1) % count, spoke] where piece < frame.count && up.contains(piece) && up.contains((piece + 1) % count) {
+                order.append(frame[piece])
+            }
+        }
+        return order
+    }
+
     // MARK: - Corner web
 
     mutating func buildCornerOrbWeb(
@@ -45,7 +73,7 @@ extension WebSystem {
         let sweep = corner.sweepAngles
         var ringNodes: [[Int]] = Array(repeating: [], count: spokeCount)
         var ringStrandIds: [[Int]] = Array(repeating: [], count: ringCount)
-        var spokeStrandIds: [Int] = []
+        var spokeStrandIds: [[Int]] = Array(repeating: [], count: spokeCount)
 
         for s in 0..<spokeCount {
             let frac = Double(s) / Double(spokeCount - 1)
@@ -64,11 +92,8 @@ extension WebSystem {
             var prevNodeIdx = hubNodeIndex
             for r in 1...ringCount {
                 let t = pow(Double(r) / Double(ringCount), radialCurveExp * randRange(0.95, 1.06))
-                var pos = Vec2.lerp(hubPos, outerPos, t: t)
+                let pos = Vec2.lerp(hubPos, outerPos, t: t)
                 let isOuter = (r == ringCount)
-                if !isOuter {
-                    pos += dir.perpendicular() * randRange(-4.2, 4.2)
-                }
                 let nodeIdx = nodes.count
                 nodes.append(WebNode(id: nodeIdx, position: pos, isPinned: isOuter, isHub: false, ringIndex: r, spokeIndex: s, mass: isOuter ? 1.0 : 0.9))
                 ringNodes[s].append(nodeIdx)
@@ -80,7 +105,7 @@ extension WebSystem {
                     kind: (s == 0 || s == spokeCount - 1) ? .anchor : .spoke,
                     catenarySag: 0, isBuilt: false
                 ))
-                spokeStrandIds.append(strandId)
+                spokeStrandIds[s].append(strandId)
                 prevNodeIdx = nodeIdx
             }
         }
@@ -106,9 +131,7 @@ extension WebSystem {
             }
         }
 
-        buildQueue.append(contentsOf: spokeStrandIds)
-
-        // Guy lines out to the screen edge — build right after spokes so the frame is anchored early.
+        // Guy lines out to the screen edge, up as soon as the middle spoke they hold.
         var guyStrandIds: [Int] = []
         if spokeCount >= 5 && ringCount >= 3 {
             let edgeY = corner.isTop ? bounds.maxY : bounds.minY
@@ -129,8 +152,9 @@ extension WebSystem {
                 guyStrandIds.append(sid)
             }
         }
-        buildQueue.append(contentsOf: guyStrandIds)
-        for r in stride(from: ringCount - 1, through: 0, by: -1) {
+        let frame = ringStrandIds[ringCount - 1].sorted { nodes[strands[$0].a].spokeIndex < nodes[strands[$1].a].spokeIndex }
+        buildQueue.append(contentsOf: Self.balancedOrder(spokes: spokeStrandIds, frame: frame, guys: guyStrandIds, closed: false))
+        for r in stride(from: ringCount - 2, through: 0, by: -1) {
             buildQueue.append(contentsOf: ringStrandIds[r])
         }
 
@@ -514,7 +538,7 @@ extension WebSystem {
         let ringCount = max(4, min(6, profile.ringCount))
         var ringNodes: [[Int]] = Array(repeating: [], count: spokeCount)
         var ringStrandIds: [[Int]] = Array(repeating: [], count: ringCount)
-        var spokeStrandIds: [Int] = []
+        var spokeStrandIds: [[Int]] = Array(repeating: [], count: spokeCount)
 
         for s in 0..<spokeCount {
             let angle = (Double(s) / Double(spokeCount)) * 2.0 * .pi + randRange(-0.14, 0.14)
@@ -536,7 +560,7 @@ extension WebSystem {
                     restLength: nodes[prevIdx].position.distance(to: pos),
                     kind: .spoke, catenarySag: 0, isBuilt: false
                 ))
-                spokeStrandIds.append(strandId)
+                spokeStrandIds[s].append(strandId)
                 prevIdx = nodeIdx
             }
         }
@@ -558,8 +582,8 @@ extension WebSystem {
             }
         }
 
-        buildQueue.append(contentsOf: spokeStrandIds)
-        for r in stride(from: ringCount - 1, through: 0, by: -1) {
+        buildQueue.append(contentsOf: Self.balancedOrder(spokes: spokeStrandIds, frame: ringStrandIds[ringCount - 1], closed: true))
+        for r in stride(from: ringCount - 2, through: 0, by: -1) {
             buildQueue.append(contentsOf: ringStrandIds[r])
         }
 
