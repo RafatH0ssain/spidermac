@@ -77,6 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private var isVisitingFromAnotherApp = false
     /// When the popover last closed with the pointer on the icon, other than by Esc or a finished click.
     private var closedUnderPointerAt: TimeInterval = 0
+    private var isClosingOnPurpose = false
     private let popoverEscape = EscapeStack()
     private var popoverMonitors: [Any] = []
     private var terminateSignal: DispatchSourceSignal?
@@ -1265,13 +1266,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             forName: NSWorkspace.didActivateApplicationNotification,
             object: nil,
             queue: .main
-        ) { [weak self] _ in
+        ) { [weak self] note in
+            // Go by the app this is about. NSWorkspace.frontmostApplication and NSApp.isActive lag a moment behind.
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
             MainActor.assumeIsolated {
-                Self.rememberFrontApp()
                 guard let self else { return }
-                // A popover that never got the keyboard does not notice the user leaving. This also runs when
-                // SpiderMac itself comes forward, a moment before NSApp.isActive says so.
-                if NSWorkspace.shared.frontmostApplication != .current { self.popover?.close() }
+                if let app, app != .current {
+                    MacOSSystemBridge.previousApp = app
+                    // A popover that never got the keyboard does not notice the user leaving.
+                    self.popover?.close()
+                }
                 self.updateAutoHide()
                 self.syncWindowEdgeTethers()
             }
@@ -1409,6 +1413,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     }
 
     private func showControlsWindow() {
+        // The window has the keyboard now, whatever the popover it replaces was opened over.
+        isVisitingFromAnotherApp = false
         if controlsWindow == nil {
             let win = EscapableWindow()
             let hosting = NSHostingController(rootView: MenuPopoverView(viewModel: viewModel, escape: win.escape))
@@ -1470,8 +1476,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     }
 
     private func closePopoverOnPurpose() {
+        isClosingOnPurpose = true
         popover?.close()
-        closedUnderPointerAt = 0
     }
 
     /// Closes the popover on Esc or on a click anywhere else.
@@ -1536,9 +1542,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     }
 
     func popoverDidClose(_ notification: Notification) {
-        if statusItem?.button?.window?.frame.contains(NSEvent.mouseLocation) == true {
+        if !isClosingOnPurpose, statusItem?.button?.window?.frame.contains(NSEvent.mouseLocation) == true {
             closedUnderPointerAt = CACurrentMediaTime()
         }
+        isClosingOnPurpose = false
         popoverMonitors.forEach(NSEvent.removeMonitor)
         popoverMonitors = []
         guard !isShowingMenu else { return }
