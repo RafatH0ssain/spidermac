@@ -39,6 +39,7 @@ struct MenuPopoverView: View {
         .animation(.easeOut(duration: 0.16), value: showingSettings)
         .frame(width: menuWidth, height: menuHeight)
         .popoverBacking()
+        .onChange(of: viewModel.timesOpened) { showingSettings = false }
         .onAppear {
             escape?.closeTop = {
                 defer { activePickerSlot = nil; showShortcuts = false }
@@ -379,6 +380,7 @@ struct MenuPopoverView: View {
                         HStack(spacing: 3) {
                             Image(systemName: "display")
                                 .font(.system(size: 9))
+                                .accessibilityHidden(true)
                             Text("Display \(viewModel.activeDisplayIndex + 1)")
                                 .font(.system(size: 10, weight: .medium))
                         }

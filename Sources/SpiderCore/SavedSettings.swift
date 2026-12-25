@@ -71,8 +71,11 @@ extension SpiderSettings {
 
 /// Where a colony was dropped with Stay Where Dropped on, so it survives a relaunch or display change.
 public struct DropRecord: Codable, Equatable, Sendable {
-    /// Overlay frame in global screen coordinates.
-    public let frame: Rect2
+    /// Overlay frame in global screen coordinates, as they were then.
+    private let frame: Rect2
+    /// The display it was dropped on and where that display was. Global coordinates change with the arrangement.
+    private let screenID: String?
+    private let screenOrigin: Vec2?
     /// Drop point inside `frame`.
     public let point: Vec2
     private let corner: HomeCorner
@@ -81,14 +84,24 @@ public struct DropRecord: Codable, Equatable, Sendable {
     private let displayID: String?
 
     /// `settings` are the saved settings, not the running copy. Nil if the colony does not exist in them.
-    public init?(frame: Rect2, point: Vec2, colony: Int, settings: SpiderSettings) {
+    public init?(frame: Rect2, point: Vec2, screenID: String? = nil, screenOrigin: Vec2? = nil, colony: Int, settings: SpiderSettings) {
         guard let layout = Self.layout(of: colony, in: settings) else { return nil }
         self.frame = frame
+        self.screenID = screenID
+        self.screenOrigin = screenOrigin
         self.point = point
         corner = layout.corner
         span = layout.span
         displayIndex = layout.displayIndex
         displayID = layout.displayID
+    }
+
+    /// Where the drop is now, given each connected display's origin. Nil while its display is away.
+    public func frame(on origins: [String: Vec2]) -> Rect2? {
+        guard let screenID, let screenOrigin else { return frame }
+        return origins[screenID].map {
+            Rect2(x: frame.x + $0.x - screenOrigin.x, y: frame.y + $0.y - screenOrigin.y, width: frame.width, height: frame.height)
+        }
     }
 
     /// False once the user turns the option off or picks another corner, area or display.

@@ -23,6 +23,9 @@ final class SpiderAppViewModel: ObservableObject {
     /// (web fill fraction 0...1, target colony index 0 or 1)
     var onSetWebFill: ((Double, Int) -> Void)?
     var onBringHome: ((Int) -> Void)?
+
+    /// Counts openings of the controls, so they start on the main page each time.
+    @Published var timesOpened = 0
     var onOpenStudio: (() -> Void)?
     var onRequestUpgrade: ((ProFeature?) -> Void)?
     var onQuit: (() -> Void)?

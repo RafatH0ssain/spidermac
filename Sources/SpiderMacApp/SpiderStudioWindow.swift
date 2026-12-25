@@ -309,7 +309,6 @@ private struct SpiderStudioView: View {
     @ObservedObject var viewModel: SpiderAppViewModel
     @State private var selectedId: UUID?
     @State private var draft: CustomSpiderPreset = .starterTemplate()
-    @State private var askingToDelete = false
     @State private var darkPreview: Bool = true
     @State private var appearanceTab: AppearanceTab = .procedural
     @State private var statusBanner: String? = nil
@@ -559,7 +558,7 @@ private struct SpiderStudioView: View {
             HStack(spacing: 8) {
                 if let sel = selectedId, viewModel.settings.customSpiders.contains(where: { $0.id == sel }) {
                     Button {
-                        askingToDelete = true
+                        askToDelete()
                     } label: {
                         Text("Delete")
                             .font(.system(size: 11.5, weight: .medium))
@@ -591,9 +590,7 @@ private struct SpiderStudioView: View {
                         return
                     }
                     let currentRoster = viewModel.activeRoster
-                    if currentRoster.contains(.custom(draft.id)) {
-                        flashStatus("Already on your desktop")
-                    } else if currentRoster.count >= 3 {
+                    if currentRoster.count >= 3 {
                         flashStatus("Three spiders is the most. Remove one first.")
                     } else {
                         viewModel.setSlot(.custom(draft.id), at: currentRoster.count)
@@ -605,7 +602,7 @@ private struct SpiderStudioView: View {
                             Image(systemName: "lock.fill")
                                 .font(.system(size: 10, weight: .semibold))
                         }
-                        Text(!viewModel.isPro ? "Add to Desktop · Pro" : viewModel.hasSecondColony ? "Add to Web \(viewModel.selectedColonyIndex + 1)" : "Add to Desktop")
+                        Text(!viewModel.isPro ? "Add to Desktop · Pro" : (isOnWeb ? "On " : "Add to ") + (viewModel.hasSecondColony ? "Web \(viewModel.selectedColonyIndex + 1)" : "Desktop"))
                             .font(.system(size: 11.5, weight: .semibold))
                     }
                     .foregroundStyle(.white)
@@ -613,21 +610,21 @@ private struct SpiderStudioView: View {
                     .frame(height: 26)
                     .background(
                         RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(Color.accentColor)
+                            .fill(Color.accentColor.opacity(isOnWeb ? 0.35 : 1))
                     )
                 }
                 .buttonStyle(.plain)
+                .disabled(isOnWeb)
                 .keyboardShortcut(.defaultAction)
             }
         }
         .padding(14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .alert("Delete \u{201C}\(draft.name)\u{201D}?", isPresented: $askingToDelete) {
-            Button("Delete", role: .destructive) { deleteSelected() }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("It also leaves your desktop. This can\u{2019}t be undone.")
-        }
+    }
+
+    /// The draft is already among the spiders of the web being edited.
+    private var isOnWeb: Bool {
+        viewModel.isPro && viewModel.activeRoster.contains(.custom(draft.id))
     }
 
     private var proceduralControls: some View {
@@ -885,6 +882,22 @@ private struct SpiderStudioView: View {
         }
         colorCommitWorkItem = item
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: item)
+    }
+
+    /// An AppKit alert, because a SwiftUI one stops the app from quitting while it is open.
+    private func askToDelete() {
+        guard let window = NSApp.keyWindow, let id = selectedId else { return }
+        let onDesktop = (viewModel.settings.activeRoster + (viewModel.settings.secondaryColony?.activeRoster ?? [])).contains(.custom(id))
+        let alert = NSAlert()
+        alert.messageText = "Delete \u{201C}\(draft.name)\u{201D}?"
+        alert.informativeText = (onDesktop ? "It also leaves your desktop. " : "") + "This can\u{2019}t be undone."
+        alert.addButton(withTitle: "Delete").hasDestructiveAction = true
+        alert.buttons[0].keyEquivalent = ""
+        alert.addButton(withTitle: "Cancel")
+        alert.window.preventsApplicationTerminationWhenModal = false
+        alert.beginSheetModal(for: window) { answer in
+            if answer == .alertFirstButtonReturn { deleteSelected() }
+        }
     }
 
     private func deleteSelected() {

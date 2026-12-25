@@ -118,4 +118,15 @@ final class DisplayChoiceTests: XCTestCase {
         model.setActiveDisplayIndex(0)
         XCTAssertEqual(asked, [0], "picking the display it already has brings a dropped web back")
     }
+
+    /// A drop belongs to the display it was made on, wherever that display sits now.
+    func testADropFollowsItsDisplay() throws {
+        var settings = saved(0)
+        settings.stayWhereDropped = true
+        let made = try XCTUnwrap(DropRecord(frame: Rect2(x: 500, y: 300, width: 400, height: 400), point: Vec2(x: 200, y: 200), screenID: "mac", screenOrigin: Vec2(x: 0, y: 0), colony: 0, settings: settings))
+        let record = try JSONDecoder().decode(DropRecord.self, from: JSONEncoder().encode(made))
+        XCTAssertEqual(record.frame(on: ["mac": Vec2(x: 0, y: 0)]), Rect2(x: 500, y: 300, width: 400, height: 400))
+        XCTAssertEqual(record.frame(on: ["wide": Vec2(x: 0, y: 0), "mac": Vec2(x: 2560, y: -100)]), Rect2(x: 3060, y: 200, width: 400, height: 400))
+        XCTAssertNil(record.frame(on: ["wide": Vec2(x: 0, y: 0)]), "it waits for its own display")
+    }
 }

@@ -73,6 +73,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private var statusItem: NSStatusItem?
     private var popover: NSPopover?
     private var isShowingMenu = false
+    private let popoverEscape = EscapeStack()
+    private var popoverMonitors: [Any] = []
     private var terminateSignal: DispatchSourceSignal?
     private var studioController: SpiderStudioWindowController?
     private var storeManager: ProStoreManager!
@@ -203,7 +205,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     /// Only a restart clears that, so close it before quitting.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard popover?.isShown == true || studioController?.isVisible == true else { return .terminateNow }
-        popover?.animates = false
         popover?.close()
         // Saves a name still being typed.
         studioController?.close()
@@ -278,11 +279,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
     /// Names each display so it can be recognised after it moves in the list. Same order as NSScreen.screens.
     private static var connectedDisplayIDs: [String] {
-        NSScreen.screens.enumerated().map { index, screen in
-            let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID ?? 0
-            guard let uuid = CGDisplayCreateUUIDFromDisplayID(number)?.takeRetainedValue() else { return "display \(index)" }
-            return CFUUIDCreateString(nil, uuid) as String
-        }
+        NSScreen.screens.map(identity)
+    }
+
+    private static func identity(of screen: NSScreen) -> String {
+        let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID ?? 0
+        guard let uuid = CGDisplayCreateUUIDFromDisplayID(number)?.takeRetainedValue() else { return "display \(number)" }
+        return CFUUIDCreateString(nil, uuid) as String
     }
 
     private func screen(forDisplayIndex displayIndex: Int) -> NSScreen? {
@@ -313,7 +316,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             return NSRect(x: x, y: y, width: size, height: size)
 
         case .halfTop:
-            let w = vf.width * (clamping.clampWidth ? 0.48 : 0.54)
+            var w = vf.width * (clamping.clampWidth ? 0.48 : 0.54)
+            // Beside the camera notch, not under it.
+            if settings.homeCorner.isTop, let beside = settings.homeCorner.isLeft ? targetScreen.auxiliaryTopLeftArea : targetScreen.auxiliaryTopRightArea, beside.width > 200 {
+                w = min(w, beside.width)
+            }
             let h = min(380.0, vf.height * (clamping.clampHeight ? 0.46 : 0.52))
             let x = settings.homeCorner.isLeft ? vf.minX : (vf.maxX - w)
             let y = settings.homeCorner.isTop ? (topEdgeY - h) : vf.minY
@@ -613,14 +620,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
         viewModel.onOpenStudio = { [weak self] in
             guard let self else { return }
-            self.popover?.performClose(nil)
+            self.popover?.close()
             self.studioController?.show()
             self.controlsWindow?.close()
         }
 
         viewModel.onRequestUpgrade = { [weak self] feature in
             guard let self else { return }
-            self.popover?.performClose(nil)
+            self.popover?.close()
             self.upgradeController?.show(highlighting: feature)
             self.controlsWindow?.close()
         }
@@ -631,6 +638,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             let allowedColony = self.storeManager.isPro ? colonyIdx : 0
             let target = (allowedColony == 1 ? self.secondaryColony : nil) ?? self.primaryColony!
             _ = target.simulation.spawnBug(kind: allowedKind)
+            self.showIfHidden()
             self.updateTimerCadence()
             target.refreshAll()
         }
@@ -830,6 +838,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
                 self.dropRecords[colony.index] = DropRecord(
                     frame: Rect2(x: Double(newX), y: Double(newY), width: Double(boxSize), height: Double(boxSize)),
                     point: localDrop,
+                    screenID: Self.identity(of: screen),
+                    screenOrigin: Vec2(x: Double(screen.frame.minX), y: Double(screen.frame.minY)),
                     colony: colony.index,
                     settings: self.viewModel.saved
                 )
@@ -881,8 +891,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         )
     }
 
-    private func isOnScreen(_ frame: NSRect) -> Bool {
-        NSScreen.screens.contains { $0.frame.contains(frame) }
+    /// Where a colony's saved drop is now, or nil while its display is away.
+    private func dropFrame(for colony: ColonyInstance) -> NSRect? {
+        let origins = Dictionary(NSScreen.screens.map { (Self.identity(of: $0), Vec2(x: Double($0.frame.minX), y: Double($0.frame.minY))) }) { first, _ in first }
+        guard let r = dropRecords[colony.index]?.frame(on: origins) else { return nil }
+        let frame = NSRect(x: r.x, y: r.y, width: r.width, height: r.height)
+        return NSScreen.screens.contains { $0.frame.contains(frame) } ? frame : nil
     }
 
     /// Forgets drops the user has since undone and puts the rest back once their display is connected.
@@ -890,9 +904,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         dropRecords = dropRecords.filter { $0.value.isValid(for: viewModel.saved, colony: $0.key) }
         for colony in allColonies where colony.simulation.settings.stayWhereDropped
             && !colony.isSettledAtDropPoint && !colony.isDraggingSpider && !colony.isExpandedForDrag {
-            guard let record = dropRecords[colony.index] else { continue }
-            let frame = NSRect(x: record.frame.x, y: record.frame.y, width: record.frame.width, height: record.frame.height)
-            if isOnScreen(frame) {
+            if let frame = dropFrame(for: colony), let record = dropRecords[colony.index] {
                 settle(colony, in: frame, at: record.point)
             }
         }
@@ -1009,6 +1021,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         }
     }
 
+    /// A bug nobody can see is no use.
+    private func showIfHidden() {
+        if viewModel.settings.isHidden { viewModel.update { $0.isHidden = false } }
+    }
+
     private func setupGlobalHotkeys() {
         systemBridge.onToggleHide = { [weak self] in
             guard let self else { return }
@@ -1018,6 +1035,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             guard let self else { return }
             let target = (self.viewModel.selectedColonyIndex == 1 ? self.secondaryColony : nil) ?? self.primaryColony!
             _ = target.simulation.spawnBug()
+            self.showIfHidden()
             self.updateTimerCadence()
             target.refreshAll()
         }
@@ -1329,7 +1347,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
                 ? min(max(0, currentSettings.secondaryColony?.displayIndex ?? 0), monitorCount - 1)
                 : currentSettings.displayIndex
             colony.displayIndex = dispIdx
-            if colony.isSettledAtDropPoint && !colony.isExpandedForDrag && isOnScreen(colony.simulationFrame) {
+            if colony.isSettledAtDropPoint && !colony.isExpandedForDrag && dropFrame(for: colony) == colony.simulationFrame {
                 continue
             }
             colony.isSettledAtDropPoint = false
@@ -1397,6 +1415,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             win.setFrameOrigin(NSPoint(x: area.midX - win.frame.width / 2, y: area.midY - win.frame.height / 2))
         }
         viewModel.stats = primaryColony.simulation.stats
+        if controlsWindow?.isVisible == false { viewModel.timesOpened += 1 }
         NSApp.activate(ignoringOtherApps: true)
         controlsWindow?.makeKeyAndOrderFront(nil)
         controlsWindow?.orderFrontRegardless()
@@ -1412,10 +1431,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
     private func showPopover(from button: NSStatusBarButton) {
         if popover == nil {
-            let hosting = NSHostingController(rootView: MenuPopoverView(viewModel: viewModel))
+            let hosting = NSHostingController(rootView: MenuPopoverView(viewModel: viewModel, escape: popoverEscape))
             hosting.sizingOptions = [.preferredContentSize]
             let pop = NSPopover()
-            pop.behavior = .transient
+            // Closed by watchForLeaving(). A transient popover closes itself on the press of the icon, before the
+            // click arrives, and never sees Esc while a picker is open on top.
+            pop.behavior = .applicationDefined
             pop.hasFullSizeContent = true
             // The closing animation would swallow a click on the icon that comes right after.
             pop.animates = false
@@ -1428,10 +1449,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         if viewModel.stats != primaryColony.simulation.stats {
             viewModel.stats = primaryColony.simulation.stats
         }
+        viewModel.timesOpened += 1
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         // macOS turns down plain activate() here, and then the first click on a menu does nothing.
         NSApp.activate(ignoringOtherApps: true)
         popover.contentViewController?.view.window?.makeKey()
+        watchForLeaving()
+    }
+
+    /// Closes the popover on Esc or on a click anywhere else.
+    private func watchForLeaving() {
+        guard popoverMonitors.isEmpty else { return }
+        let clicks: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        let elsewhere = NSEvent.addGlobalMonitorForEvents(matching: clicks) { [weak self] _ in
+            MainActor.assumeIsolated {
+                // The icon has its own handler.
+                guard let self, self.statusItem?.button?.window?.frame.contains(NSEvent.mouseLocation) != true else { return }
+                self.popover?.close()
+            }
+        }
+        let here = NSEvent.addLocalMonitorForEvents(matching: clicks.union(.keyDown)) { [weak self] event in
+            let isEscape = event.type == .keyDown && event.keyCode == 53, isClick = event.type != .keyDown, windowNumber = event.windowNumber
+            let isHandled = MainActor.assumeIsolated {
+                guard let self, let popover = self.popover, popover.isShown else { return false }
+                if isEscape, self.popoverEscape.closeTop?() != true { popover.close() }
+                if isClick {
+                    let own = [popover.contentViewController?.view.window, self.statusItem?.button?.window]
+                    let isInside = sequence(first: NSApp.window(withWindowNumber: windowNumber), next: { $0?.parent }).prefix { $0 != nil }.contains { window in own.contains { $0 === window } }
+                    if !isInside { popover.close() }
+                }
+                return isEscape
+            }
+            return isHandled ? nil : event
+        }
+        popoverMonitors = [elsewhere, here].compactMap { $0 }
     }
 
     private func showStatusBarContextMenu(from button: NSStatusBarButton) {
@@ -1461,11 +1512,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     }
 
     func popoverDidClose(_ notification: Notification) {
-        // A press on the icon closes the popover before the click arrives. Handing the keyboard back now
-        // would close the menu that a right-click is about to open.
-        let isPressingIcon = NSEvent.pressedMouseButtons != 0
-            && statusItem?.button?.window?.frame.contains(NSEvent.mouseLocation) == true
-        guard !isShowingMenu, !isPressingIcon else { return }
+        popoverMonitors.forEach(NSEvent.removeMonitor)
+        popoverMonitors = []
+        guard !isShowingMenu else { return }
         MacOSSystemBridge.giveFocusBack()
     }
 
@@ -1802,10 +1851,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         guard let data = UserDefaults.standard.data(forKey: settingsKey) else {
             return .firstRun
         }
-        guard let decoded = try? JSONDecoder().decode(SpiderSettings.self, from: data) else {
+        guard var decoded = try? JSONDecoder().decode(SpiderSettings.self, from: data) else {
             UserDefaults.standard.set(data, forKey: "\(settingsKey).backup")
             return SpiderSettings()
         }
+        // Launching the app means wanting to see her. Staying hidden would look like nothing happened.
+        decoded.isHidden = false
         return decoded
     }
 

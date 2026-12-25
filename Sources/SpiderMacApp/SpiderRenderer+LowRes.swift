@@ -260,6 +260,17 @@ extension SpiderRenderer {
         ) else { return nil }
         ctx.interpolationQuality = .high
         ctx.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        // Pixels are there or not. Half-clear ones along the edge look blurred.
+        if let data = ctx.data {
+            for y in 0..<height {
+                let row = data.advanced(by: y * ctx.bytesPerRow).bindMemory(to: UInt8.self, capacity: width * 4)
+                for x in 0..<width {
+                    let pixel = row + x * 4, alpha = Int(pixel[3])
+                    for c in 0..<3 { pixel[c] = alpha < 128 ? 0 : UInt8(min(255, Int(pixel[c]) * 255 / alpha)) }
+                    pixel[3] = alpha < 128 ? 0 : 255
+                }
+            }
+        }
         return ctx.makeImage()
     }
 
