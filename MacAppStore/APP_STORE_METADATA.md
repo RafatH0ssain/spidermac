@@ -47,10 +47,10 @@ Meet SpiderMac — a lightweight, native macOS desktop pet where realistic 8-leg
 BUILT FOR MACOS
 • Corner & Edge Webs: Anchor organic webs in any corner of your screen, stretch them along the top edge (automatically cradling the MacBook notch if you have one), or span multiple displays.
 • Real Verlet Silk Physics: Brush your cursor through the web to pluck vibrations, swipe fast to tear strands, and watch spiders sprint out to repair their silk.
-• Window-Edge Patrol: Spiders occasionally rappel down from their web to walk along the top titlebar of your active app window, then climb right back up.
+• Window-Edge Patrol: When your active window is within reach of the web, spiders occasionally rappel down to walk along its title bar, then climb right back up.
 • 16-Bit Low-Res Pixel Mode: Flip a single switch to transform every spider, web, bug, and effect into crisp retro pixel art.
 • Interactive & Tactile: Hold Option or Command to drag and dangle spiders or bugs, use trackpad gestures & haptics, and turn on optional ⌥⌘S / ⌥⌘B shortcuts to hide spiders or drop in a bug.
-• Small & Private: Written in pure Swift & CoreGraphics. Automatically hides during fullscreen apps and while sharing your screen in Zoom, Microsoft Teams or Apple Screen Sharing. Zero analytics, zero tracking, zero network calls.
+• Small & Private: Written in pure Swift & CoreGraphics. Automatically hides during fullscreen apps and while sharing your screen in Zoom or Microsoft Teams. Zero analytics, zero tracking, zero network calls.
 
 FREE FOREVER — NO ADS, NO SUBSCRIPTION
 • Black Widow & Jumping Spider (all 6 color variants)
@@ -58,7 +58,7 @@ FREE FOREVER — NO ADS, NO SUBSCRIPTION
 • Corner & Half-Screen webs + Natural silk
 • Random bug spawner & custom ambient bug timer
 • Window-Edge Patrol, Drag Dangle, Trackpad Gestures & Haptics
-• Auto-Hide Fullscreen, Auto-Hide Screen Share (Zoom, Teams, Apple Screen Sharing), Subtle Sound & Launch at Login
+• Auto-Hide Fullscreen, Auto-Hide Screen Share (Zoom, Teams), Subtle Sound & Launch at Login
 • Full Spider Studio editor & live preview
 
 SPIDERMAC PRO ($2.99 ONE-TIME UNLOCK — FAMILY SHARING INCLUDED)
@@ -101,6 +101,6 @@ Initial Mac App Store release:
 ```
 SpiderMac is a menu-bar (LSUIElement = true) desktop pet application. After launching, click the spider icon in the top-right macOS menu bar to open the control popover (right-click the menu bar icon to Quit). The popover also opens by itself on first launch, and again whenever the app is reopened from Finder or Launchpad.
 
-• Window-Edge Patrol & Auto-Hide: Uses CGWindowListCopyWindowInfo strictly on-device to read window bounding rectangles (for spiders walking along the active window's top edge and auto-hiding during fullscreen apps or Zoom, Teams and Apple Screen Sharing sessions). No window contents, titles, or screenshots are ever captured or transmitted.
+• Window-Edge Patrol & Auto-Hide: Uses CGWindowListCopyWindowInfo strictly on-device to read window bounding rectangles (for spiders walking along the active window's top edge and auto-hiding during fullscreen apps or Zoom and Teams screen sharing). No window contents, titles, or screenshots are ever captured or transmitted.
 • In-App Purchase: Click the menu bar icon -> "Pro" at the bottom of the popover (or click any locked Pro spider/feature) to test the com.spidermac.app.pro Non-Consumable purchase and the "Restore Purchases" button.
 ```

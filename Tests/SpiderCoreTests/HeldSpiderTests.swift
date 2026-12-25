@@ -48,4 +48,22 @@ final class AboutToGrabTests: XCTestCase {
             XCTAssertLessThan(sim.spider.position.distance(to: Vec2(x: 100, y: 100)), 30, "\(species) must follow the hand")
         }
     }
+
+    /// ⌥ is also a typing key. Holding it for long must not freeze the colony.
+    func testSpidersMoveAgainWhenNothingIsGrabbed() {
+        var sim = WorldSimulation(
+            bounds: Rect2(x: 0, y: 0, width: 400, height: 400),
+            settings: SpiderSettings(activeRoster: [.builtIn(.jumpingSpider)], ambientBugsEnabled: false), prebuildWebFraction: 1
+        )
+        sim.isAboutToGrab = true
+        let start = sim.spider.position
+        sim.spider.activity = .roaming(target: Vec2(x: 150, y: 150))
+        var moved = 0.0
+        for _ in 0..<360 {
+            sim.updateCursor(to: start, dt: 1.0 / 36.0)
+            sim.advance(dt: 1.0 / 36.0)
+            moved = max(moved, sim.spider.position.distance(to: start))
+        }
+        XCTAssertGreaterThan(moved, 20)
+    }
 }

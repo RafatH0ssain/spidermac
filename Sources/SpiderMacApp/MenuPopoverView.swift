@@ -979,6 +979,7 @@ struct MenuPopoverView: View {
                     get: { viewModel.settings.windowEdgeWebbing },
                     set: { v in viewModel.update { $0.windowEdgeWebbing = v } }
                 ))
+                .help("Spiders walk along the front window's title bar when it is within reach of the web")
                 if viewModel.isPro {
                     alignedToggle("Stay Where Dropped", isOn: Binding(
                         get: { viewModel.settings.stayWhereDropped },
@@ -1042,7 +1043,7 @@ struct MenuPopoverView: View {
                     get: { viewModel.settings.autoHideScreenShare },
                     set: { v in viewModel.update { $0.autoHideScreenShare = v } }
                 ))
-                .help("Works with Zoom, Microsoft Teams and Apple Screen Sharing")
+                .help("Works with Zoom and Microsoft Teams")
                 alignedToggle("Subtle Sound", isOn: Binding(
                     get: { viewModel.settings.soundEnabled },
                     set: { v in viewModel.update { $0.soundEnabled = v } }

@@ -123,9 +123,15 @@ final class MacOSSystemBridge {
             return nil
         }
 
+        return topEdge(ofApp: frontApp.processIdentifier, in: infoList, primaryHeight: primaryH, windowFrame: winFrame)
+    }
+
+    static func topEdge(
+        ofApp pid: pid_t, in infoList: [[String: Any]], primaryHeight primaryH: CGFloat, windowFrame winFrame: NSRect
+    ) -> (minX: Double, maxX: Double, y: Double)? {
         for info in infoList {
             guard let ownerPID = info[kCGWindowOwnerPID as String] as? pid_t,
-                  ownerPID == frontApp.processIdentifier,
+                  ownerPID == pid,
                   let layer = info[kCGWindowLayer as String] as? Int,
                   layer == 0,
                   let boundsDict = info[kCGWindowBounds as String] as? [String: CGFloat],
@@ -139,11 +145,11 @@ final class MacOSSystemBridge {
             let appKitBottom = primaryH - yTop - h
             let appKitTop = appKitBottom + h
             let localY = Double(appKitTop - winFrame.origin.y)
-            // Skip windows tucked against the menu bar or the bottom.
-            guard localY > 36 && localY < Double(winFrame.height) - 24 else { continue }
+            // Out of reach. Windows further down the list may be hidden behind this one.
+            guard localY > 36 && localY < Double(winFrame.height) - 24 else { return nil }
             let localMinX = max(12.0, Double(x - winFrame.origin.x))
             let localMaxX = min(Double(winFrame.width) - 12.0, Double(x + w - winFrame.origin.x))
-            guard localMaxX - localMinX > 60 else { continue }
+            guard localMaxX - localMinX > 60 else { return nil }
             return (localMinX, localMaxX, localY)
         }
         return nil
@@ -161,7 +167,7 @@ final class MacOSSystemBridge {
         for info in infoList {
             guard let ownerName = info[kCGWindowOwnerName as String] as? String else { continue }
             let layer = (info[kCGWindowLayer as String] as? Int) ?? 0
-            if ownerName == "ScreenSharingAgent" || ownerName == "screensharingd" {
+            if ownerName == "ScreensharingAgent" || ownerName == "screensharingd" {
                 return true
             }
             if layer > 20 && (ownerName.contains("zoom.us") || ownerName.contains("Microsoft Teams")) {

@@ -2254,13 +2254,11 @@ public struct SpiderAgent: Sendable {
         guard case .perched = activity,
               edge.maxX - edge.minX >= 120.0,
               edge.y > bounds.minY + 38.0,
-              edge.y < bounds.maxY - 22.0,
-              position.x >= edge.minX - 120.0,
-              position.x <= edge.maxX + 120.0 else { return false }
+              edge.y < bounds.maxY - 22.0 else { return false }
         let inset = min(min(bounds.width, bounds.height) * 0.22, 14.0 * max(0.5, sizeScale))
         let landingX = Math2D.clamp(position.x, min: edge.minX + 36.0, max: edge.maxX - 36.0)
         let landing = bounds.clamped(Vec2(x: landingX, y: edge.y), inset: inset)
-        guard (24.0...260.0).contains(position.distance(to: landing)) else { return false }
+        guard position.distance(to: landing) <= 260.0 else { return false }
         activity = .windowPatrol(phase: .descending(anchor: position, landing: landing))
         quirkCooldown = 14.0
         idleTimer = 0
