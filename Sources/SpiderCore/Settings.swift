@@ -258,8 +258,8 @@ public enum TerritorySpan: String, CaseIterable, Identifiable, Codable, Sendable
     public var displayName: String {
         switch self {
         case .corner: return "Corner"
-        case .halfTop: return "Half Top"
-        case .fullTop: return "Full Top"
+        case .halfTop: return "Half"
+        case .fullTop: return "Full"
         case .allMonitors: return "All Displays"
         }
     }
@@ -376,6 +376,12 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
         self.lowResMode = lowResMode
         self.globalShortcutsEnabled = globalShortcutsEnabled
         self.secondaryColony = secondaryColony
+    }
+
+    /// She finishes a corner web herself. Without her, or along the top where the far end
+    /// would stay bare for minutes, it starts whole.
+    var startingWebFraction: Double {
+        activeRoster.isEmpty || territorySpan != .corner ? 1.0 : 0.75
     }
 
     /// What a new user sees: Copper, the friendliest of the free spiders.

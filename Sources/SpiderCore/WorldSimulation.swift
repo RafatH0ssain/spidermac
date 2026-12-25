@@ -65,7 +65,7 @@ public struct WorldSimulation: Sendable {
         bounds: Rect2,
         settings: SpiderSettings = SpiderSettings(),
         stats: SpiderStats = SpiderStats(),
-        prebuildWebFraction: Double = 0.75,
+        prebuildWebFraction: Double? = nil,
         notchRect: Rect2? = nil
     ) {
         self.bounds = bounds
@@ -83,7 +83,7 @@ public struct WorldSimulation: Sendable {
             territorySpan: syncedSettings.territorySpan,
             species: syncedSettings.species,
             sizeScale: syncedSettings.sizeScale,
-            prebuildFraction: prebuildWebFraction,
+            prebuildFraction: prebuildWebFraction ?? syncedSettings.startingWebFraction,
             notchRect: notchRect
         )
         let startHeading = syncedSettings.homeCorner.inwardDiagonal.angle
@@ -291,7 +291,7 @@ public struct WorldSimulation: Sendable {
         bounds = newBounds
         notchRect = newNotch
         floatingWebCenter = nil
-        rebuildWeb(prebuildFraction: settings.territorySpan == .corner ? 0.75 : 1.0)
+        rebuildWeb(prebuildFraction: settings.startingWebFraction)
     }
 
     public mutating func applySettings(_ newSettings: SpiderSettings) {
@@ -316,7 +316,7 @@ public struct WorldSimulation: Sendable {
         settings = synced
         if needsLayoutRebuild {
             floatingWebCenter = nil
-            rebuildWeb(prebuildFraction: spanChanged ? 1.0 : 0.75)
+            rebuildWeb(prebuildFraction: spanChanged ? 1.0 : settings.startingWebFraction)
         } else {
             if rosterChanged || speciesChanged {
                 syncCompanions()

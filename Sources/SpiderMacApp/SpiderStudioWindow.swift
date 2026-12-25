@@ -740,7 +740,7 @@ private struct SpiderStudioView: View {
                         Button {
                             applyStartFrom(species)
                         } label: {
-                            SpiderMiniIcon(species: species, lowRes: viewModel.settings.lowResMode)
+                            SpiderMiniIcon(species: species, custom: CustomSpiderPreset.curatedAlternates(for: species).first, lowRes: viewModel.settings.lowResMode)
                                 .equatable()
                                 .frame(width: 18, height: 18)
                                 .frame(maxWidth: .infinity)
@@ -752,6 +752,7 @@ private struct SpiderStudioView: View {
                         }
                         .buttonStyle(.plain)
                         .help("Start from \(species.displayName)")
+                        .accessibilityLabel("Start from \(species.displayName)")
                     }
                 }
             }

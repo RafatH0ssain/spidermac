@@ -153,8 +153,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             bounds: localBounds,
             settings: savedSettings,
             stats: savedStats,
-            // A web along the top builds outward, so a partial one leaves the far end bare.
-            prebuildWebFraction: savedSettings.territorySpan == .corner ? 0.75 : 1.0,
             notchRect: notchRect
         )
         primarySim.reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -497,7 +495,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
                 bounds: localBounds,
                 settings: secSettings,
                 stats: SpiderStats(),
-                prebuildWebFraction: 0.75,
                 notchRect: notch
             )
             sim.reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -635,6 +632,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             target.simulation.setWebFill(fraction)
             self.updateTimerCadence()
             target.refreshAll()
+        }
+
+        viewModel.onBringHome = { [weak self] colonyIdx in
+            guard let self, let colony = colonyIdx == 1 ? self.secondaryColony : self.primaryColony,
+                  colony.isSettledAtDropPoint else { return }
+            self.dropRecords[colony.index] = nil
+            colony.isSettledAtDropPoint = false
+            self.viewModel.onSettingsChanged?(self.viewModel.settings)
         }
 
         viewModel.onQuit = {

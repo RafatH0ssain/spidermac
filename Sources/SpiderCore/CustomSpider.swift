@@ -181,7 +181,7 @@ public struct CustomSpiderPreset: Equatable, Identifiable, Codable, Sendable {
 
     public static func starterTemplate() -> CustomSpiderPreset {
         CustomSpiderPreset(
-            name: "Abyssal Widow",
+            name: "My Spider",
             behaviorSpecies: .radioactiveOrigin,
             bodyColor: RGBColor(r: 0.08, g: 0.14, b: 0.20),
             abdomenColor: RGBColor(r: 0.05, g: 0.10, b: 0.16),

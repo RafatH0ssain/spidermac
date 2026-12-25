@@ -30,7 +30,7 @@ struct SpiderMiniIcon: View, Equatable {
         }
     }
 
-    @MainActor private static func portrait(species: SpiderSpecies, custom: CustomSpiderPreset?, lowRes: Bool, closeUp: Bool, dark: Bool) -> CGImage? {
+    @MainActor static func portrait(species: SpiderSpecies, custom: CustomSpiderPreset?, lowRes: Bool, closeUp: Bool, dark: Bool) -> CGImage? {
         let look = custom.map { "\($0.id) \($0.bodyColor) \($0.abdomenColor) \($0.legColor) \($0.accentColor) \($0.eyeColor) \($0.marking) \($0.legSilhouette) \($0.spritePNGData.hashValue) \($0.spriteDrawsProceduralLegs)" }
         let key = Key(species: species, look: look ?? "", lowRes: lowRes, closeUp: closeUp, dark: dark)
         if let cached = portraits[key] { return cached }
@@ -45,7 +45,7 @@ struct SpiderMiniIcon: View, Equatable {
         agent.ik.reset(bodyPosition: .zero, heading: .pi / 2, species: species, sizeScale: 1)
         let reach = agent.ik.legs.flatMap { [$0.worldFoot, $0.worldKnee] }.map { max(abs($0.x), abs($0.y)) }.max() ?? 30
         ctx.translateBy(x: CGFloat(side) / 2, y: CGFloat(side) / 2)
-        let zoom = CGFloat(side) / 2 / (closeUp ? 12.5 : CGFloat(max(18, reach) + 3))
+        let zoom = CGFloat(side) / 2 / (closeUp ? 12.5 : CGFloat(max(18, reach) * (lowRes ? 1.32 : 1) + 3))
         ctx.scaleBy(x: zoom, y: zoom)
         if closeUp { ctx.translateBy(x: 0, y: 10.5) }
         ctx.setLineCap(.round)

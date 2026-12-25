@@ -69,6 +69,8 @@ public struct SpiderAgent: Sendable {
     private var shakeCooldown: Double = 0
     private var gentleHoverTimer: Double = 0
     private var puffCooldown: Double = 0
+    /// How visible the Crane is once she has settled.
+    private static let restingCloak = 0.34
     private var isotopeCooldown: Double = 0
     private var stalkStationaryTimer: Double = 0
     private var moveStallTimer: Double = 0
@@ -182,7 +184,8 @@ public struct SpiderAgent: Sendable {
         }
         switch activity {
         case .perched, .sleeping:
-            return false
+            // The Crane finishes fading out before she counts as still.
+            return suitVariant == .stealth && abs(cloakAlpha - Self.restingCloak) > 0.02
         default:
             return true
         }
@@ -851,7 +854,7 @@ public struct SpiderAgent: Sendable {
                         bioPulse = max(bioPulse, 0.65)
                         desiredHeadTilt = -0.14
                     case .tarantula:
-                        spawnHairPuff()
+                        spawnHairPuff(reduceMotion: reduceMotion)
                     case .mossback:
                         desiredFangs = 0.75
                         if teleportsInsteadOfJumping && !reduceMotion && neighborDist < minSeparation * 1.15,
@@ -2636,7 +2639,7 @@ public struct SpiderAgent: Sendable {
 
     /// A startled tarantula kicks a cloud of hairs off its abdomen.
     private mutating func spawnHairPuff(reduceMotion: Bool = false) {
-        guard !reduceMotion else { return }
+        guard !reduceMotion, puffCooldown <= 0 else { return }
         puffCooldown = 0.55
         if hairPuffs.count < 6 {
             hairPuffs.append(HairPuff(position: position, radius: 5, maxRadius: 30, life: 1.0, maxLife: 1.0))
@@ -2752,7 +2755,7 @@ public struct SpiderAgent: Sendable {
         if cursorSpeed > 180 && cursor.distance(to: position) < 160 {
             shouldCloak = true
         }
-        let target: Double = shouldCloak ? (isResting ? 0.34 : reduceMotion ? 0.28 : 0.14) : 1.0
+        let target: Double = shouldCloak ? (isResting ? Self.restingCloak : reduceMotion ? 0.28 : 0.14) : 1.0
         let rate = shouldCloak ? 6.0 : 14.0
         cloakAlpha = Math2D.lerp(cloakAlpha, target, t: min(1.0, dt * rate))
     }

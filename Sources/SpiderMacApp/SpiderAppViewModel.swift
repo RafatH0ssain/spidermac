@@ -22,6 +22,7 @@ final class SpiderAppViewModel: ObservableObject {
     var onSpawnBug: ((BugKind?, Int) -> Void)?
     /// (web fill fraction 0...1, target colony index 0 or 1)
     var onSetWebFill: ((Double, Int) -> Void)?
+    var onBringHome: ((Int) -> Void)?
     var onOpenStudio: (() -> Void)?
     var onRequestUpgrade: ((ProFeature?) -> Void)?
     var onQuit: (() -> Void)?
@@ -194,6 +195,8 @@ final class SpiderAppViewModel: ObservableObject {
     }
 
     func setActiveCorner(_ corner: HomeCorner) {
+        // Picking the corner it already has brings a dropped web back.
+        if corner == activeHomeCorner { onBringHome?(selectedColonyIndex) }
         update { s in
             if self.isEditingSecondary, s.secondaryColony != nil {
                 if s.secondaryColony?.displayIndex == s.displayIndex && corner == s.homeCorner {
@@ -321,7 +324,11 @@ final class SpiderAppViewModel: ObservableObject {
                 s.activeRoster = [.builtIn(.orbWeaver)]
             }
             if var sec = s.secondaryColony {
+                let secondHadDeleted = sec.activeRoster.contains(.custom(id))
                 sec.activeRoster.removeAll { $0 == .custom(id) }
+                if secondHadDeleted && sec.activeRoster.isEmpty {
+                    sec.activeRoster = [.builtIn(.orbWeaver)]
+                }
                 s.secondaryColony = sec
             }
             self.syncRosterFields(&s)
