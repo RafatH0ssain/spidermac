@@ -107,7 +107,11 @@ final class ReviewFindingsTests: XCTestCase {
                 var pixels = [UInt8](repeating: 0, count: side * side * 4)
                 let ctx = try XCTUnwrap(CGContext(data: &pixels, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
                 ctx.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
-                let edge = (0..<side).flatMap { [$0, ($0 * side), (side - 1) * side + $0, $0 * side + side - 1] }
+                var edge: [Int] = []
+                for i in 0..<side {
+                    let row = i * side
+                    edge += [i, row, side * side - side + i, row + side - 1]
+                }
                 XCTAssertFalse(edge.contains { pixels[$0 * 4 + 3] > 40 }, "\(custom?.name ?? species.classicVariantName) is cut off")
             }
         }
