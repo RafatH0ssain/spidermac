@@ -19,8 +19,12 @@ final class MacOSSystemBridge {
         SMAppService.mainApp.status == .enabled
     }
 
+    /// Set once the user has been asked, or has used the switch.
+    static let keepHerAskedKey = "spidermac.keepHerAsked"
+
     /// Returns whether it is on afterwards. If macOS wants the user's approval first, opens the page where they give it.
     static func setLaunchAtLogin(_ enabled: Bool) -> Bool {
+        UserDefaults.standard.set(true, forKey: keepHerAskedKey)
         if enabled {
             try? SMAppService.mainApp.register()
         } else {

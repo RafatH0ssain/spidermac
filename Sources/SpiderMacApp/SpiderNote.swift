@@ -24,6 +24,7 @@ final class SpiderNote {
     private var expiry: Timer?
 
     var isVisible: Bool { panel != nil }
+    var middle: NSPoint { panel.map { NSPoint(x: $0.frame.midX, y: $0.frame.midY) } ?? .init(x: CGFloat.infinity, y: 0) }
 
     /// - Parameters:
     ///   - spot: where the spider is, in screen coordinates.

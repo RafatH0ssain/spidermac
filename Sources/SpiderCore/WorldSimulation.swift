@@ -594,6 +594,8 @@ public struct WorldSimulation: Sendable {
         let safeDt = max(1.0 / 240.0, dt)
         let instantSpeed = cursorPosition.distance(to: prevCursorPosition) / safeDt
         cursorSpeed = Math2D.lerp(cursorSpeed, instantSpeed, t: 0.45)
+        spider.notice(pointer: newPosition)
+        for i in companions.indices { companions[i].agent.notice(pointer: newPosition) }
     }
 
     /// Keeps the bug timers going while idle, sub-stepping physics to avoid tunneling without slowing spawn cadence.
@@ -760,6 +762,7 @@ public struct WorldSimulation: Sendable {
         if settings.isHidden { return false }
         if isLureActive && bounds.contains(cursorPosition) { return true }
         if hasSpiders && spider.isMoving { return true }
+        if hasSpiders && settings.species == .jumpingSpider && bounds.contains(cursorPosition) && spider.isAboutToGreet(cursorPosition) { return true }
         if companions.contains(where: { $0.agent.isMoving }) { return true }
         if !bugs.bugs.isEmpty || !bugs.debris.isEmpty { return true }
         if cursorRadiation > 0.02 || !cursorIsotopes.isEmpty { return true }

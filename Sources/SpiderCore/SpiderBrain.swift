@@ -69,6 +69,8 @@ public struct SpiderAgent: Sendable {
     private var shakeCooldown: Double = 0
     private var gentleHoverTimer: Double = 0
     private var greetCooldown: Double = 0
+    private var greetWait: Double = 0
+    private static let greetRange = 240.0
     private var puffCooldown: Double = 0
     /// How visible the Crane is once she has settled.
     private static let restingCloak = 0.34
@@ -395,6 +397,18 @@ public struct SpiderAgent: Sendable {
         }
     }
 
+    /// Also called while she rests. A pointer that went away gets a new hello when it comes back.
+    mutating func notice(pointer: Vec2) {
+        guard position.distance(to: pointer) > Self.greetRange else { return }
+        greetCooldown = 0
+        greetWait = 0
+    }
+
+    /// A pointer is close and she has not said hello to it yet.
+    func isAboutToGreet(_ cursor: Vec2) -> Bool {
+        canGreet && greetCooldown <= 0 && position.distance(to: cursor) <= Self.greetRange
+    }
+
     /// Waves without being asked. Returns whether she did.
     mutating func sayHello() -> Bool {
         guard canGreet, !isHeadingHome else { return false }
@@ -603,7 +617,14 @@ public struct SpiderAgent: Sendable {
         let dangerRadius = 82.0 * settings.sizeScale
         let legSafeMargin = min(min(bounds.width, bounds.height) * 0.22, 14.0 * max(0.5, settings.sizeScale))
 
-        greetCooldown = distToCursor > 170 ? 0 : max(0, greetCooldown - dt)
+        if greetCooldown > 0 {
+            greetCooldown -= dt
+            greetWait = 0
+        } else {
+            // A shy one never comes over. Stop waiting for her, or the app would not rest while the pointer lies there.
+            greetWait += dt
+            if greetWait > 12 { greetCooldown = 14 }
+        }
         if canGreet && greetCooldown <= 0 && distToCursor < 56 * settings.sizeScale && cursorSpeed < 75 && bounds.contains(cursor) {
             gentleHoverTimer += dt
             if gentleHoverTimer > 0.55 {

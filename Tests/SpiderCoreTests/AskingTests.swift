@@ -3,11 +3,17 @@ import XCTest
 
 /// Questions come once, at a good moment, or not at all.
 final class AskingTests: XCTestCase {
-    func testKeepingHerIsAskedAfterTheThirdCatch() {
-        XCTAssertFalse(Asking.toKeepHer(caught: 2, answered: false, opensAtLogin: false))
-        XCTAssertTrue(Asking.toKeepHer(caught: 3, answered: false, opensAtLogin: false))
-        XCTAssertFalse(Asking.toKeepHer(caught: 30, answered: true, opensAtLogin: false))
-        XCTAssertFalse(Asking.toKeepHer(caught: 30, answered: false, opensAtLogin: true))
+    func testKeepingHerIsAskedAfterThreeCatchesAndTenMinutes() {
+        let start = Date(timeIntervalSince1970: 0)
+        func due(_ caught: Int, _ minutes: Double, answered: Bool = false, atLogin: Bool = false) -> Bool {
+            Asking.toKeepHer(caught: caught, since: start, now: start + minutes * 60, asked: answered, opensAtLogin: atLogin)
+        }
+        XCTAssertFalse(due(2, 60))
+        XCTAssertFalse(due(5, 9), "too soon to have settled in")
+        XCTAssertTrue(due(3, 10))
+        XCTAssertFalse(due(30, 60, answered: true))
+        XCTAssertFalse(due(30, 60, atLogin: true))
+        XCTAssertFalse(Asking.toKeepHer(caught: 30, since: nil, now: start, asked: false, opensAtLogin: false))
     }
 
     func testARatingIsAskedForOnceAfterThreeDaysAndTenCatches() {

@@ -13,7 +13,11 @@ final class ShowOffWindowController: NSObject, NSWindowDelegate {
     /// - Parameter spiders: whoever is on the web right now.
     func show(_ spiders: [SpiderSlot], settings: SpiderSettings) {
         guard !spiders.isEmpty else { return }
-        window?.close()
+        if let window {
+            // Keeps a name being typed or a video being made.
+            bringToFront(window)
+            return
+        }
         let hosting = NSHostingController(rootView: ShowOffView(spiders: spiders, settings: settings))
         hosting.sizingOptions = [.preferredContentSize]
         let win = EscapableWindow(contentViewController: hosting)
@@ -23,9 +27,14 @@ final class ShowOffWindowController: NSObject, NSWindowDelegate {
         win.delegate = self
         win.center()
         window = win
-        NSApp.activate()
-        win.makeKeyAndOrderFront(nil)
-        win.orderFrontRegardless()
+        bringToFront(win)
+    }
+
+    private func bringToFront(_ window: NSWindow) {
+        // Plain activate() is turned down after a click on the menu bar icon, and the name would go to another app.
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        window.orderFrontRegardless()
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -141,12 +150,13 @@ struct ShowOffView: View {
     /// Clears out earlier clips, except recent ones: a share may still be reading its file after the window has closed.
     private static func freshFolder() -> URL {
         let files = FileManager.default, folder = files.temporaryDirectory.appendingPathComponent("Show Someone", isDirectory: true)
-        try? files.createDirectory(at: folder, withIntermediateDirectories: true)
         for old in (try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [] {
             let made = (try? old.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
             if made.map({ $0.timeIntervalSinceNow < -3600 }) ?? true { try? files.removeItem(at: old) }
         }
-        return folder
+        let own = folder.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try? files.createDirectory(at: own, withIntermediateDirectories: true)
+        return own
     }
 
     private func render(then finish: @escaping @MainActor (URL) throws -> Void) {
@@ -191,7 +201,14 @@ private struct ShowOffPreview: NSViewRepresentable {
         var slot: SpiderSlot?
         var name: String?
         var restart: (() -> ShowOffScene)? {
-            didSet { scene = restart?() }
+            didSet {
+                scene = restart?()
+                if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                    // A still from after all the words have arrived.
+                    for _ in 0..<150 { scene?.advance() }
+                    needsDisplay = true
+                }
+            }
         }
         private var scene: ShowOffScene?
         private var timer: Timer?
@@ -200,7 +217,7 @@ private struct ShowOffPreview: NSViewRepresentable {
             super.viewDidMoveToWindow()
             timer?.invalidate()
             timer = nil
-            guard window != nil else { return }
+            guard window != nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
             let timer = Timer(timeInterval: 1 / Double(ShowOffScene.fps), repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.tick() }
             }

@@ -114,7 +114,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private let dropsKey = "spidermac.drops.v1"
     private let hasLaunchedKey = "spidermac.hasLaunched"
     private let firstLaunchKey = "spidermac.firstLaunch"
-    private let keepHerAnsweredKey = "spidermac.keepHerAnswered"
+    private let keepHerAskedKey = MacOSSystemBridge.keepHerAskedKey
     private let ratingAskedKey = "spidermac.ratingAsked"
     private let note = SpiderNote()
     private let showOffController = ShowOffWindowController()
@@ -216,28 +216,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
                 self.showControlsWindow()
             }
         }
-        let shown = showNote("This is Copper. Rest your pointer near her and she waves. Hold ⌥ and drag to pick her up.", [
+        var text = "This is Copper. Rest your pointer near her and she waves. Hold ⌥ and drag to pick her up."
+        if let button = statusItem?.button, !menuBarIconIsOnScreen(button) {
+            text += " For her controls, open SpiderMac again."
+        }
+        let shown = showNote(text, [
             .init(title: "Show Controls", isMain: true, action: openControls),
             .init(title: "OK", action: {})
-        ])
+        ], for: 300)
         if !shown { openControls() }
     }
 
-    /// Asks once whether to open at login. Unanswered, for example because she was hidden, it comes up again after a later catch.
+    /// Asks once whether to open at login, while somebody is there to see it.
     private func askToKeepHer() {
-        let answered = keepHerAnsweredKey
+        let isSomebodyThere = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!) < 20
         foldSecondaryStatsIntoPrimary()
-        guard Asking.toKeepHer(caught: primaryColony.simulation.stats.bugsCaught, answered: UserDefaults.standard.bool(forKey: answered), opensAtLogin: MacOSSystemBridge.isLaunchAtLoginEnabled),
-              !note.isVisible, !anyColonyDragging, !isAnyWindowOpen else { return }
-        showNote("She’s settled in. Keep her here after a restart?", [
+        guard Asking.toKeepHer(caught: primaryColony.simulation.stats.bugsCaught, since: UserDefaults.standard.object(forKey: firstLaunchKey) as? Date, now: Date(), asked: UserDefaults.standard.bool(forKey: keepHerAskedKey), opensAtLogin: MacOSSystemBridge.isLaunchAtLoginEnabled),
+              isSomebodyThere, !note.isVisible, !anyColonyDragging, !isAnyWindowOpen else { return }
+        let shown = showNote("She’s settled in. Keep her here after a restart?", [
             .init(title: "Keep Her", isMain: true) { [weak self] in
-                UserDefaults.standard.set(true, forKey: answered)
                 if MacOSSystemBridge.setLaunchAtLogin(true) {
                     self?.showNote("She’ll be here when you’re back.", for: 4)
                 }
             },
-            .init(title: "Not Now") { UserDefaults.standard.set(true, forKey: answered) }
+            .init(title: "Not Now", action: {})
         ], for: 60)
+        if shown { UserDefaults.standard.set(true, forKey: keepHerAskedKey) }
     }
 
     private var isAnyWindowOpen: Bool {
@@ -249,7 +253,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private func showNote(_ text: String, _ choices: [SpiderNote.Choice] = [], for seconds: Double? = nil) -> Bool {
         guard let colony = primaryColony, isShown(colony), colony.simulation.hasSpiders else { return false }
         let spot = simulationToGlobal(colony.simulation.spider.position, in: colony)
-        guard let screen = screen(at: spot) ?? colony.overlayWindow?.screen else { return false }
+        guard let screen = screen(at: spot) ?? colony.overlayWindow?.screen, !coveredDisplays.contains(where: { $0.intersects(screen.frame) }) else { return false }
         note.show(text, choices, beside: spot, clearOf: 46 * colony.simulation.settings.sizeScale, in: screen.visibleFrame, for: seconds)
         return true
     }
@@ -265,7 +269,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         ) else { return }
         // Not on top of whatever they opened the controls for.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
-            guard let self, controller.view.window?.isVisible == true else { return }
+            guard let self, controller.view.window?.isVisible == true, !UserDefaults.standard.bool(forKey: self.ratingAskedKey) else { return }
             UserDefaults.standard.set(true, forKey: self.ratingAskedKey)
             AppStore.requestReview(in: controller)
         }
@@ -1905,7 +1909,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private func updateOverlayVisibility() {
         if isHiddenEverywhere { cancelAllActiveDrags() }
         for colony in allColonies { updateVisibility(of: colony) }
-        if primaryColony.map({ !isShown($0) }) ?? true { note.close() }
+        if isHiddenEverywhere || coveredDisplays.contains(where: { $0.contains(note.middle) }) { note.close() }
     }
 
     private func updateVisibility(of colony: ColonyInstance) {
