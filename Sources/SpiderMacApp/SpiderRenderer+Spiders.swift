@@ -520,7 +520,7 @@ extension SpiderRenderer {
         ctx.rotate(by: CGFloat(agent.heading))
         ctx.setLineCap(.round)
         ctx.setLineJoin(.round)
-        // Subtle golden folded paper-glide air-wake chevrons trailing behind Gilded Crane
+        // Subtle golden folded paper-glide air-wake chevrons trailing behind Crane
         for k in 0..<3 {
             let back = -(8.0 + CGFloat(k) * 7.5 + (1.0 - intensity) * 10.0) * s
             let span = (8.0 + CGFloat(k) * 4.5) * s
@@ -657,11 +657,11 @@ extension SpiderRenderer {
                 let w: CGFloat = (isFrontOrBack ? 1.85 : 1.50) * s
                 let chitin: BodyRGB, darkTip: BodyRGB, rim: BodyRGB
                 switch variant {
-                case 1: // R5b Sapphire Widow
+                case 1: // R5b Sapphire
                     chitin = BodyRGB(r: 0.05, g: 0.08, b: 0.16); darkTip = BodyRGB(r: 0.02, g: 0.03, b: 0.07); rim = BodyRGB(r: 0.30, g: 0.52, b: 0.88)
-                case 2: // W3b+P18 Bronze Brindle
+                case 2: // W3b+P18 Tiger
                     chitin = BodyRGB(r: 0.17, g: 0.10, b: 0.06); darkTip = BodyRGB(r: 0.07, g: 0.04, b: 0.02); rim = BodyRGB(r: 0.68, g: 0.50, b: 0.24)
-                default: // R1 Crimson Widow
+                default: // R1 Ruby
                     chitin = BodyRGB(r: 0.05, g: 0.05, b: 0.06); darkTip = BodyRGB(r: 0.02, g: 0.02, b: 0.025); rim = BodyRGB(r: 0.42, g: 0.44, b: 0.50)
                 }
                 drawTaperedLimb(in: ctx, from: hip, to: knee, w0: w, w1: w * 0.66, fill: chitin.cg(), rim: rim.cg(0.36))
@@ -669,15 +669,15 @@ extension SpiderRenderer {
                 drawTaperedLimb(in: ctx, from: ankle, to: foot, w0: w * 0.36, w1: 0.32 * s, fill: darkTip.cg())
 
             case .jumpingSpider:
-                // Realistic Salticid Trio (JP1 Bold Velvet / JP4 Copper Regal / JP8 Ivory Ghost): clean sculpted velvet legs
+                // Realistic Salticid Trio (JP1 Midnight / JP4 Copper / JP8 Ghost): clean sculpted velvet legs
                 let w: CGFloat = (leg.pair == 0 ? 2.75 : 2.0) * s
                 let base: BodyRGB, mid: BodyRGB, dark: BodyRGB, rim: BodyRGB
                 switch variant {
-                case 1: // JP4 Copper Regal
+                case 1: // JP4 Copper
                     base = BodyRGB(r: 0.54, g: 0.28, b: 0.17); mid = BodyRGB(r: 0.40, g: 0.20, b: 0.12); dark = BodyRGB(r: 0.22, g: 0.10, b: 0.06); rim = BodyRGB(r: 0.88, g: 0.68, b: 0.50)
-                case 2: // JP8 Ivory Ghost
+                case 2: // JP8 Ghost
                     base = BodyRGB(r: 0.80, g: 0.78, b: 0.74); mid = BodyRGB(r: 0.66, g: 0.65, b: 0.62); dark = BodyRGB(r: 0.38, g: 0.38, b: 0.40); rim = BodyRGB(r: 0.98, g: 0.97, b: 0.95)
-                default: // JP1 Bold Velvet
+                default: // JP1 Midnight
                     base = BodyRGB(r: 0.11, g: 0.11, b: 0.13); mid = BodyRGB(r: 0.08, g: 0.08, b: 0.10); dark = BodyRGB(r: 0.04, g: 0.04, b: 0.05); rim = BodyRGB(r: 0.46, g: 0.48, b: 0.52)
                 }
                 drawTaperedLimb(in: ctx, from: hip, to: knee, w0: w, w1: w * 0.74, fill: base.cg(), rim: rim.cg(0.34))
@@ -690,7 +690,7 @@ extension SpiderRenderer {
             case .radioactiveOrigin:
                 let w: CGFloat = (isFrontOrBack ? 1.95 : 1.60) * s
                 if variant == 0 {
-                    // B-A Deep Meridian (electric glacier-cyan sea-glass legs)
+                    // B-A Lagoon (electric glacier-cyan sea-glass legs)
                     let shell = BodyRGB(r: 0.08, g: 0.20, b: 0.28)
                     let deep = BodyRGB(r: 0.02, g: 0.05, b: 0.09)
                     let glow = BodyRGB(r: 0.14, g: 0.90, b: 1.0)
@@ -699,7 +699,7 @@ extension SpiderRenderer {
                     drawTaperedLimb(in: ctx, from: knee, to: ankle, w0: w * 0.68, w1: w * 0.42, fill: deep.mix(shell, 0.5).cg(alpha), rim: glow.cg(0.36))
                     drawTaperedLimb(in: ctx, from: ankle, to: foot, w0: w * 0.40, w1: 0.34 * s, fill: deep.cg(0.80))
                 } else if variant == 1 {
-                    // B-C Coral Jelly (deep ocean-plum legs + abyssal rose-pink rim)
+                    // B-C Jelly (deep ocean-plum legs + abyssal rose-pink rim)
                     let shell = BodyRGB(r: 0.20, g: 0.07, b: 0.14)
                     let deep = BodyRGB(r: 0.06, g: 0.02, b: 0.05)
                     let glow = BodyRGB(r: 1.0, g: 0.30, b: 0.64)
@@ -707,7 +707,7 @@ extension SpiderRenderer {
                     drawTaperedLimb(in: ctx, from: knee, to: ankle, w0: w * 0.68, w1: w * 0.42, fill: deep.mix(shell, 0.5).cg(0.88), rim: glow.cg(0.36))
                     drawTaperedLimb(in: ctx, from: ankle, to: foot, w0: w * 0.40, w1: 0.34 * s, fill: deep.cg(0.88))
                 } else {
-                    // B-F Sunset Comb (twilight-indigo legs + warm coral-orange glowing tip dots)
+                    // B-F Ember (twilight-indigo legs + warm coral-orange glowing tip dots)
                     let shell = BodyRGB(r: 0.14, g: 0.14, b: 0.20)
                     let deep = BodyRGB(r: 0.04, g: 0.04, b: 0.08)
                     let glow = BodyRGB(r: 1.0, g: 0.44, b: 0.22)

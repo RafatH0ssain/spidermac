@@ -541,7 +541,7 @@ final class MultiColonyTests: XCTestCase {
     func testConcurrent60SecondDualColonySimulationWithAllSixSpecies() {
         var master = SpiderSettings(
             activeRoster: [
-                .custom(CustomSpiderPreset.phantomWarpBotID), // Phantom Warp
+                .custom(CustomSpiderPreset.phantomWarpBotID), // Warp
                 .builtIn(.radioactiveOrigin),                 // Bioluminescent
                 .builtIn(.suitSpider)                         // Origami
             ],
@@ -584,7 +584,7 @@ final class MultiColonyTests: XCTestCase {
 
         XCTAssertEqual(sim1.companions.count, 2)
         XCTAssertEqual(sim2.companions.count, 2)
-        XCTAssertTrue(sim1.spider.teleportsInsteadOfJumping, "Colony 1 primary should be Phantom Warp")
+        XCTAssertTrue(sim1.spider.teleportsInsteadOfJumping, "Colony 1 primary should be Warp")
 
         let dt = 1.0 / 30.0
         let totalTicks = 1800 // 60 seconds at 30 Hz

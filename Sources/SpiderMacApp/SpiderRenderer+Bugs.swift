@@ -545,7 +545,7 @@ extension SpiderRenderer {
         locations: [0, 1]
     )!
 
-    /// Glistening translucent liquid acid-venom droplets and mist splatters for Acid Cyber.
+    /// Glistening translucent liquid acid-venom droplets and mist splatters for Toxic.
     @MainActor static func drawVenom(agent: SpiderAgent, scale: Double = 1.0, in ctx: CGContext) {
         guard !agent.venomProjectiles.isEmpty || !agent.venomSplatters.isEmpty else { return }
         let s = CGFloat(scale)
@@ -640,7 +640,7 @@ extension SpiderRenderer {
         }
     }
 
-    /// Smooth, light 4-stage Phantom Warp animation (Phase Charge → Phase Slit Implosion → Gliding Rift Filament → Scanline Materialize).
+    /// Smooth, light 4-stage Warp animation (Phase Charge → Phase Slit Implosion → Gliding Rift Filament → Scanline Materialize).
     static func drawEnderParticles(agent: SpiderAgent, in ctx: CGContext) {
         let warp = agent.warpState
         let arrive = agent.warpArrivePulse

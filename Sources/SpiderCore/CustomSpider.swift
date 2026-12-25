@@ -195,10 +195,10 @@ public struct CustomSpiderPreset: Equatable, Identifiable, Codable, Sendable {
 
     /// Two extra curated variants per species, shown after the classic one and any the user saved.
     public static let curatedPalettes: [CustomSpiderPreset] = [
-        // Black Widow (Free): Classic = Crimson Widow (R1)
+        // Black Widow (Free): Classic = Ruby (R1)
         CustomSpiderPreset(
             id: CustomSpiderPreset.crimsonGardenOrbID,
-            name: "Sapphire Widow",
+            name: "Sapphire",
             behaviorSpecies: .orbWeaver,
             bodyColor: RGBColor(r: 0.06, g: 0.09, b: 0.18),
             abdomenColor: RGBColor(r: 0.04, g: 0.06, b: 0.14),
@@ -210,7 +210,7 @@ public struct CustomSpiderPreset: Equatable, Identifiable, Codable, Sendable {
         ),
         CustomSpiderPreset(
             id: CustomSpiderPreset.silverFrostOrbID,
-            name: "Bronze Brindle",
+            name: "Tiger",
             behaviorSpecies: .orbWeaver,
             bodyColor: RGBColor(r: 0.24, g: 0.15, b: 0.08),
             abdomenColor: RGBColor(r: 0.22, g: 0.13, b: 0.06),
@@ -220,10 +220,10 @@ public struct CustomSpiderPreset: Equatable, Identifiable, Codable, Sendable {
             marking: .tigerBrindle,
             legSilhouette: .slender
         ),
-        // Jumping Spider (Free): Classic = Bold Velvet (JP1)
+        // Jumping Spider (Free): Classic = Midnight (JP1)
         CustomSpiderPreset(
             id: CustomSpiderPreset.regalPeachJumpID,
-            name: "Copper Regal",
+            name: "Copper",
             behaviorSpecies: .jumpingSpider,
             bodyColor: RGBColor(r: 0.32, g: 0.19, b: 0.12),
             abdomenColor: RGBColor(r: 0.62, g: 0.38, b: 0.22),
@@ -235,7 +235,7 @@ public struct CustomSpiderPreset: Equatable, Identifiable, Codable, Sendable {
         ),
         CustomSpiderPreset(
             id: CustomSpiderPreset.zebraJumpID,
-            name: "Ivory Ghost",
+            name: "Ghost",
             behaviorSpecies: .jumpingSpider,
             bodyColor: RGBColor(r: 0.88, g: 0.88, b: 0.90),
             abdomenColor: RGBColor(r: 0.92, g: 0.91, b: 0.88),
@@ -270,10 +270,10 @@ public struct CustomSpiderPreset: Equatable, Identifiable, Codable, Sendable {
             marking: .none,
             legSilhouette: .stocky
         ),
-        // Bioluminescent (Pro): Classic = Deep Meridian (B-A Glacier-Cyan)
+        // Bioluminescent (Pro): Classic = Lagoon (B-A Glacier-Cyan)
         CustomSpiderPreset(
             id: CustomSpiderPreset.abyssalMintBioID,
-            name: "Coral Jelly",
+            name: "Jelly",
             behaviorSpecies: .radioactiveOrigin,
             bodyColor: RGBColor(r: 0.20, g: 0.07, b: 0.14),
             abdomenColor: RGBColor(r: 0.14, g: 0.05, b: 0.10),
@@ -285,7 +285,7 @@ public struct CustomSpiderPreset: Equatable, Identifiable, Codable, Sendable {
         ),
         CustomSpiderPreset(
             id: CustomSpiderPreset.ultravioletBioID,
-            name: "Sunset Comb",
+            name: "Ember",
             behaviorSpecies: .radioactiveOrigin,
             bodyColor: RGBColor(r: 0.14, g: 0.14, b: 0.20),
             abdomenColor: RGBColor(r: 0.10, g: 0.10, b: 0.16),
@@ -295,10 +295,10 @@ public struct CustomSpiderPreset: Equatable, Identifiable, Codable, Sendable {
             marking: .bioSpots,
             legSilhouette: .slender
         ),
-        // Origami Spider (Pro): Classic = Vermilion Fold
+        // Origami Spider (Pro): Classic = Lantern
         CustomSpiderPreset(
             id: CustomSpiderPreset.sumiMidnightOrigamiID,
-            name: "Sumi Midnight",
+            name: "Shadow",
             behaviorSpecies: .suitSpider,
             bodyColor: RGBColor(r: 0.22, g: 0.24, b: 0.30),
             abdomenColor: RGBColor(r: 0.18, g: 0.20, b: 0.26),
@@ -310,7 +310,7 @@ public struct CustomSpiderPreset: Equatable, Identifiable, Codable, Sendable {
         ),
         CustomSpiderPreset(
             id: CustomSpiderPreset.gildedCraneOrigamiID,
-            name: "Gilded Crane",
+            name: "Crane",
             behaviorSpecies: .suitSpider,
             bodyColor: RGBColor(r: 0.80, g: 0.62, b: 0.24),
             abdomenColor: RGBColor(r: 0.76, g: 0.58, b: 0.20),
@@ -320,10 +320,10 @@ public struct CustomSpiderPreset: Equatable, Identifiable, Codable, Sendable {
             marking: .suitEmblem,
             legSilhouette: .slender
         ),
-        // Robot Spider (Pro): Classic = Carbon Crimson
+        // Robot Spider (Pro): Classic = Stealth
         CustomSpiderPreset(
             id: CustomSpiderPreset.venomCyberBotID,
-            name: "Acid Cyber",
+            name: "Toxic",
             behaviorSpecies: .mossback,
             bodyColor: RGBColor(r: 0.36, g: 0.40, b: 0.43),
             abdomenColor: RGBColor(r: 0.24, g: 0.28, b: 0.30),
@@ -335,7 +335,7 @@ public struct CustomSpiderPreset: Equatable, Identifiable, Codable, Sendable {
         ),
         CustomSpiderPreset(
             id: CustomSpiderPreset.phantomWarpBotID,
-            name: "Phantom Warp",
+            name: "Warp",
             behaviorSpecies: .mossback,
             bodyColor: RGBColor(r: 0.12, g: 0.11, b: 0.18),
             abdomenColor: RGBColor(r: 0.20, g: 0.18, b: 0.30),

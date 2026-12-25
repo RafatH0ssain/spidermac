@@ -185,7 +185,7 @@ extension SpiderRenderer {
                 accent: CGColor(srgbRed: 0.20, green: 0.92, blue: 1.0, alpha: 1),
                 markingKind: 1, customMarking: nil, legSilhouette: .slender
             )
-        case .mossback: // Robot Spider Carbon Crimson (cool carbon-graphite + crimson optics)
+        case .mossback: // Robot Spider Stealth (cool carbon-graphite + crimson optics)
             let d = CGColor(srgbRed: 0.12, green: 0.13, blue: 0.16, alpha: 1)
             let m = CGColor(srgbRed: 0.21, green: 0.22, blue: 0.26, alpha: 1)
             let l = CGColor(srgbRed: 0.42, green: 0.44, blue: 0.50, alpha: 1)
@@ -798,7 +798,7 @@ extension SpiderRenderer {
     // MARK: - 4. Zero-Blur Voxel Ability VFX
 
     static func drawLowResEnderParticles(agent: SpiderAgent, in ctx: CGContext) {
-        // Light, smooth 16-bit 4-stage Phantom Warp (Pixel Charge -> Scanline Split -> Gliding Pixel Rift -> Scanline Materialize)
+        // Light, smooth 16-bit 4-stage Warp (Pixel Charge -> Scanline Split -> Gliding Pixel Rift -> Scanline Materialize)
         let warp = agent.warpState
         let arrive = agent.warpArrivePulse
         guard warp != nil || arrive > 0.02 || !agent.enderParticles.isEmpty else { return }

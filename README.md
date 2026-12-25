@@ -29,7 +29,7 @@ Each kind of bug gets caught and eaten differently, and a spider dragged away fr
 You can also make your own in Spider Studio by picking colors, markings and legs, or using a PNG. Custom spiders export as JSON.
 
 <p align="center">
-  <img src="assets/demo-interact.gif" alt="A Bioluminescent spider glowing as the cursor nears its web" width="390" />
+  <img src="assets/demo-interact.gif" alt="A Glow Spider glowing as the cursor nears its web" width="390" />
   <img src="assets/demo-custom.gif" alt="Custom spiders chasing the lure" width="470" />
 </p>
 

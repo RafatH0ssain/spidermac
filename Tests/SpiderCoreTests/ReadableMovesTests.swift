@@ -17,7 +17,7 @@ final class ReadableMovesTests: XCTestCase {
     }
 
     func testTheRestingCraneStaysVisibleAndStillVanishesToHunt() throws {
-        var sim = world(try curated("Gilded Crane"))
+        var sim = world(try curated("Crane"))
         var calmest = 1.0
         for _ in 0..<1200 { sim.advance(dt: 1.0 / 60); calmest = min(calmest, sim.spider.cloakAlpha) }
         XCTAssertTrue((0.30...0.45).contains(calmest), "\(calmest)")

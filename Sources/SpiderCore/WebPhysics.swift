@@ -321,7 +321,7 @@ public struct WebSystem: Sendable {
     /// A widow bounces her whole web to scare something off. With Reduce Motion only the silk hums.
     public mutating func shakeWebDefense(intensity: Double = 3.2, reduceMotion: Bool = false) {
         if !reduceMotion {
-            shakeTimeLeft = 0.8
+            shakeTimeLeft = 1.05
             shakeStrength = intensity
         }
         var shook = false
@@ -667,7 +667,7 @@ public struct WebSystem: Sendable {
         if shakeTimeLeft > 0, !nodes.isEmpty {
             let middle = nodes.reduce(Vec2.zero) { $0 + $1.restPosition } / Double(nodes.count), hub = hubPosition
             let away = hub.distance(to: middle) > 1 ? (middle - hub).normalized : Vec2(x: 0, y: -1)
-            bounce = away * (sin(shakeTimeLeft * 2 * .pi * 6.0) * shakeStrength * 0.55 * min(1, shakeTimeLeft * 5) * step60)
+            bounce = away * (sin(shakeTimeLeft * 2 * .pi * 6.0) * shakeStrength * 0.55 * min(1, max(0, shakeTimeLeft - 0.25) * 5) * step60)
         }
 
         for i in nodes.indices {
@@ -682,7 +682,8 @@ public struct WebSystem: Sendable {
             nodes[i].position = current + velocity + restore + bounce
         }
 
-        for _ in 0..<3 {
+        // The silk hangs loose while it is shaken. Stiff threads could snap over into a new shape and stay kinked.
+        for _ in 0..<(shakeTimeLeft > 0 ? 0 : 3) {
             for s in strands.indices where strands[s].isActive {
                 let idxA = strands[s].a
                 let idxB = strands[s].b

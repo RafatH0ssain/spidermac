@@ -60,7 +60,7 @@ extension SpiderRenderer {
         return p
     }
 
-    // MARK: - 1. Black Widow Trio (R1 Crimson Widow / R5b Sapphire Widow / W3b+P18 Bronze Brindle)
+    // MARK: - 1. Black Widow Trio (R1 Ruby / R5b Sapphire / W3b+P18 Tiger)
 
     static func drawOrbWeaverBody(
         in ctx: CGContext,
@@ -74,15 +74,15 @@ extension SpiderRenderer {
         let rimLight: BodyRGB
         let darkEdge: BodyRGB
         switch variant {
-        case 1: // R5b · Sapphire Widow (midnight-navy lacquer + icy-cobalt lance spine)
+        case 1: // R5b · Sapphire (midnight-navy lacquer + icy-cobalt lance spine)
             baseChitin = BodyRGB(r: 0.05, g: 0.08, b: 0.16)
             rimLight = BodyRGB(r: 0.24, g: 0.40, b: 0.68)
             darkEdge = BodyRGB(r: 0.015, g: 0.025, b: 0.06)
-        case 2: // W3b + P18 · Bronze Brindle (espresso-bronze lacquer + antique-gold tiger brindle)
+        case 2: // W3b + P18 · Tiger (espresso-bronze lacquer + antique-gold tiger brindle)
             baseChitin = BodyRGB(r: 0.18, g: 0.11, b: 0.06)
             rimLight = BodyRGB(r: 0.54, g: 0.38, b: 0.20)
             darkEdge = BodyRGB(r: 0.05, g: 0.03, b: 0.02)
-        default: // R1 · Crimson Widow (piano-black 3D lacquer + razor ruby hourglass)
+        default: // R1 · Ruby (piano-black 3D lacquer + razor ruby hourglass)
             baseChitin = BodyRGB(r: 0.055, g: 0.055, b: 0.065)
             rimLight = BodyRGB(r: 0.30, g: 0.32, b: 0.38)
             darkEdge = BodyRGB(r: 0.015, g: 0.015, b: 0.02)
@@ -231,7 +231,7 @@ extension SpiderRenderer {
         }
     }
 
-    // MARK: - 2. Realistic Jumping Spider (Personal-v1.2 Silhouette: JP1 Bold Velvet / JP4+P07 Copper Regal / JP8+P04 Ivory Ghost)
+    // MARK: - 2. Realistic Jumping Spider (Personal-v1.2 Silhouette: JP1 Midnight / JP4+P07 Copper / JP8+P04 Ghost)
 
     @MainActor static func drawJumpingSpiderBody(
         in ctx: CGContext,
@@ -249,21 +249,21 @@ extension SpiderRenderer {
         let chel: BodyRGB
         let palp: BodyRGB
         switch variant {
-        case 1: // JP4 + P07 · Copper Regal (warm chestnut-peach velvet + antique-cream Damascus Wave + aqua fangs)
+        case 1: // JP4 + P07 · Copper (warm chestnut-peach velvet + antique-cream Damascus Wave + aqua fangs)
             base = BodyRGB(r: 0.56, g: 0.29, b: 0.17)
             crown = BodyRGB(r: 0.74, g: 0.44, b: 0.28)
             dark = BodyRGB(r: 0.24, g: 0.11, b: 0.07)
             mark = BodyRGB(r: 0.95, g: 0.88, b: 0.76)
             chel = BodyRGB(r: 0.12, g: 0.68, b: 0.66)
             palp = BodyRGB(r: 0.64, g: 0.36, b: 0.22)
-        case 2: // JP8 + P04 · Ivory Ghost (pearl-ivory velvet + charcoal-slate Botanical Fern + teal fangs)
+        case 2: // JP8 + P04 · Ghost (pearl-ivory velvet + charcoal-slate Botanical Fern + teal fangs)
             base = BodyRGB(r: 0.82, g: 0.80, b: 0.76)
             crown = BodyRGB(r: 0.94, g: 0.93, b: 0.90)
             dark = BodyRGB(r: 0.44, g: 0.43, b: 0.42)
             mark = BodyRGB(r: 0.24, g: 0.26, b: 0.30)
             chel = BodyRGB(r: 0.14, g: 0.54, b: 0.58)
             palp = BodyRGB(r: 0.88, g: 0.87, b: 0.84)
-        default: // JP1 · Bold Velvet (obsidian velvet + warm ivory Phidippus chevron & flecks + emerald fangs)
+        default: // JP1 · Midnight (obsidian velvet + warm ivory Phidippus chevron & flecks + emerald fangs)
             base = BodyRGB(r: 0.11, g: 0.11, b: 0.13)
             crown = BodyRGB(r: 0.24, g: 0.25, b: 0.28)
             dark = BodyRGB(r: 0.04, g: 0.04, b: 0.05)
@@ -484,7 +484,7 @@ extension SpiderRenderer {
         ctx.restoreGState()
     }
 
-    // MARK: - 4. Bioluminescent (B-A Deep Meridian / B-C Coral Jelly / B-F Sunset Comb)
+    // MARK: - 4. Bioluminescent (B-A Lagoon / B-C Jelly / B-F Ember)
 
     static func drawBioluminescentBody(
         in ctx: CGContext,
@@ -505,7 +505,7 @@ extension SpiderRenderer {
         let abd = pearAbdomenPath(s: s, breath: breath, rx: 6.4, len: 17.2)
 
         if variant == 0 {
-            // B-A · Deep Meridian (dark abyssal sea-glass + electric glacier-cyan hairline meridian spine)
+            // B-A · Lagoon (dark abyssal sea-glass + electric glacier-cyan hairline meridian spine)
             let glass = BodyRGB(r: 0.08, g: 0.20, b: 0.28)
             let deep = BodyRGB(r: 0.02, g: 0.05, b: 0.09)
             let glow = BodyRGB(r: 0.14, g: 0.90, b: 1.0)
@@ -539,7 +539,7 @@ extension SpiderRenderer {
             ctx.addPath(abd)
             ctx.strokePath()
         } else if variant == 1 {
-            // B-C · Coral Jelly (deep ocean-plum shell + glowing abyssal rose-pink concentric rings)
+            // B-C · Jelly (deep ocean-plum shell + glowing abyssal rose-pink concentric rings)
             let shell = BodyRGB(r: 0.20, g: 0.07, b: 0.14)
             let deep = BodyRGB(r: 0.06, g: 0.02, b: 0.05)
             let glow = BodyRGB(r: 1.0, g: 0.30, b: 0.64)
@@ -573,7 +573,7 @@ extension SpiderRenderer {
             ctx.addPath(abd)
             ctx.strokePath()
         } else {
-            // B-F · Sunset Comb (deep twilight-indigo shell + warm coral-orange glowing reef spots)
+            // B-F · Ember (deep twilight-indigo shell + warm coral-orange glowing reef spots)
             let shell = BodyRGB(r: 0.14, g: 0.14, b: 0.20)
             let deep = BodyRGB(r: 0.04, g: 0.04, b: 0.08)
             let glow = BodyRGB(r: 1.0, g: 0.44, b: 0.22)
@@ -632,7 +632,7 @@ extension SpiderRenderer {
         }
     }
 
-    // MARK: - 5. Realistic Origami Spider V2 (Vermilion Fold / S1 Sumi Midnight / Gilded Crane)
+    // MARK: - 5. Realistic Origami Spider V2 (Lantern / S1 Shadow / Crane)
 
     static func drawOrigamiBody(
         in ctx: CGContext,
@@ -646,17 +646,17 @@ extension SpiderRenderer {
         let shd: BodyRGB
         let edge: BodyRGB
         switch variant {
-        case 1: // Sumi Midnight — S1 Shuriken-Star Fold
+        case 1: // Shadow — S1 Shuriken-Star Fold
             lit = BodyRGB(r: 0.30, g: 0.33, b: 0.40)
             mid = BodyRGB(r: 0.19, g: 0.21, b: 0.26)
             shd = BodyRGB(r: 0.10, g: 0.11, b: 0.15)
             edge = BodyRGB(r: 0.84, g: 0.88, b: 0.95)
-        case 2: // Gilded Crane
+        case 2: // Crane
             lit = BodyRGB(r: 0.94, g: 0.80, b: 0.42)
             mid = BodyRGB(r: 0.76, g: 0.58, b: 0.20)
             shd = BodyRGB(r: 0.50, g: 0.35, b: 0.10)
             edge = BodyRGB(r: 1.0, g: 0.96, b: 0.78)
-        default: // Vermilion Fold
+        default: // Lantern
             lit = BodyRGB(r: 0.88, g: 0.30, b: 0.24)
             mid = BodyRGB(r: 0.72, g: 0.20, b: 0.17)
             shd = BodyRGB(r: 0.48, g: 0.11, b: 0.11)
@@ -688,7 +688,7 @@ extension SpiderRenderer {
         let tail = CGPoint(x: -19.8 * s * b, y: 0)
 
         if variant == 0 {
-            // Vermilion Fold: 2-sided cream reverse paper peeking beneath crimson kite diamond
+            // Lantern: 2-sided cream reverse paper peeking beneath crimson kite diamond
             facet([top, CGPoint(x: -8.2 * s * b, y: -7.8 * s * b), CGPoint(x: -14.8 * s * b, y: -4.8 * s * b), tail], edge.mix(lit, 0.25))
             facet([top, CGPoint(x: -8.2 * s * b, y: 7.8 * s * b), CGPoint(x: -14.8 * s * b, y: 4.8 * s * b), tail], edge.mix(mid, 0.45))
             let lFlap = CGPoint(x: -8.8 * s * b, y: -5.8 * s * b)
@@ -718,7 +718,7 @@ extension SpiderRenderer {
             ctx.move(to: top); ctx.addLine(to: tail)
             ctx.strokePath()
         } else {
-            // Gilded Crane: Flared crane-wing side fins + elongated folded tail spike
+            // Crane: Flared crane-wing side fins + elongated folded tail spike
             let lw = CGPoint(x: -10.8 * s * b, y: -9.8 * s * b)
             let rw = CGPoint(x: -10.8 * s * b, y: 9.8 * s * b)
             let tailLong = CGPoint(x: -21.8 * s * b, y: 0)
@@ -754,7 +754,7 @@ extension SpiderRenderer {
         ctx.strokePath()
     }
 
-    // MARK: - 6. Realistic Robot Spider V2 (Machined Metal: Carbon Crimson / Venom Cyber / Phantom Warp)
+    // MARK: - 6. Realistic Robot Spider V2 (Machined Metal: Stealth / Toxic / Warp)
 
     static func drawCyberBotBody(
         in ctx: CGContext,
@@ -769,19 +769,19 @@ extension SpiderRenderer {
         let metalPin: BodyRGB
         let opticTint: BodyRGB
         switch variant {
-        case 1: // Venom Cyber — V2 Bio-Hazard Bile (dark gunmetal armor + bubbling radioactive yellow-green dome + shorter needles)
+        case 1: // Toxic — V2 Bio-Hazard Bile (dark gunmetal armor + bubbling radioactive yellow-green dome + shorter needles)
             chassis = BodyRGB(r: 0.21, g: 0.23, b: 0.25)
             plate = BodyRGB(r: 0.36, g: 0.40, b: 0.43)
             bevel = BodyRGB(r: 0.74, g: 0.78, b: 0.80)
             metalPin = BodyRGB(r: 0.68, g: 0.72, b: 0.75)
             opticTint = BodyRGB(r: 0.62, g: 0.96, b: 0.06)
-        case 2: // Phantom Warp (anodized obsidian stealth alloy + sapphire-violet lens)
+        case 2: // Warp (anodized obsidian stealth alloy + sapphire-violet lens)
             chassis = BodyRGB(r: 0.10, g: 0.10, b: 0.14)
             plate = BodyRGB(r: 0.18, g: 0.18, b: 0.25)
             bevel = BodyRGB(r: 0.50, g: 0.50, b: 0.64)
             metalPin = BodyRGB(r: 0.68, g: 0.68, b: 0.80)
             opticTint = BodyRGB(r: 0.64, g: 0.38, b: 0.94)
-        default: // Carbon Crimson (matte carbon-graphite + brushed steel hinges + crimson rangefinder lens)
+        default: // Stealth (matte carbon-graphite + brushed steel hinges + crimson rangefinder lens)
             chassis = BodyRGB(r: 0.12, g: 0.13, b: 0.15)
             plate = BodyRGB(r: 0.21, g: 0.22, b: 0.26)
             bevel = BodyRGB(r: 0.56, g: 0.58, b: 0.62)
@@ -944,7 +944,7 @@ extension SpiderRenderer {
         ctx.addPath(head)
         ctx.strokePath()
 
-        // Shorter precision emerald surgical injector needles on Venom Cyber (M4)
+        // Shorter precision emerald surgical injector needles on Toxic (M4)
         if variant == 1 {
             for side in [-1.0 as CGFloat, 1.0 as CGFloat] {
                 ctx.setStrokeColor(metalPin.cg(0.95))

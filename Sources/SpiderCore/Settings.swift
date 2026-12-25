@@ -15,7 +15,7 @@ public enum SpiderSpecies: String, CaseIterable, Identifiable, Codable, Sendable
         case .orbWeaver: return "Black Widow"
         case .jumpingSpider: return "Jumping Spider"
         case .tarantula: return "Tarantula"
-        case .radioactiveOrigin: return "Bioluminescent"
+        case .radioactiveOrigin: return "Glow Spider"
         case .suitSpider: return "Origami Spider"
         case .mossback: return "Robot Spider"
         }
@@ -23,8 +23,8 @@ public enum SpiderSpecies: String, CaseIterable, Identifiable, Codable, Sendable
 
     public var subtitle: String {
         switch self {
-        case .orbWeaver: return "Crimson Widow • shakes web & caches prey"
-        case .jumpingSpider: return "Bold Velvet • roams, tilts head & hops"
+        case .orbWeaver: return "Ruby • shakes web & caches prey"
+        case .jumpingSpider: return "Midnight • roams, tilts head & hops"
         case .tarantula: return "Red Knee • slow, fuzzy & kicks hairs"
         case .radioactiveOrigin: return "Abyssal Glass • glows, lures & shimmers"
         case .suitSpider: return "Folded Kami • zips, folds & glides"
@@ -34,12 +34,12 @@ public enum SpiderSpecies: String, CaseIterable, Identifiable, Codable, Sendable
 
     public var classicVariantName: String {
         switch self {
-        case .orbWeaver: return "Crimson Widow"
-        case .jumpingSpider: return "Bold Velvet"
+        case .orbWeaver: return "Ruby"
+        case .jumpingSpider: return "Midnight"
         case .tarantula: return "Red Knee"
-        case .radioactiveOrigin: return "Deep Meridian"
-        case .suitSpider: return "Vermilion Fold"
-        case .mossback: return "Carbon Crimson"
+        case .radioactiveOrigin: return "Lagoon"
+        case .suitSpider: return "Lantern"
+        case .mossback: return "Stealth"
         }
     }
 

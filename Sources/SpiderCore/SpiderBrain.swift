@@ -42,7 +42,7 @@ public struct SpiderAgent: Sendable {
     public var venomStrikePulse: Double = 0
     /// 0..1 decaying dark tendril surge for Symbiote Black.
     public var symbioteSurge: Double = 0
-    /// 0..1 smoothly decaying post-arrival materialization shimmer for Phantom Warp.
+    /// 0..1 smoothly decaying post-arrival materialization shimmer for Warp.
     public var warpArrivePulse: Double = 0
     /// Preserves hunted bug ownership across a hop leap so colony-mates don't steal the same prey.
     private var leapHuntBugId: Int? = nil
@@ -141,7 +141,7 @@ public struct SpiderAgent: Sendable {
         }
     }
 
-    /// True while Phantom Warp has vanished mid-teleport between departure and arrival.
+    /// True while Warp has vanished mid-teleport between departure and arrival.
     public var isVanished: Bool {
         guard teleportsInsteadOfJumping && !ik.holdsPoseStill else { return false }
         switch activity {
@@ -153,7 +153,7 @@ public struct SpiderAgent: Sendable {
         }
     }
 
-    /// Active Phantom Warp phase info (progress < 0 is phase-charge; 0..<1 is departure/transit/materialize).
+    /// Active Warp phase info (progress < 0 is phase-charge; 0..<1 is departure/transit/materialize).
     public var warpState: (start: Vec2, target: Vec2, progress: Double)? {
         guard teleportsInsteadOfJumping && !ik.holdsPoseStill else { return nil }
         switch activity {
@@ -2698,7 +2698,7 @@ public struct SpiderAgent: Sendable {
         dt: Double,
         reduceMotion: Bool
     ) {
-        // Cyber Stealth Bot -> Carbon Crimson (variant 0): optical cloak while stalking or hunting at range.
+        // Cyber Stealth Bot -> Stealth (variant 0): optical cloak while stalking or hunting at range.
         if species == .mossback && variantIndex == 0 {
             var shouldCloak = false
             switch activity {
@@ -2725,7 +2725,7 @@ public struct SpiderAgent: Sendable {
             return
         }
 
-        // Origami Spider -> Gilded Crane (variant 2 / .stealth): stealth shimmer while stalking & hunting.
+        // Origami Spider -> Crane (variant 2 / .stealth): stealth shimmer while stalking & hunting.
         guard species == .suitSpider && suitVariant == .stealth else {
             cloakAlpha = 1.0
             return
