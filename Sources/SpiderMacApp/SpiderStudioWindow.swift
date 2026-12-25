@@ -579,6 +579,11 @@ private struct SpiderStudioView: View {
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
+                } else if !viewModel.isPro {
+                    Text("Designing her is free. Putting her on your desktop is Pro.")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
                 }
 
                 Spacer()

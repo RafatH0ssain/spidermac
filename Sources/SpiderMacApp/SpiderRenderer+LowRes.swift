@@ -13,7 +13,7 @@ extension SpiderRenderer {
     private struct LowResPixelPath {
         let cellSize: CGFloat
         let centered: Bool
-        private(set) var cgPath = CGMutablePath()
+        private var rects: [CGRect] = []
         private var cells: Set<LowResCell> = []
 
         init(cellSize: CGFloat = 2.0, centered: Bool = true) {
@@ -22,6 +22,12 @@ extension SpiderRenderer {
         }
 
         var isEmpty: Bool { cells.isEmpty }
+
+        /// Separate squares, not one path: Core Animation merges a path's squares one by one, which made
+        /// Pixel Mode on a wide web cost ten times the energy.
+        func fill(in ctx: CGContext) {
+            ctx.fill(rects)
+        }
 
         private func gridCoord(_ value: Double) -> Int {
             Int((value / Double(cellSize)).rounded())
@@ -32,7 +38,7 @@ extension SpiderRenderer {
             let offset: CGFloat = centered ? cellSize * 0.5 : 0
             let ox = CGFloat(x) * cellSize - offset
             let oy = CGFloat(y) * cellSize - offset
-            cgPath.addRect(CGRect(x: ox, y: oy, width: cellSize, height: cellSize))
+            rects.append(CGRect(x: ox, y: oy, width: cellSize, height: cellSize))
         }
 
         mutating func addCell(at point: Vec2) {
@@ -345,7 +351,7 @@ extension SpiderRenderer {
             legSegs.append((h.0, h.1, k.0, k.1, f.0, f.1))
         }
 
-        // Pass 1: batched pixel legs (1 fillPath per color instead of per-pixel draw calls)
+        // Pass 1: batched pixel legs (one fill per color)
         func addGridLine(_ x0: Int, _ y0: Int, _ x1: Int, _ y1: Int, to path: inout LowResPixelPath) {
             var x = x0, y = y0
             let dx = abs(x1 - x0), sx = x0 < x1 ? 1 : -1
@@ -377,11 +383,11 @@ extension SpiderRenderer {
                 jointBatch.addCell(x: kx, y: ky)
                 tipBatch.addCell(x: fx, y: fy)
             }
-            if !outlineBatch.isEmpty { ctx.setFillColor(pal.outline); ctx.addPath(outlineBatch.cgPath); ctx.fillPath() }
-            if !midBatch.isEmpty { ctx.setFillColor(pal.legMid); ctx.addPath(midBatch.cgPath); ctx.fillPath() }
-            if !darkBatch.isEmpty { ctx.setFillColor(pal.legDark); ctx.addPath(darkBatch.cgPath); ctx.fillPath() }
-            if !jointBatch.isEmpty { ctx.setFillColor(pal.light); ctx.addPath(jointBatch.cgPath); ctx.fillPath() }
-            if !tipBatch.isEmpty { ctx.setFillColor(pal.tip); ctx.addPath(tipBatch.cgPath); ctx.fillPath() }
+            if !outlineBatch.isEmpty { ctx.setFillColor(pal.outline); outlineBatch.fill(in: ctx) }
+            if !midBatch.isEmpty { ctx.setFillColor(pal.legMid); midBatch.fill(in: ctx) }
+            if !darkBatch.isEmpty { ctx.setFillColor(pal.legDark); darkBatch.fill(in: ctx) }
+            if !jointBatch.isEmpty { ctx.setFillColor(pal.light); jointBatch.fill(in: ctx) }
+            if !tipBatch.isEmpty { ctx.setFillColor(pal.tip); tipBatch.fill(in: ctx) }
         case .stocky:
             for (hx, hy, kx, ky, fx, fy) in legSegs {
                 for (ox, oy) in [(-1,-1),(0,-1),(1,-1),(-1,0),(1,0),(-1,1),(0,1),(1,1)] {
@@ -395,11 +401,11 @@ extension SpiderRenderer {
                 for (ox, oy) in [(0,0),(1,0),(0,1),(1,1)] { jointBatch.addCell(x: kx + ox, y: ky + oy) }
                 tipBatch.addCell(x: fx, y: fy)
             }
-            if !outlineBatch.isEmpty { ctx.setFillColor(pal.outline); ctx.addPath(outlineBatch.cgPath); ctx.fillPath() }
-            if !midBatch.isEmpty { ctx.setFillColor(pal.legMid); ctx.addPath(midBatch.cgPath); ctx.fillPath() }
-            if !darkBatch.isEmpty { ctx.setFillColor(pal.legDark); ctx.addPath(darkBatch.cgPath); ctx.fillPath() }
-            if !jointBatch.isEmpty { ctx.setFillColor(pal.accent); ctx.addPath(jointBatch.cgPath); ctx.fillPath() }
-            if !tipBatch.isEmpty { ctx.setFillColor(pal.tip); ctx.addPath(tipBatch.cgPath); ctx.fillPath() }
+            if !outlineBatch.isEmpty { ctx.setFillColor(pal.outline); outlineBatch.fill(in: ctx) }
+            if !midBatch.isEmpty { ctx.setFillColor(pal.legMid); midBatch.fill(in: ctx) }
+            if !darkBatch.isEmpty { ctx.setFillColor(pal.legDark); darkBatch.fill(in: ctx) }
+            if !jointBatch.isEmpty { ctx.setFillColor(pal.accent); jointBatch.fill(in: ctx) }
+            if !tipBatch.isEmpty { ctx.setFillColor(pal.tip); tipBatch.fill(in: ctx) }
         case .calligraphic:
             for (hx, hy, kx, ky, fx, fy) in legSegs {
                 addGridLine(hx, hy + 1, kx, ky + 1, to: &darkBatch)
@@ -407,9 +413,9 @@ extension SpiderRenderer {
                 addGridLine(kx, ky, fx, fy, to: &midBatch)
                 tipBatch.addCell(x: fx, y: fy)
             }
-            if !darkBatch.isEmpty { ctx.setFillColor(pal.legDark); ctx.addPath(darkBatch.cgPath); ctx.fillPath() }
-            if !midBatch.isEmpty { ctx.setFillColor(pal.legMid); ctx.addPath(midBatch.cgPath); ctx.fillPath() }
-            if !tipBatch.isEmpty { ctx.setFillColor(pal.tip); ctx.addPath(tipBatch.cgPath); ctx.fillPath() }
+            if !darkBatch.isEmpty { ctx.setFillColor(pal.legDark); darkBatch.fill(in: ctx) }
+            if !midBatch.isEmpty { ctx.setFillColor(pal.legMid); midBatch.fill(in: ctx) }
+            if !tipBatch.isEmpty { ctx.setFillColor(pal.tip); tipBatch.fill(in: ctx) }
         }
 
         if let sprite {
@@ -614,13 +620,11 @@ extension SpiderRenderer {
             ctx.saveGState()
             ctx.translateBy(x: 0, y: -cell)
             ctx.setFillColor(CGColor(srgbRed: 0.02, green: 0.02, blue: 0.04, alpha: alpha * 0.34))
-            ctx.addPath(path.cgPath)
-            ctx.fillPath()
+            path.fill(in: ctx)
             ctx.restoreGState()
 
             ctx.setFillColor(CGColor(srgbRed: base.r, green: base.g, blue: base.b, alpha: alpha))
-            ctx.addPath(path.cgPath)
-            ctx.fillPath()
+            path.fill(in: ctx)
         }
 
         fillDualTone(spiralPath, alpha: CGFloat(Math2D.clamp(opacity * 0.56, min: 0.14, max: 0.88)))
@@ -629,8 +633,7 @@ extension SpiderRenderer {
 
         if !dewPath.isEmpty {
             ctx.setFillColor(CGColor(srgbRed: 0.82, green: 0.96, blue: 1.0, alpha: CGFloat(min(0.95, opacity * 0.92))))
-            ctx.addPath(dewPath.cgPath)
-            ctx.fillPath()
+            dewPath.fill(in: ctx)
         }
 
         // Pixel Cocoons
@@ -679,8 +682,7 @@ extension SpiderRenderer {
             var path = LowResPixelPath(cellSize: cell)
             path.addCurve(from: a, control: ctrl, to: b)
             ctx.setFillColor(CGColor(srgbRed: base.r, green: base.g, blue: base.b, alpha: alpha))
-            ctx.addPath(path.cgPath)
-            ctx.fillPath()
+            path.fill(in: ctx)
         }
 
         for thread in web.danglingThreads {
@@ -690,8 +692,7 @@ extension SpiderRenderer {
             var path = LowResPixelPath(cellSize: cell)
             path.addLine(from: anchor, to: thread.tip)
             ctx.setFillColor(CGColor(srgbRed: base.r, green: base.g, blue: base.b, alpha: CGFloat(opacity * 0.62 * fade)))
-            ctx.addPath(path.cgPath)
-            ctx.fillPath()
+            path.fill(in: ctx)
         }
 
         ctx.restoreGState()
@@ -708,8 +709,7 @@ extension SpiderRenderer {
         ctx.setShouldAntialias(false)
         ctx.setAllowsAntialiasing(false)
         ctx.setFillColor(CGColor(srgbRed: base.r, green: base.g, blue: base.b, alpha: alpha))
-        ctx.addPath(path.cgPath)
-        ctx.fillPath()
+        path.fill(in: ctx)
         ctx.restoreGState()
     }
 

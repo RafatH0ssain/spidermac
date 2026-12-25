@@ -758,7 +758,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
                 by: delta,
                 newBounds: Rect2(x: 0, y: 0, width: Double(fullFrame.width), height: Double(fullFrame.height))
             )
-            colony.simulation.beginInteractiveDrag(at: simPt + delta)
+            if colony.simulation.beginInteractiveDrag(at: simPt + delta) {
+                UserDefaults.standard.set(true, forKey: "spidermac.hasPickedHerUp")
+            }
             self.updateTimerCadence()
             colony.refreshAll()
         }

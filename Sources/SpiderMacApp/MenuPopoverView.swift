@@ -17,8 +17,10 @@ struct MenuPopoverView: View {
     @State private var bugIntervalText = ""
     @FocusState private var isBugIntervalFocused: Bool
 
+    /// Set by AppDelegate the first time a spider is dragged.
+    @AppStorage("spidermac.hasPickedHerUp") private var hasPickedHerUp = false
     private let menuWidth: CGFloat = 324
-    private let menuHeight: CGFloat = 414
+    private var menuHeight: CGFloat { hasPickedHerUp ? 414 : 437 }
 
     private var isLowRes: Bool { viewModel.settings.lowResMode }
     private let uiCornerRadius: CGFloat = 10
@@ -72,6 +74,13 @@ struct MenuPopoverView: View {
             colonyCard
             quickActionsRow
             webCard
+            if !hasPickedHerUp {
+                Text("Rest your pointer near her. Hold ⌥ and drag to pick her up.")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.9)
+            }
             Divider()
                 .padding(.top, 2)
             footerBar
@@ -530,7 +539,7 @@ struct MenuPopoverView: View {
                     .frame(width: 32, alignment: .trailing)
             }
 
-            // 1-Click Low-Res Pixel Mode Bar
+            // Pixel Mode switch
             Button {
                 viewModel.update { $0.lowResMode.toggle() }
             } label: {
@@ -538,7 +547,7 @@ struct MenuPopoverView: View {
                     Image(systemName: "square.grid.3x3.fill")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(isLowRes ? uiAccent : .secondary)
-                    Text("Low-Res Pixel Mode")
+                    Text("Pixel Mode")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.primary)
                     Spacer()
@@ -566,7 +575,7 @@ struct MenuPopoverView: View {
             }
             .buttonStyle(.plain)
             .help("Toggle retro pixel spiders, webs, bugs & effects")
-            .accessibilityLabel("Low-Res Mode")
+            .accessibilityLabel("Pixel Mode")
             .accessibilityValue(isLowRes ? "On" : "Off")
         }
         .padding(10)
@@ -842,7 +851,6 @@ struct MenuPopoverView: View {
                     }
                 }
             }
-            .opacity(isLocked ? 0.68 : 1.0)
 
             if isLocked {
                 Image(systemName: "lock.fill")
