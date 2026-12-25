@@ -88,4 +88,20 @@ final class WebBuildingTests: XCTestCase {
             XCTAssertGreaterThan(values.reduce(0, +) / Double(values.count), 0.12, "\(name) webs are too regular")
         }
     }
+
+    /// Swapped neighbours leave a hook where the frame doubles back.
+    func testSpokesFanOutInOrder() {
+        for corner in HomeCorner.allCases {
+            for _ in 0..<60 {
+                var web = WebSystem()
+                web.generateLayout(in: Rect2(x: 0, y: 0, width: 400, height: 400), corner: corner, territorySpan: .corner, species: .jumpingSpider, sizeScale: 1, prebuildFraction: 1)
+                let hub = web.nodes[web.hubNodeIndex].position, outer = web.nodes.map(\.ringIndex).max()!
+                let ends = web.nodes.filter { $0.ringIndex == outer && $0.spokeIndex >= 0 }.sorted { $0.spokeIndex < $1.spokeIndex }
+                for (a, b) in zip(ends, ends.dropFirst()) {
+                    let turn = Math2D.normalizeAngle((b.position - hub).angle - (a.position - hub).angle)
+                    XCTAssertGreaterThan(turn, 0.03, "\(corner): spokes \(a.spokeIndex) and \(b.spokeIndex)")
+                }
+            }
+        }
+    }
 }

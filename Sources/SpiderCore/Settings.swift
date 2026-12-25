@@ -286,6 +286,9 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
     public var territorySpan: TerritorySpan
     /// 0 is the main display.
     public var displayIndex: Int
+    /// Which physical display was chosen. The index changes when displays come, go or swap places.
+    /// Nil until the user picks one: then it is whichever display is the main one.
+    public var displayID: String?
     public var sizeScale: Double
     public var webOpacity: Double
     public var curiosity: Double
@@ -318,6 +321,7 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
         homeCorner: HomeCorner = .topRight,
         territorySpan: TerritorySpan = .corner,
         displayIndex: Int = 0,
+        displayID: String? = nil,
         sizeScale: Double = 1.0,
         webOpacity: Double = 0.72,
         curiosity: Double = 0.65,
@@ -356,6 +360,7 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
         self.homeCorner = homeCorner
         self.territorySpan = territorySpan
         self.displayIndex = max(0, displayIndex)
+        self.displayID = displayID
         self.sizeScale = Math2D.clamp(sizeScale, min: 0.5, max: 1.5)
         self.webOpacity = Math2D.clamp(webOpacity, min: 0.15, max: 1.0)
         self.curiosity = Math2D.clamp(curiosity, min: 0.0, max: 1.0)
@@ -418,6 +423,7 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
         homeCorner = (try? c.decodeIfPresent(HomeCorner.self, forKey: .homeCorner)) ?? .topRight
         territorySpan = (try? c.decodeIfPresent(TerritorySpan.self, forKey: .territorySpan)) ?? .corner
         displayIndex = max(0, (try? c.decodeIfPresent(Int.self, forKey: .displayIndex)) ?? 0)
+        displayID = (try? c.decodeIfPresent(String.self, forKey: .displayID)) ?? nil
         sizeScale = Math2D.clamp((try? c.decodeIfPresent(Double.self, forKey: .sizeScale)) ?? 1.0, min: 0.5, max: 1.5)
         webOpacity = Math2D.clamp((try? c.decodeIfPresent(Double.self, forKey: .webOpacity)) ?? 0.72, min: 0.15, max: 1.0)
         curiosity = Math2D.clamp((try? c.decodeIfPresent(Double.self, forKey: .curiosity)) ?? 0.65, min: 0.0, max: 1.0)
@@ -451,6 +457,7 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
             homeCorner: sec.homeCorner,
             territorySpan: sec.territorySpan == .allMonitors ? .corner : sec.territorySpan,
             displayIndex: sec.displayIndex,
+            displayID: sec.displayID,
             sizeScale: sizeScale,
             webOpacity: webOpacity,
             curiosity: curiosity,

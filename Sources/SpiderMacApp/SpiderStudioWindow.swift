@@ -309,6 +309,7 @@ private struct SpiderStudioView: View {
     @ObservedObject var viewModel: SpiderAppViewModel
     @State private var selectedId: UUID?
     @State private var draft: CustomSpiderPreset = .starterTemplate()
+    @State private var askingToDelete = false
     @State private var darkPreview: Bool = true
     @State private var appearanceTab: AppearanceTab = .procedural
     @State private var statusBanner: String? = nil
@@ -400,7 +401,7 @@ private struct SpiderStudioView: View {
                     .buttonStyle(.plain)
                     .menuIndicator(.hidden)
                     .font(.system(size: 10.5))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
                     .fixedSize()
 
                     Menu("Export") {
@@ -411,7 +412,7 @@ private struct SpiderStudioView: View {
                     .buttonStyle(.plain)
                     .menuIndicator(.hidden)
                     .font(.system(size: 10.5))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
                     .fixedSize()
                 }
 
@@ -498,6 +499,7 @@ private struct SpiderStudioView: View {
                 .textFieldStyle(.roundedBorder)
                 .controlSize(.small)
                 .focused($nameFocused)
+                .accessibilityLabel("Name")
                 .onSubmit {
                     if nameCommitPending {
                         commitDraft()
@@ -531,9 +533,10 @@ private struct SpiderStudioView: View {
                 .labelsHidden()
                 .controlSize(.small)
                 .frame(maxWidth: .infinity)
+                .accessibilityLabel("Behavior")
             }
 
-            Picker("", selection: $appearanceTab) {
+            Picker("Body", selection: $appearanceTab) {
                 ForEach(AppearanceTab.allCases) { mode in
                     Text(mode.rawValue).tag(mode)
                 }
@@ -556,7 +559,7 @@ private struct SpiderStudioView: View {
             HStack(spacing: 8) {
                 if let sel = selectedId, viewModel.settings.customSpiders.contains(where: { $0.id == sel }) {
                     Button {
-                        deleteSelected()
+                        askingToDelete = true
                     } label: {
                         Text("Delete")
                             .font(.system(size: 11.5, weight: .medium))
@@ -602,7 +605,7 @@ private struct SpiderStudioView: View {
                             Image(systemName: "lock.fill")
                                 .font(.system(size: 10, weight: .semibold))
                         }
-                        Text(viewModel.isPro ? "Add to Desktop" : "Add to Desktop · Pro")
+                        Text(!viewModel.isPro ? "Add to Desktop · Pro" : viewModel.hasSecondColony ? "Add to Web \(viewModel.selectedColonyIndex + 1)" : "Add to Desktop")
                             .font(.system(size: 11.5, weight: .semibold))
                     }
                     .foregroundStyle(.white)
@@ -619,6 +622,12 @@ private struct SpiderStudioView: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .alert("Delete \u{201C}\(draft.name)\u{201D}?", isPresented: $askingToDelete) {
+            Button("Delete", role: .destructive) { deleteSelected() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("It also leaves your desktop. This can\u{2019}t be undone.")
+        }
     }
 
     private var proceduralControls: some View {
@@ -725,6 +734,8 @@ private struct SpiderStudioView: View {
                                 )
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel("\(s.displayName) legs")
+                        .accessibilityAddTraits(selected ? .isSelected : [])
                     }
                 }
             }
@@ -740,7 +751,7 @@ private struct SpiderStudioView: View {
                         Button {
                             applyStartFrom(species)
                         } label: {
-                            SpiderMiniIcon(species: species, custom: CustomSpiderPreset.curatedAlternates(for: species).first, lowRes: viewModel.settings.lowResMode)
+                            SpiderMiniIcon(species: species, custom: Self.startingPoints[species], lowRes: viewModel.settings.lowResMode)
                                 .equatable()
                                 .frame(width: 18, height: 18)
                                 .frame(maxWidth: .infinity)
@@ -801,15 +812,17 @@ private struct SpiderStudioView: View {
         ColorSwatchButton(label: label, rgb: rgb, coordinator: colorPanelCoordinator, onChange: scheduleColorCommit)
     }
 
+    /// The look each "Start from" button really gives: the colours on the plain Studio body.
+    private static let startingPoints: [SpiderSpecies: CustomSpiderPreset] = Dictionary(uniqueKeysWithValues: SpiderSpecies.allCases.map { species in
+        var look = CustomSpiderPreset.starterTemplate()
+        look.takeColors(from: CustomSpiderPreset.curatedAlternates(for: species)[0])
+        look.behaviorSpecies = species
+        return (species, look)
+    })
+
     private func applyStartFrom(_ species: SpiderSpecies) {
         if let source = CustomSpiderPreset.curatedAlternates(for: species).first {
-            draft.bodyColor = source.bodyColor
-            draft.abdomenColor = source.abdomenColor
-            draft.legColor = source.legColor
-            draft.accentColor = source.accentColor
-            draft.eyeColor = source.eyeColor
-            draft.marking = source.marking
-            draft.legSilhouette = source.legSilhouette
+            draft.takeColors(from: source)
         }
         draft.behaviorSpecies = species
         commitDraft()

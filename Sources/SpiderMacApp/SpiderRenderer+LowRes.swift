@@ -250,7 +250,20 @@ extension SpiderRenderer {
 
     // MARK: - 1. Voxel Spider V2 Renderer
 
-    static func drawLowResSpider(
+    /// Shrinks an image until each of its pixels is one cell.
+    private static func pixelated(_ image: CGImage, longest: Int) -> CGImage? {
+        let scale = Double(longest) / Double(max(image.width, image.height))
+        let width = max(1, Int((Double(image.width) * scale).rounded())), height = max(1, Int((Double(image.height) * scale).rounded()))
+        guard let ctx = CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+        ctx.interpolationQuality = .high
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return ctx.makeImage()
+    }
+
+    @MainActor static func drawLowResSpider(
         agent: SpiderAgent,
         species: SpiderSpecies,
         custom: CustomSpiderPreset?,
@@ -288,12 +301,14 @@ extension SpiderRenderer {
             ctx.setAlpha(CGFloat(max(0.18, renderAlpha)))
         }
 
+        let sprite = custom.flatMap { cachedSpriteImage(for: $0) }
+
         // Subtle pixel drop shadow
         ctx.saveGState()
         ctx.translateBy(x: CGFloat(snapPos.x) + p * 1.5, y: CGFloat(snapPos.y) - p * 1.5)
         ctx.rotate(by: CGFloat(heading - .pi * 0.5))
         ctx.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: isDarkMode ? 0.34 : 0.20))
-        ctx.fill(CGRect(x: -5 * p, y: -11 * p, width: 11 * p, height: 19 * p))
+        if sprite == nil { ctx.fill(CGRect(x: -5 * p, y: -11 * p, width: 11 * p, height: 19 * p)) }
         ctx.restoreGState()
 
         // World-space stepped IK legs (first pass dark outline, second pass shaded leg + knee + tip)
@@ -312,7 +327,7 @@ extension SpiderRenderer {
 
         // Compute leg grid points from live IK legs (clamped cleanly so legs stay chunky & readable)
         var legSegs: [(Int, Int, Int, Int, Int, Int)] = []
-        for leg in agent.ik.legs {
+        for leg in agent.ik.legs where sprite == nil || custom?.spriteDrawsProceduralLegs == true {
             let h = toPixelGrid(leg.worldHip)
             let k = toPixelGrid(leg.worldKnee)
             let f = toPixelGrid(leg.worldFoot)
@@ -384,6 +399,17 @@ extension SpiderRenderer {
             if !darkBatch.isEmpty { ctx.setFillColor(pal.legDark); ctx.addPath(darkBatch.cgPath); ctx.fillPath() }
             if !midBatch.isEmpty { ctx.setFillColor(pal.legMid); ctx.addPath(midBatch.cgPath); ctx.fillPath() }
             if !tipBatch.isEmpty { ctx.setFillColor(pal.tip); ctx.addPath(tipBatch.cgPath); ctx.fillPath() }
+        }
+
+        if let sprite {
+            let longest = custom?.spriteDrawsProceduralLegs == true ? 18 : 29
+            if let small = pixelated(sprite, longest: longest) {
+                let size = CGSize(width: CGFloat(small.width) * p, height: CGFloat(small.height) * p)
+                ctx.interpolationQuality = .none
+                ctx.draw(small, in: CGRect(x: -size.width / 2, y: -size.height / 2, width: size.width, height: size.height))
+            }
+            ctx.restoreGState()
+            return
         }
 
         // Chunky Voxel Abdomen (uses abdDark/abdMid/abdLight so Spider Studio abdomenColor works!)

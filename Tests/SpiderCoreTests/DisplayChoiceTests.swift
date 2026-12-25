@@ -1,5 +1,6 @@
 import XCTest
 @testable import SpiderCore
+@testable import SpiderMacApp
 
 final class DisplayChoiceTests: XCTestCase {
     private func saved(_ display: Int, span: TerritorySpan = .corner, second: SecondaryColonyConfig? = nil) -> SpiderSettings {
@@ -57,5 +58,64 @@ final class DisplayChoiceTests: XCTestCase {
         XCTAssertTrue(record.isValid(for: settings, colony: 0))
         settings.displayIndex = 1
         XCTAssertFalse(record.isValid(for: settings, colony: 0))
+    }
+
+    // The same display can change place in the list, for example when another becomes the main one.
+
+    func testAChosenDisplayIsRememberedByIdentity() {
+        var settings = saved(1, second: SecondaryColonyConfig(homeCorner: .topLeft, displayIndex: 2)).onDisplays(["mac", "tall", "wide"])
+        XCTAssertEqual(settings.displayID, "tall")
+        XCTAssertEqual(settings.secondaryColony?.displayID, "wide")
+        settings = settings.onDisplays(["wide", "mac", "tall"])
+        XCTAssertEqual(settings.displayIndex, 2)
+        XCTAssertEqual(settings.secondaryColony?.displayIndex, 0)
+    }
+
+    func testAnUnpluggedDisplayWaitsOnTheMainOne() {
+        let chosen = saved(1).onDisplays(["mac", "tall", "wide"])
+        let away = chosen.onDisplays(["mac", "wide"])
+        XCTAssertEqual(away.displayIndex, 0, "not whichever display took its place in the list")
+        XCTAssertEqual(away.onDisplays(["mac", "wide", "tall"]).displayIndex, 2)
+    }
+
+    func testNeverHavingChosenMeansTheMainDisplay() {
+        let settings = saved(0).onDisplays(["mac", "wide"])
+        XCTAssertNil(settings.displayID)
+        XCTAssertEqual(settings.onDisplays(["wide", "mac"]).displayIndex, 0)
+        XCTAssertEqual(saved(1).onDisplays([]), saved(1), "nothing connected yet")
+    }
+
+    func testTheIdentitySurvivesSavingAndEdits() throws {
+        let chosen = saved(1).onDisplays(["mac", "tall"])
+        let loaded = try JSONDecoder().decode(SpiderSettings.self, from: JSONEncoder().encode(chosen))
+        XCTAssertEqual(loaded.displayID, "tall")
+        let running = loaded.onDisplays(["mac"]).effective(isPro: true, monitorCount: 1)
+        var edited = running
+        edited.sizeScale = 1.2
+        XCTAssertEqual(loaded.applyingEdits(from: running, to: edited).displayID, "tall")
+    }
+
+    func testADropSurvivesItsDisplayMovingInTheList() throws {
+        var settings = saved(1).onDisplays(["mac", "tall"])
+        settings.stayWhereDropped = true
+        let record = try XCTUnwrap(DropRecord(frame: Rect2(x: 0, y: 0, width: 9, height: 9), point: Vec2(x: 1, y: 1), colony: 0, settings: settings))
+        XCTAssertTrue(record.isValid(for: settings.onDisplays(["tall", "mac"]), colony: 0))
+        var moved = settings
+        moved.displayIndex = 0
+        moved.displayID = "mac"
+        XCTAssertFalse(record.isValid(for: moved, colony: 0))
+    }
+
+    @MainActor
+    func testPickingADisplayInTheMenuPinsIt() {
+        let model = SpiderAppViewModel(settings: SpiderSettings(), stats: SpiderStats(), displayIDs: ["mac", "tall"], isPro: false)
+        model.setActiveDisplayIndex(1)
+        XCTAssertEqual(model.saved.displayID, "tall")
+        model.updateDisplays(["tall", "mac"])
+        XCTAssertEqual(model.settings.displayIndex, 0)
+        var asked: [Int] = []
+        model.onBringHome = { asked.append($0) }
+        model.setActiveDisplayIndex(0)
+        XCTAssertEqual(asked, [0], "picking the display it already has brings a dropped web back")
     }
 }

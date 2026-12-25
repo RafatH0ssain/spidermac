@@ -72,6 +72,7 @@ private final class ColonyInstance {
 final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSWindowDelegate {
     private var statusItem: NSStatusItem?
     private var popover: NSPopover?
+    private var isShowingMenu = false
     private var terminateSignal: DispatchSourceSignal?
     private var studioController: SpiderStudioWindowController?
     private var storeManager: ProStoreManager!
@@ -128,12 +129,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
 
-        let monitorCount = max(1, NSScreen.screens.count)
         storeManager = ProStoreManager()
         upgradeController = ProUpgradeWindowController(storeManager: storeManager)
 
         let savedStats = loadStats()
-        viewModel = SpiderAppViewModel(settings: loadSettings(), stats: savedStats, monitorCount: monitorCount, isPro: storeManager.isPro)
+        viewModel = SpiderAppViewModel(settings: loadSettings(), stats: savedStats, displayIDs: Self.connectedDisplayIDs, isPro: storeManager.isPro)
         let savedSettings = viewModel.settings
         if let data = UserDefaults.standard.data(forKey: dropsKey) {
             dropRecords = (try? JSONDecoder().decode([Int: DropRecord].self, from: data)) ?? [:]
@@ -273,6 +273,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         } else {
             // Opposite horizontal edges (vertical pair or diagonal pair)
             return ColonyLayoutClamping(clampWidth: true, clampHeight: true)
+        }
+    }
+
+    /// Names each display so it can be recognised after it moves in the list. Same order as NSScreen.screens.
+    private static var connectedDisplayIDs: [String] {
+        NSScreen.screens.enumerated().map { index, screen in
+            let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID ?? 0
+            guard let uuid = CGDisplayCreateUUIDFromDisplayID(number)?.takeRetainedValue() else { return "display \(index)" }
+            return CFUUIDCreateString(nil, uuid) as String
         }
     }
 
@@ -1203,7 +1212,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             button.action = #selector(togglePopover(_:))
             button.target = self
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
-            button.toolTip = "spidermac"
+            button.toolTip = "SpiderMac"
         }
         self.statusItem = item
     }
@@ -1308,7 +1317,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private func handleScreenChange() {
         cancelAllActiveDrags()
         let monitorCount = max(1, NSScreen.screens.count)
-        viewModel.updateMonitorCount(monitorCount)
+        viewModel.updateDisplays(Self.connectedDisplayIDs)
         let currentSettings = viewModel.settings
         let clamping = layoutClamping(currentSettings)
 
@@ -1353,8 +1362,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         guard let button = statusItem?.button else { return }
         if let event = NSApp.currentEvent,
            event.type == .rightMouseUp || (event.type == .leftMouseUp && event.modifierFlags.contains(.control)) {
-            popover?.performClose(nil)
+            // Handing the keyboard back while the menu is up would close it.
+            isShowingMenu = true
+            popover?.close()
             showStatusBarContextMenu(from: button)
+            isShowingMenu = false
+            MacOSSystemBridge.giveFocusBack()
             return
         }
         if popover?.isShown == true {
@@ -1370,8 +1383,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
     private func showControlsWindow() {
         if controlsWindow == nil {
-            let hosting = NSHostingController(rootView: MenuPopoverView(viewModel: viewModel))
-            let win = EscapableWindow(contentViewController: hosting)
+            let win = EscapableWindow()
+            let hosting = NSHostingController(rootView: MenuPopoverView(viewModel: viewModel, escape: win.escape))
+            win.contentViewController = hosting
             win.title = "SpiderMac"
             win.styleMask = [.titled, .closable]
             win.isReleasedWhenClosed = false
@@ -1403,7 +1417,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             let pop = NSPopover()
             pop.behavior = .transient
             pop.hasFullSizeContent = true
-            pop.animates = true
+            // The closing animation would swallow a click on the icon that comes right after.
+            pop.animates = false
             pop.delegate = self
             pop.contentViewController = hosting
             self.popover = pop
@@ -1446,6 +1461,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     }
 
     func popoverDidClose(_ notification: Notification) {
+        guard !isShowingMenu else { return }
         MacOSSystemBridge.giveFocusBack()
     }
 

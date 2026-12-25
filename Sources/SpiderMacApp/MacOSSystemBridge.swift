@@ -196,9 +196,19 @@ final class MacOSSystemBridge {
     }
 }
 
-/// Closes with Esc.
+/// Lets a window ask its view to close a picker or popover first.
+@MainActor
+final class EscapeStack {
+    /// True if there was something to close.
+    var closeTop: (() -> Bool)?
+}
+
+/// Closes with Esc, after anything opened on top of it.
 final class EscapableWindow: NSWindow {
+    let escape = EscapeStack()
+
     override func cancelOperation(_ sender: Any?) {
+        if escape.closeTop?() == true { return }
         performClose(sender)
     }
 }

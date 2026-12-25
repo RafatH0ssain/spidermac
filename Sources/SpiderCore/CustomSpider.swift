@@ -179,6 +179,17 @@ public struct CustomSpiderPreset: Equatable, Identifiable, Codable, Sendable {
         return (1...).lazy.map { "Custom Spider \($0)" }.first { !taken.contains($0) }!
     }
 
+    /// Everything drawn on the body except an image.
+    public mutating func takeColors(from other: CustomSpiderPreset) {
+        bodyColor = other.bodyColor
+        abdomenColor = other.abdomenColor
+        legColor = other.legColor
+        accentColor = other.accentColor
+        eyeColor = other.eyeColor
+        marking = other.marking
+        legSilhouette = other.legSilhouette
+    }
+
     public static func starterTemplate() -> CustomSpiderPreset {
         CustomSpiderPreset(
             name: "My Spider",

@@ -30,8 +30,13 @@ final class SpiderAppViewModel: ObservableObject {
     /// The palette last picked per species, used by the + button. Not published, to avoid a second redraw.
     var preferredSlotBySpecies: [SpiderSpecies: SpiderSlot] = [:]
 
-    init(settings: SpiderSettings, stats: SpiderStats, monitorCount: Int = 1, isPro: Bool = false) {
+    /// Identities of the connected displays, main display first.
+    private var displayIDs: [String]
+
+    init(settings: SpiderSettings, stats: SpiderStats, monitorCount: Int = 1, displayIDs: [String] = [], isPro: Bool = false) {
         self.isPro = isPro
+        self.displayIDs = displayIDs
+        let settings = settings.onDisplays(displayIDs), monitorCount = max(monitorCount, displayIDs.count)
         let sanitized = settings.effective(isPro: isPro, monitorCount: monitorCount)
         self.saved = settings
         self.settings = sanitized
@@ -122,7 +127,7 @@ final class SpiderAppViewModel: ObservableObject {
     }
 
     private func commit(_ edited: SpiderSettings) {
-        saved = saved.applyingEdits(from: settings, to: edited)
+        saved = saved.applyingEdits(from: settings, to: edited).onDisplays(displayIDs)
         run(saved.effective(isPro: isPro, monitorCount: monitorCount))
     }
 
@@ -168,8 +173,10 @@ final class SpiderAppViewModel: ObservableObject {
         }
     }
 
-    func updateMonitorCount(_ count: Int) {
-        monitorCount = max(1, count)
+    func updateDisplays(_ connected: [String]) {
+        displayIDs = connected
+        monitorCount = max(1, connected.count)
+        saved = saved.onDisplays(connected)
         reapplySaved()
     }
 
@@ -234,12 +241,17 @@ final class SpiderAppViewModel: ObservableObject {
     }
 
     func setActiveDisplayIndex(_ index: Int) {
+        let display = max(0, min(monitorCount - 1, index))
+        // As with corners, picking the display it already has brings a dropped web back.
+        if display == activeDisplayIndex { onBringHome?(selectedColonyIndex) }
+        let id = displayIDs.indices.contains(display) ? displayIDs[display] : nil
         update { s in
-            let display = max(0, min(self.monitorCount - 1, index))
             if self.isEditingSecondary {
                 s.secondaryColony?.displayIndex = display
+                s.secondaryColony?.displayID = id
             } else {
                 s.displayIndex = display
+                s.displayID = id
             }
         }
     }
@@ -365,7 +377,7 @@ final class SpiderAppViewModel: ObservableObject {
             PaletteDotOption(
                 id: "classic-\(species.rawValue)",
                 slot: .builtIn(species),
-                name: "\(species.displayName) (Classic)",
+                name: species.classicVariantName,
                 primaryColor: classicColors.0,
                 secondaryColor: classicColors.1
             )

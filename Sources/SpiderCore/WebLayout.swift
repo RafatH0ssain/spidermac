@@ -12,6 +12,14 @@ extension WebSystem {
         }
     }
 
+    /// Puts the ends of the spokes in order around the hub and keeps neighbours apart. Two that swap places
+    /// or lie on top of each other leave a hook in the frame.
+    private static func fannedOut(_ ends: [Vec2], around hub: Vec2, middle: Double) -> [Vec2] {
+        var fan = ends.map { (angle: Math2D.normalizeAngle(($0 - hub).angle - middle), reach: $0.distance(to: hub)) }.sorted { $0.angle < $1.angle }
+        for s in 1..<fan.count { fan[s].angle = max(fan[s].angle, fan[s - 1].angle + 0.09) }
+        return fan.map { hub + Vec2.fromAngle($0.angle + middle, length: $0.reach) }
+    }
+
     // MARK: - Building order
 
     /// Real spiders lay spokes from side to side so the web never pulls to one side,
@@ -87,6 +95,7 @@ extension WebSystem {
         var ringStrandIds: [[Int]] = Array(repeating: [], count: ringCount)
         var spokeStrandIds: [[Int]] = Array(repeating: [], count: spokeCount)
 
+        var ends: [Vec2] = []
         for s in 0..<spokeCount {
             let frac = Double(s) / Double(spokeCount - 1)
             let angleJitter = (s == 0 || s == spokeCount - 1) ? 0.0 : randRange(-0.11, 0.11)
@@ -100,7 +109,12 @@ extension WebSystem {
                 let organic = randRange(0.72, 1.10)
                 outerPos = bounds.clamped(hubPos + dir * (radius * 0.74 * organic), inset: 42)
             }
+            ends.append(outerPos)
+        }
+        ends = Self.fannedOut(ends, around: hubPos, middle: (sweep.start + sweep.end) / 2).map { bounds.clamped($0, inset: 4) }
 
+        for s in 0..<spokeCount {
+            let outerPos = ends[s]
             var prevNodeIdx = hubNodeIndex
             let crossing = crossings(drift: drift, exponent: radialCurveExp)
             for r in 1...ringCount {

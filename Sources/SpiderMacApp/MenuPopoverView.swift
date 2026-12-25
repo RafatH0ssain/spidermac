@@ -8,6 +8,8 @@ enum AppLinks {
 
 struct MenuPopoverView: View {
     @ObservedObject var viewModel: SpiderAppViewModel
+    /// Set when shown as a window, where Esc would otherwise close everything at once.
+    var escape: EscapeStack?
     @State private var showingSettings = false
     @State private var launchAtLogin = MacOSSystemBridge.isLaunchAtLoginEnabled
     @State private var activePickerSlot: Int? = nil
@@ -38,6 +40,10 @@ struct MenuPopoverView: View {
         .frame(width: menuWidth, height: menuHeight)
         .popoverBacking()
         .onAppear {
+            escape?.closeTop = {
+                defer { activePickerSlot = nil; showShortcuts = false }
+                return activePickerSlot != nil || showShortcuts
+            }
             launchAtLogin = MacOSSystemBridge.isLaunchAtLoginEnabled
             bugIntervalText = "\(Int(viewModel.settings.ambientBugInterval.rounded()))"
         }
@@ -171,6 +177,7 @@ struct MenuPopoverView: View {
                 )
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func colonySlotButton(_ index: Int) -> some View {
@@ -201,7 +208,7 @@ struct MenuPopoverView: View {
                             .minimumScaleFactor(0.8)
                         Text(subtitle)
                             .font(.system(size: 9))
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
                     .padding(.horizontal, 4)
@@ -220,10 +227,10 @@ struct MenuPopoverView: View {
                     VStack(spacing: 2) {
                         Image(systemName: "plus")
                             .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(.secondary)
                         Text("Add")
                             .font(.system(size: 9.5))
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity)
                     .frame(height: 62)
@@ -496,9 +503,10 @@ struct MenuPopoverView: View {
                 ), in: 0.5...1.5)
                 .controlSize(.mini)
                 .accessibilityLabel("Size")
+                .help(viewModel.hasSecondColony ? "Changes both webs" : "")
                 Text(String(format: "%.1f×", viewModel.settings.sizeScale))
                     .font(.system(size: 10.5).monospacedDigit())
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
                     .frame(width: 32, alignment: .trailing)
             }
 
@@ -514,9 +522,10 @@ struct MenuPopoverView: View {
                 ), in: 0.15...1.0)
                 .controlSize(.mini)
                 .accessibilityLabel("Opacity")
+                .help(viewModel.hasSecondColony ? "Changes both webs" : "")
                 Text("\(Int((viewModel.settings.webOpacity * 100).rounded()))%")
                     .font(.system(size: 10.5).monospacedDigit())
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
                     .frame(width: 32, alignment: .trailing)
             }
 
@@ -799,7 +808,7 @@ struct MenuPopoverView: View {
 
                 HStack(spacing: 6) {
                     ForEach(paletteOptions) { opt in
-                        let isSelectedDot = currentSlot == opt.slot || (!isFamilySelected && previewSlot == opt.slot)
+                        let isSelectedDot = currentSlot == opt.slot
                         let dotLocked = isLocked || (!viewModel.isPro && ProEntitlements.isProSlot(opt.slot, customSpiders: viewModel.settings.customSpiders))
                         Button {
                             activePickerSlot = nil

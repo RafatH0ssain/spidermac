@@ -10,6 +10,8 @@ public struct SecondaryColonyConfig: Equatable, Codable, Sendable {
     public var territorySpan: TerritorySpan
     /// Target monitor index (0 = primary display, 1+ = external displays).
     public var displayIndex: Int
+    /// The display that was chosen, see `SpiderSettings.displayID`.
+    public var displayID: String?
     public var silkTint: SilkTint
 
     public init(
@@ -18,6 +20,7 @@ public struct SecondaryColonyConfig: Equatable, Codable, Sendable {
         homeCorner: HomeCorner = .topLeft,
         territorySpan: TerritorySpan = .corner,
         displayIndex: Int = 0,
+        displayID: String? = nil,
         silkTint: SilkTint = .natural
     ) {
         let trimmed = Array(activeRoster.prefix(3))
@@ -32,6 +35,7 @@ public struct SecondaryColonyConfig: Equatable, Codable, Sendable {
         self.homeCorner = homeCorner
         self.territorySpan = territorySpan == .allMonitors ? .corner : territorySpan
         self.displayIndex = max(0, displayIndex)
+        self.displayID = displayID
         self.silkTint = silkTint
     }
 
@@ -53,6 +57,7 @@ public struct SecondaryColonyConfig: Equatable, Codable, Sendable {
         let rawSpan = (try? c.decodeIfPresent(TerritorySpan.self, forKey: .territorySpan)) ?? .corner
         self.territorySpan = rawSpan == .allMonitors ? .corner : rawSpan
         self.displayIndex = max(0, (try? c.decodeIfPresent(Int.self, forKey: .displayIndex)) ?? 0)
+        self.displayID = (try? c.decodeIfPresent(String.self, forKey: .displayID)) ?? nil
         self.silkTint = (try? c.decodeIfPresent(SilkTint.self, forKey: .silkTint)) ?? .natural
     }
 }

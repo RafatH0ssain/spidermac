@@ -13,6 +13,25 @@ extension SpiderSettings {
         return result
     }
 
+    /// Finds the chosen displays among the connected ones, main display first. One that is missing waits on the main display.
+    public func onDisplays(_ connected: [String]) -> SpiderSettings {
+        guard !connected.isEmpty else { return self }
+        func find(_ index: inout Int, _ id: inout String?) {
+            if let chosen = id {
+                index = connected.firstIndex(of: chosen) ?? 0
+            } else if index > 0, connected.indices.contains(index) {
+                id = connected[index]
+            }
+        }
+        var result = self
+        find(&result.displayIndex, &result.displayID)
+        if var second = secondaryColony {
+            find(&second.displayIndex, &second.displayID)
+            result.secondaryColony = second
+        }
+        return result
+    }
+
     /// Carries an edit of the running copy back to the saved settings. Limited fields the edit left alone keep their saved value.
     public func applyingEdits(from before: SpiderSettings, to after: SpiderSettings) -> SpiderSettings {
         var result = after
@@ -23,7 +42,10 @@ extension SpiderSettings {
             result.spiderCount = spiderCount
         }
         if after.territorySpan == before.territorySpan { result.territorySpan = territorySpan }
-        if after.displayIndex == before.displayIndex { result.displayIndex = displayIndex }
+        if after.displayIndex == before.displayIndex && after.displayID == before.displayID {
+            result.displayIndex = displayIndex
+            result.displayID = displayID
+        }
         if after.silkTint == before.silkTint { result.silkTint = silkTint }
         if after.curiosity == before.curiosity { result.curiosity = curiosity }
         if after.stayWhereDropped == before.stayWhereDropped { result.stayWhereDropped = stayWhereDropped }
@@ -37,7 +59,10 @@ extension SpiderSettings {
             }
             if new.homeCorner == old.homeCorner { new.homeCorner = saved.homeCorner }
             if new.territorySpan == old.territorySpan { new.territorySpan = saved.territorySpan }
-            if new.displayIndex == old.displayIndex { new.displayIndex = saved.displayIndex }
+            if new.displayIndex == old.displayIndex && new.displayID == old.displayID {
+                new.displayIndex = saved.displayIndex
+                new.displayID = saved.displayID
+            }
             result.secondaryColony = new
         }
         return result
@@ -53,6 +78,7 @@ public struct DropRecord: Codable, Equatable, Sendable {
     private let corner: HomeCorner
     private let span: TerritorySpan
     private let displayIndex: Int
+    private let displayID: String?
 
     /// `settings` are the saved settings, not the running copy. Nil if the colony does not exist in them.
     public init?(frame: Rect2, point: Vec2, colony: Int, settings: SpiderSettings) {
@@ -62,17 +88,19 @@ public struct DropRecord: Codable, Equatable, Sendable {
         corner = layout.corner
         span = layout.span
         displayIndex = layout.displayIndex
+        displayID = layout.displayID
     }
 
     /// False once the user turns the option off or picks another corner, area or display.
     public func isValid(for settings: SpiderSettings, colony: Int) -> Bool {
         guard settings.stayWhereDropped, let layout = Self.layout(of: colony, in: settings) else { return false }
-        return layout == (corner, span, displayIndex)
+        guard layout.corner == corner, layout.span == span else { return false }
+        return displayID != nil ? layout.displayID == displayID : layout.displayIndex == displayIndex
     }
 
-    private static func layout(of colony: Int, in settings: SpiderSettings) -> (corner: HomeCorner, span: TerritorySpan, displayIndex: Int)? {
-        guard colony == 1 else { return (settings.homeCorner, settings.territorySpan, settings.displayIndex) }
-        return settings.secondaryColony.map { ($0.homeCorner, $0.territorySpan, $0.displayIndex) }
+    private static func layout(of colony: Int, in settings: SpiderSettings) -> (corner: HomeCorner, span: TerritorySpan, displayIndex: Int, displayID: String?)? {
+        guard colony == 1 else { return (settings.homeCorner, settings.territorySpan, settings.displayIndex, settings.displayID) }
+        return settings.secondaryColony.map { ($0.homeCorner, $0.territorySpan, $0.displayIndex, $0.displayID) }
     }
 }
 

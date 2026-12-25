@@ -112,4 +112,18 @@ final class ReviewFindingsTests: XCTestCase {
             }
         }
     }
+
+    @MainActor
+    func testPixelModeShowsTheSpidersImage() throws {
+        let ctx = try XCTUnwrap(CGContext(data: nil, width: 40, height: 40, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        ctx.setFillColor(CGColor(srgbRed: 1, green: 0, blue: 1, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: 40, height: 40))
+        let png = try XCTUnwrap(NSBitmapImageRep(cgImage: ctx.makeImage()!).representation(using: .png, properties: [:]))
+        var preset = CustomSpiderPreset(name: "Pink square", behaviorSpecies: .orbWeaver)
+        preset.spritePNGData = png
+        let image = try XCTUnwrap(SpiderMiniIcon.portrait(species: .orbWeaver, custom: preset, lowRes: true, closeUp: false, dark: false))
+        let middle = try XCTUnwrap(NSBitmapImageRep(cgImage: image).colorAt(x: image.width / 2, y: image.height / 2)?.usingColorSpace(.sRGB))
+        XCTAssertGreaterThan(middle.redComponent, 0.9)
+        XCTAssertLessThan(middle.greenComponent, 0.1)
+    }
 }
