@@ -91,13 +91,14 @@ final class SpiderAppViewModel: ObservableObject {
         if isEditingSecondary, let sec = settings.secondaryColony {
             return sec.displayIndex
         }
-        return 0
+        return settings.displayIndex
     }
 
     var allowedSpansForActiveColony: [TerritorySpan] {
         if isEditingSecondary, let sec = settings.secondaryColony {
             return ColonyRules.allowedSpansForSecondary(
                 primarySpan: settings.territorySpan,
+                primaryDisplayIndex: settings.displayIndex,
                 secondaryDisplayIndex: sec.displayIndex,
                 monitorCount: monitorCount
             )
@@ -107,7 +108,7 @@ final class SpiderAppViewModel: ObservableObject {
 
     /// Corner currently occupied by the OTHER colony on the same display, if any.
     var occupiedCornerByOtherColony: HomeCorner? {
-        guard let sec = settings.secondaryColony, sec.displayIndex == 0 else { return nil }
+        guard let sec = settings.secondaryColony, sec.displayIndex == settings.displayIndex else { return nil }
         return isEditingSecondary ? settings.homeCorner : sec.homeCorner
     }
 
@@ -195,13 +196,13 @@ final class SpiderAppViewModel: ObservableObject {
     func setActiveCorner(_ corner: HomeCorner) {
         update { s in
             if self.isEditingSecondary, s.secondaryColony != nil {
-                if s.secondaryColony?.displayIndex == 0 && corner == s.homeCorner {
+                if s.secondaryColony?.displayIndex == s.displayIndex && corner == s.homeCorner {
                     // Swap corners cleanly so both colonies remain valid.
                     s.homeCorner = s.secondaryColony!.homeCorner
                 }
                 s.secondaryColony?.homeCorner = corner
             } else {
-                if s.secondaryColony?.displayIndex == 0 && s.secondaryColony?.homeCorner == corner {
+                if s.secondaryColony?.displayIndex == s.displayIndex && s.secondaryColony?.homeCorner == corner {
                     s.secondaryColony?.homeCorner = s.homeCorner
                 }
                 s.homeCorner = corner
@@ -229,10 +230,14 @@ final class SpiderAppViewModel: ObservableObject {
         }
     }
 
-    func setSecondaryDisplayIndex(_ index: Int) {
-        guard isEditingSecondary else { return }
+    func setActiveDisplayIndex(_ index: Int) {
         update { s in
-            s.secondaryColony?.displayIndex = max(0, min(self.monitorCount - 1, index))
+            let display = max(0, min(self.monitorCount - 1, index))
+            if self.isEditingSecondary {
+                s.secondaryColony?.displayIndex = display
+            } else {
+                s.displayIndex = display
+            }
         }
     }
 
@@ -338,8 +343,8 @@ final class SpiderAppViewModel: ObservableObject {
                 return (Color(red: 0.90, green: 0.10, blue: 0.16), Color(red: 0.06, green: 0.06, blue: 0.08))
             case .jumpingSpider:
                 return (Color(red: 0.94, green: 0.90, blue: 0.82), Color(red: 0.12, green: 0.12, blue: 0.14))
-            case .inkMinimal:
-                return (Color(white: 0.92), Color(white: 0.22))
+            case .tarantula:
+                return (Color(red: 0.93, green: 0.42, blue: 0.12), Color(red: 0.17, green: 0.13, blue: 0.11))
             case .radioactiveOrigin:
                 return (Color(red: 0.22, green: 0.92, blue: 1.0), Color(red: 0.06, green: 0.14, blue: 0.24))
             case .suitSpider:

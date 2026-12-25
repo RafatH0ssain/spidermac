@@ -281,18 +281,16 @@ extension SpiderRenderer {
         let bodyPos = Vec2(x: renderPosition.x, y: renderPosition.y + renderHop)
         let breath = 1.0 + sin(spider.breathPhase) * 0.03 + spider.pump * 0.035 + spider.fullness * 0.07
 
-        // Soft grounded contact shadow beneath body (skip for smoked-ink M4)
-        if species != .inkMinimal {
-            let shadowAlpha = CGFloat(Math2D.clamp(0.24 - renderHop * 0.004, min: 0.05, max: 0.24))
-            ctx.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: shadowAlpha))
-            let sr = CGFloat((profile.bodyRadius + 5.5) * scale)
-            ctx.fillEllipse(in: CGRect(
-                x: renderPosition.x - sr * 0.9 + 2.0,
-                y: renderPosition.y - sr * 0.75 - 3.5,
-                width: sr * 1.8,
-                height: sr * 1.5
-            ))
-        }
+        // Soft grounded contact shadow beneath body
+        let shadowAlpha = CGFloat(Math2D.clamp(0.24 - renderHop * 0.004, min: 0.05, max: 0.24))
+        ctx.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: shadowAlpha))
+        let sr = CGFloat((profile.bodyRadius + 5.5) * scale)
+        ctx.fillEllipse(in: CGRect(
+            x: renderPosition.x - sr * 0.9 + 2.0,
+            y: renderPosition.y - sr * 0.75 - 3.5,
+            width: sr * 1.8,
+            height: sr * 1.5
+        ))
 
         if species == .radioactiveOrigin {
             let rgb = radioactiveGlowRGB(custom: custom)
@@ -316,6 +314,10 @@ extension SpiderRenderer {
                 )
                 ctx.restoreGState()
             }
+        }
+
+        if isDarkMode, let variant = curatedVariant, needsEdgeLight(species, variant: variant) {
+            drawEdgeLight(renderLegs, hop: renderHop, scale: scale, width: species == .tarantula ? 5.0 : 2.3, in: ctx)
         }
 
         // Tapered realistic sculpted legs for all 18 curated spiders, or custom leg style for Studio spiders
@@ -409,7 +411,7 @@ extension SpiderRenderer {
         let abdomenLag = CGFloat(Math2D.clamp(Math2D.normalizeAngle(spider.abdomenAngle - renderHeading), min: -0.45, max: 0.45))
         let s = CGFloat(scale)
 
-        if spriteImage == nil && species != .inkMinimal && species != .suitSpider && species != .mossback {
+        if spriteImage == nil && species != .tarantula && species != .suitSpider && species != .mossback {
             drawMouthparts(agent: spider, species: species, style: ls, s: s, in: ctx)
         }
         if let sprite = spriteImage {
@@ -426,8 +428,8 @@ extension SpiderRenderer {
                 drawOrbWeaverBody(in: ctx, s: s, breath: CGFloat(breath), look: localLook, abdomenLag: abdomenLag, variant: variant)
             case .jumpingSpider:
                 drawJumpingSpiderBody(in: ctx, s: s, breath: CGFloat(breath), look: localLook, headTilt: CGFloat(spider.headTilt), abdomenLag: abdomenLag, variant: variant)
-            case .inkMinimal:
-                drawInkMinimalBody(in: ctx, s: s, breath: CGFloat(breath), isDarkMode: isDarkMode, abdomenLag: abdomenLag, variant: variant)
+            case .tarantula:
+                drawTarantulaBody(in: ctx, s: s, breath: CGFloat(breath), abdomenLag: abdomenLag, variant: variant)
             case .radioactiveOrigin:
                 drawBioluminescentBody(in: ctx, s: s, breath: CGFloat(breath), look: localLook, bioPulse: CGFloat(spider.bioPulse), abdomenLag: abdomenLag, variant: variant)
             case .suitSpider:
@@ -538,6 +540,32 @@ extension SpiderRenderer {
     }
 
     /// Sculpted tapered limb segment (quadrilateral + optional directional rim highlight).
+    /// Dark spiders would sink into a dark wallpaper.
+    private static func needsEdgeLight(_ species: SpiderSpecies, variant: Int) -> Bool {
+        switch species {
+        case .orbWeaver: return true
+        case .jumpingSpider: return variant == 0
+        case .suitSpider: return variant == 1
+        case .tarantula, .mossback: return variant != 1
+        case .radioactiveOrigin: return variant == 2
+        }
+    }
+
+    private static func drawEdgeLight(_ legs: [SpiderLeg], hop: Double, scale: Double, width: Double, in ctx: CGContext) {
+        let path = CGMutablePath()
+        for leg in legs {
+            let lift = leg.liftAmount * 4.2 * scale
+            path.move(to: CGPoint(x: leg.worldHip.x, y: leg.worldHip.y + hop))
+            path.addLine(to: CGPoint(x: leg.worldKnee.x, y: leg.worldKnee.y + hop + lift))
+            path.addLine(to: CGPoint(x: leg.worldAnkle.x, y: leg.worldAnkle.y + hop + lift * 0.6))
+            path.addLine(to: CGPoint(x: leg.worldFoot.x, y: leg.worldFoot.y + hop * 0.55 + lift * 0.25))
+        }
+        ctx.setStrokeColor(CGColor(gray: 0.85, alpha: 0.17))
+        ctx.setLineWidth(width * scale)
+        ctx.addPath(path)
+        ctx.strokePath()
+    }
+
     static func drawTaperedLimb(
         in ctx: CGContext,
         from a: CGPoint,
@@ -586,27 +614,28 @@ extension SpiderRenderer {
         isDarkMode: Bool,
         in ctx: CGContext
     ) {
+        if species == .tarantula {
+            return drawTarantulaLegs(legs, variant: variant, hop: hop, scale: scale, isLeaping: isLeaping, in: ctx)
+        }
         let s = CGFloat(scale)
         let footHop = isLeaping ? 1.0 : 0.55
 
-        if species != .inkMinimal {
-            let shadowPath = CGMutablePath()
-            for leg in legs {
-                let hip = CGPoint(x: leg.worldHip.x + 1.6, y: leg.worldHip.y + hop - 3.0)
-                let lift = leg.liftAmount * 4.0 * scale
-                let knee = CGPoint(x: leg.worldKnee.x + 2.0, y: leg.worldKnee.y + hop + lift - 3.8)
-                let ankle = CGPoint(x: leg.worldAnkle.x + 1.4, y: leg.worldAnkle.y + hop + lift * 0.6 - 2.6)
-                let foot = CGPoint(x: leg.worldFoot.x + 0.6, y: leg.worldFoot.y + hop * footHop + lift * 0.25 - 1.2)
-                shadowPath.move(to: hip)
-                shadowPath.addLine(to: knee)
-                shadowPath.addLine(to: ankle)
-                shadowPath.addLine(to: foot)
-            }
-            ctx.setStrokeColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: isDarkMode ? 0.24 : 0.16))
-            ctx.setLineWidth(1.5 * s)
-            ctx.addPath(shadowPath)
-            ctx.strokePath()
+        let shadowPath = CGMutablePath()
+        for leg in legs {
+            let hip = CGPoint(x: leg.worldHip.x + 1.6, y: leg.worldHip.y + hop - 3.0)
+            let lift = leg.liftAmount * 4.0 * scale
+            let knee = CGPoint(x: leg.worldKnee.x + 2.0, y: leg.worldKnee.y + hop + lift - 3.8)
+            let ankle = CGPoint(x: leg.worldAnkle.x + 1.4, y: leg.worldAnkle.y + hop + lift * 0.6 - 2.6)
+            let foot = CGPoint(x: leg.worldFoot.x + 0.6, y: leg.worldFoot.y + hop * footHop + lift * 0.25 - 1.2)
+            shadowPath.move(to: hip)
+            shadowPath.addLine(to: knee)
+            shadowPath.addLine(to: ankle)
+            shadowPath.addLine(to: foot)
         }
+        ctx.setStrokeColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: isDarkMode ? 0.24 : 0.16))
+        ctx.setLineWidth(1.5 * s)
+        ctx.addPath(shadowPath)
+        ctx.strokePath()
 
         for leg in legs {
             let lift = leg.liftAmount * 4.2 * scale
@@ -651,25 +680,8 @@ extension SpiderRenderer {
                 drawTaperedLimb(in: ctx, from: knee, to: ankle, w0: w * 0.70, w1: w * 0.44, fill: mid.cg(), rim: rim.cg(0.28))
                 drawTaperedLimb(in: ctx, from: ankle, to: foot, w0: w * 0.42, w1: 0.48 * s, fill: dark.cg())
 
-            case .inkMinimal:
-                // M4 Smoked Ink Wash in White Mist (0), Sumi Black (1), Gold Ink (2)
-                let wash: BodyRGB
-                let rim: BodyRGB?
-                switch variant {
-                case 1:
-                    wash = BodyRGB(r: 0.04, g: 0.04, b: 0.05)
-                    rim = isDarkMode ? BodyRGB(r: 0.34, g: 0.36, b: 0.40) : nil
-                case 2:
-                    wash = BodyRGB(r: 0.88, g: 0.72, b: 0.34)
-                    rim = BodyRGB(r: 1.0, g: 0.92, b: 0.64)
-                default:
-                    wash = BodyRGB(r: 0.92, g: 0.93, b: 0.95)
-                    rim = isDarkMode ? nil : BodyRGB(r: 0.55, g: 0.58, b: 0.62)
-                }
-                let w: CGFloat = (isFrontOrBack ? 1.95 : 1.60) * s
-                drawTaperedLimb(in: ctx, from: hip, to: knee, w0: w, w1: w * 0.65, fill: wash.cg(0.76), rim: rim?.cg(0.32))
-                drawTaperedLimb(in: ctx, from: knee, to: ankle, w0: w * 0.65, w1: w * 0.36, fill: wash.cg(0.58), rim: rim?.cg(0.28))
-                drawTaperedLimb(in: ctx, from: ankle, to: foot, w0: w * 0.36, w1: 0.28 * s, fill: wash.cg(0.38))
+            case .tarantula:
+                break
 
             case .radioactiveOrigin:
                 let w: CGFloat = (isFrontOrBack ? 1.95 : 1.60) * s

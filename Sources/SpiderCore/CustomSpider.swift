@@ -245,30 +245,30 @@ public struct CustomSpiderPreset: Equatable, Identifiable, Codable, Sendable {
             marking: .cross,
             legSilhouette: .stocky
         ),
-        // Ink Spider (Pro): Classic = White Mist (M4 Smoked Ink)
+        // Tarantula (Pro): Classic = Red Knee
         CustomSpiderPreset(
-            id: CustomSpiderPreset.vermilionSealInkID,
-            name: "Sumi Black",
-            behaviorSpecies: .inkMinimal,
-            bodyColor: RGBColor(r: 0.05, g: 0.05, b: 0.06),
-            abdomenColor: RGBColor(r: 0.04, g: 0.04, b: 0.05),
-            legColor: RGBColor(r: 0.07, g: 0.07, b: 0.09),
-            accentColor: RGBColor(r: 0.36, g: 0.38, b: 0.42),
-            eyeColor: RGBColor(r: 0.40, g: 0.42, b: 0.46),
+            id: CustomSpiderPreset.goldenTarantulaID,
+            name: "Golden Curl",
+            behaviorSpecies: .tarantula,
+            bodyColor: RGBColor(r: 0.42, g: 0.27, b: 0.13),
+            abdomenColor: RGBColor(r: 0.36, g: 0.21, b: 0.1),
+            legColor: RGBColor(r: 0.34, g: 0.21, b: 0.11),
+            accentColor: RGBColor(r: 0.96, g: 0.76, b: 0.42),
+            eyeColor: RGBColor(r: 0.03, g: 0.03, b: 0.04),
             marking: .none,
-            legSilhouette: .calligraphic
+            legSilhouette: .stocky
         ),
         CustomSpiderPreset(
-            id: CustomSpiderPreset.indigoMistInkID,
-            name: "Gold Ink",
-            behaviorSpecies: .inkMinimal,
-            bodyColor: RGBColor(r: 0.88, g: 0.72, b: 0.34),
-            abdomenColor: RGBColor(r: 0.84, g: 0.68, b: 0.30),
-            legColor: RGBColor(r: 0.90, g: 0.74, b: 0.36),
-            accentColor: RGBColor(r: 1.0, g: 0.92, b: 0.64),
-            eyeColor: RGBColor(r: 1.0, g: 0.92, b: 0.64),
+            id: CustomSpiderPreset.pinkToeTarantulaID,
+            name: "Pink Toe",
+            behaviorSpecies: .tarantula,
+            bodyColor: RGBColor(r: 0.24, g: 0.22, b: 0.27),
+            abdomenColor: RGBColor(r: 0.17, g: 0.15, b: 0.19),
+            legColor: RGBColor(r: 0.19, g: 0.17, b: 0.22),
+            accentColor: RGBColor(r: 1.0, g: 0.58, b: 0.68),
+            eyeColor: RGBColor(r: 0.03, g: 0.03, b: 0.04),
             marking: .none,
-            legSilhouette: .calligraphic
+            legSilhouette: .stocky
         ),
         // Bioluminescent (Pro): Classic = Deep Meridian (B-A Glacier-Cyan)
         CustomSpiderPreset(
@@ -351,8 +351,8 @@ public struct CustomSpiderPreset: Equatable, Identifiable, Codable, Sendable {
     public static let silverFrostOrbID = UUID(uuidString: "10000000-0000-0000-0000-000000000102")!
     public static let regalPeachJumpID = UUID(uuidString: "10000000-0000-0000-0000-000000000201")!
     public static let zebraJumpID = UUID(uuidString: "10000000-0000-0000-0000-000000000202")!
-    public static let vermilionSealInkID = UUID(uuidString: "10000000-0000-0000-0000-000000000301")!
-    public static let indigoMistInkID = UUID(uuidString: "10000000-0000-0000-0000-000000000302")!
+    public static let goldenTarantulaID = UUID(uuidString: "10000000-0000-0000-0000-000000000301")!
+    public static let pinkToeTarantulaID = UUID(uuidString: "10000000-0000-0000-0000-000000000302")!
     public static let abyssalMintBioID = UUID(uuidString: "10000000-0000-0000-0000-000000000401")!
     public static let ultravioletBioID = UUID(uuidString: "10000000-0000-0000-0000-000000000402")!
     public static let sumiMidnightOrigamiID = UUID(uuidString: "10000000-0000-0000-0000-000000000501")!
@@ -370,9 +370,9 @@ public struct CustomSpiderPreset: Equatable, Identifiable, Codable, Sendable {
     public static func curatedVariantIndex(for preset: CustomSpiderPreset?) -> Int? {
         guard let id = preset?.id else { return 0 }
         switch id {
-        case crimsonGardenOrbID, regalPeachJumpID, vermilionSealInkID, abyssalMintBioID, sumiMidnightOrigamiID, venomCyberBotID:
+        case crimsonGardenOrbID, regalPeachJumpID, goldenTarantulaID, abyssalMintBioID, sumiMidnightOrigamiID, venomCyberBotID:
             return 1
-        case silverFrostOrbID, zebraJumpID, indigoMistInkID, ultravioletBioID, gildedCraneOrigamiID, phantomWarpBotID:
+        case silverFrostOrbID, zebraJumpID, pinkToeTarantulaID, ultravioletBioID, gildedCraneOrigamiID, phantomWarpBotID:
             return 2
         default:
             return nil

@@ -346,20 +346,25 @@ struct MenuPopoverView: View {
         }
     }
 
+    private func displayName(_ index: Int) -> String {
+        let screens = NSScreen.screens
+        return index < screens.count ? "\(index + 1): \(screens[index].localizedName)" : "Display \(index + 1)"
+    }
+
     private var webCard: some View {
         VStack(spacing: 10) {
-            // Header + Display pill (when 2+ monitors & Colony 2) + 4 inline corner arrows
+            // Header + Display pill (when 2+ monitors) + 4 inline corner arrows
             HStack(spacing: 6) {
                 Text(viewModel.hasSecondColony ? "Web \(viewModel.selectedColonyIndex + 1)" : "Web")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.secondary)
 
-                if viewModel.isEditingSecondary && viewModel.monitorCount >= 2 {
+                if viewModel.monitorCount >= 2 && viewModel.activeTerritorySpan != .allMonitors {
                     Menu {
                         ForEach(0..<viewModel.monitorCount, id: \.self) { idx in
-                            let blocked = (idx == 0 && viewModel.settings.territorySpan == .fullTop)
-                            menuChoice("Display \(idx + 1)", selected: viewModel.activeDisplayIndex == idx) {
-                                viewModel.setSecondaryDisplayIndex(idx)
+                            let blocked = viewModel.isEditingSecondary && idx == viewModel.settings.displayIndex && viewModel.settings.territorySpan == .fullTop
+                            menuChoice(displayName(idx), selected: viewModel.activeDisplayIndex == idx) {
+                                viewModel.setActiveDisplayIndex(idx)
                             }
                             .disabled(blocked)
                         }
@@ -380,6 +385,7 @@ struct MenuPopoverView: View {
                     }
                     .pillMenu()
                     .fixedSize()
+                    .help("Which display this web is on")
                 }
 
                 Spacer()

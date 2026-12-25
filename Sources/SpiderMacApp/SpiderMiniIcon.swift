@@ -41,11 +41,13 @@ struct SpiderMiniIcon: View, Equatable {
                         Color(red: 0.12, green: 0.12, blue: 0.14),
                         Color(red: 0.92, green: 0.90, blue: 0.84)
                     )
-                case .inkMinimal:
-                    let ink = colorScheme == .dark
-                        ? Color(red: 0.92, green: 0.93, blue: 0.95).opacity(0.88)
-                        : Color(red: 0.14, green: 0.15, blue: 0.18).opacity(0.88)
-                    return (ink, ink, ink, Color.clear)
+                case .tarantula:
+                    return (
+                        Color(red: 0.36, green: 0.27, blue: 0.21),
+                        Color(red: 0.26, green: 0.18, blue: 0.14),
+                        Color(red: 0.24, green: 0.19, blue: 0.17),
+                        Color(red: 0.93, green: 0.42, blue: 0.12)
+                    )
                 case .radioactiveOrigin:
                     return (
                         Color(red: 0.08, green: 0.20, blue: 0.28),
@@ -108,7 +110,7 @@ struct SpiderMiniIcon: View, Equatable {
                 return
             }
 
-            let legWidth: CGFloat = species == .jumpingSpider ? 1.5 : 1.15
+            let legWidth: CGFloat = species == .tarantula ? 2.0 : species == .jumpingSpider ? 1.5 : 1.15
             var legs = Path()
             let pairs: [(CGFloat, CGFloat, CGFloat, CGFloat)] = [
                 (-1.5, -5.5, -6.5, -7.2),
@@ -167,7 +169,7 @@ struct SpiderMiniIcon: View, Equatable {
                 head.closeSubpath()
                 ctx.fill(head, with: .color(headColor))
             } else {
-                let abdW: CGFloat = species == .jumpingSpider ? 5.6 : 5.4
+                let abdW: CGFloat = species == .tarantula ? 7.0 : species == .jumpingSpider ? 5.6 : 5.4
                 let abdH: CGFloat = species == .jumpingSpider ? 5.8 : 6.8
                 let abdRect = CGRect(x: cx - abdW * 0.5, y: cy + 0.4, width: abdW, height: abdH)
                 ctx.fill(Path(ellipseIn: abdRect), with: .color(abdColor))
@@ -191,8 +193,12 @@ struct SpiderMiniIcon: View, Equatable {
             case .jumpingSpider:
                 ctx.fill(Path(ellipseIn: CGRect(x: cx - 2.0, y: cy - 4.0, width: 1.5, height: 1.5)), with: .color(accentColor))
                 ctx.fill(Path(ellipseIn: CGRect(x: cx + 0.5, y: cy - 4.0, width: 1.5, height: 1.5)), with: .color(accentColor))
-            case .inkMinimal:
-                break
+            case .tarantula:
+                for side in [CGFloat(-1), 1] {
+                    for (x, y) in [(CGFloat(4.0), CGFloat(-5.5)), (4.6, -1.8), (4.5, 1.6), (3.7, 4.8)] {
+                        ctx.fill(Path(ellipseIn: CGRect(x: cx + side * x - 1.2, y: cy + y - 1.2, width: 2.4, height: 2.4)), with: .color(accentColor))
+                    }
+                }
             case .radioactiveOrigin:
                 ctx.fill(Path(ellipseIn: CGRect(x: cx - 1.4, y: cy + 2.4, width: 2.8, height: 2.8)), with: .color(accentColor))
             case .suitSpider:

@@ -85,7 +85,7 @@ public struct VenomSplatter: Equatable, Sendable {
     public let maxLife: Double
 }
 
-public struct InkRipple: Equatable, Sendable {
+public struct HairPuff: Equatable, Sendable {
     public var position: Vec2
     public var radius: Double
     public let maxRadius: Double

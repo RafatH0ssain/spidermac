@@ -154,7 +154,7 @@ final class ColonyAndWebIntegrityTests: XCTestCase {
         let rosters: [[SpiderSlot]] = [
             [.builtIn(.orbWeaver), .builtIn(.orbWeaver), .builtIn(.orbWeaver)],
             [.builtIn(.orbWeaver), .builtIn(.jumpingSpider), .builtIn(.suitSpider)],
-            [.builtIn(.radioactiveOrigin), .builtIn(.inkMinimal), .builtIn(.mossback)],
+            [.builtIn(.radioactiveOrigin), .builtIn(.tarantula), .builtIn(.mossback)],
         ]
 
         for (rIdx, roster) in rosters.enumerated() {
@@ -232,8 +232,8 @@ final class ColonyAndWebIntegrityTests: XCTestCase {
 
     func testSameSpeciesHeadOnAlongTopEdgePassesWithoutLockstepCollision() {
         for scale in [1.0, 1.5] {
-            var settings = SpiderSettings(species: .inkMinimal, homeCorner: .topRight, territorySpan: .fullTop, sizeScale: scale, ambientBugsEnabled: false)
-            settings.activeRoster = [.builtIn(.inkMinimal), .builtIn(.inkMinimal)]
+            var settings = SpiderSettings(species: .tarantula, homeCorner: .topRight, territorySpan: .fullTop, sizeScale: scale, ambientBugsEnabled: false)
+            settings.activeRoster = [.builtIn(.tarantula), .builtIn(.tarantula)]
             let bounds = Rect2(x: 0, y: 0, width: 900, height: 320)
             let margin = 14.0 * scale
             var sim = WorldSimulation(bounds: bounds, settings: settings, prebuildWebFraction: 1.0)
@@ -244,7 +244,7 @@ final class ColonyAndWebIntegrityTests: XCTestCase {
             sim.companions[0].agent.activity = .roaming(target: Vec2(x: 200, y: y))
 
             var monitor = StuckWalkingMonitor(spiderCount: 2)
-            for _ in 0..<360 {
+            for _ in 0..<480 {
                 sim.step(dt: 1.0 / 60.0)
                 monitor.record(sim)
             }

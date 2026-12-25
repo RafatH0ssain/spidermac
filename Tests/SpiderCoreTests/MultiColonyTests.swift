@@ -113,7 +113,7 @@ final class MultiColonyTests: XCTestCase {
     func testSanitizeMovesSecondaryToDisplay0AndNonConflictingCornerOnUnplug() {
         var settings = SpiderSettings(homeCorner: .topRight, territorySpan: .corner)
         settings.secondaryColony = SecondaryColonyConfig(
-            activeRoster: [.builtIn(.inkMinimal)],
+            activeRoster: [.builtIn(.tarantula)],
             homeCorner: .topRight, // same corner as primary, was on Display 1
             territorySpan: .fullTop,
             displayIndex: 1,
@@ -387,7 +387,7 @@ final class MultiColonyTests: XCTestCase {
         let candidateSlots: [SpiderSlot] = [
             .builtIn(.orbWeaver),
             .builtIn(.jumpingSpider),
-            .builtIn(.inkMinimal),
+            .builtIn(.tarantula),
             .builtIn(.radioactiveOrigin),
             .builtIn(.suitSpider),
             .builtIn(.mossback),
@@ -411,6 +411,7 @@ final class MultiColonyTests: XCTestCase {
                 settings.territorySpan = rng.pick(TerritorySpan.allCases)
             case 2:
                 settings.homeCorner = rng.pick(HomeCorner.allCases)
+                settings.displayIndex = rng.int(in: -1...4)
             case 3:
                 // Add secondary colony via default helper or raw adversarial config
                 if rng.int(in: 0...1) == 0 {
@@ -475,6 +476,7 @@ final class MultiColonyTests: XCTestCase {
                     ColonyRules.territoriesConflict(
                         primarySpan: settings.territorySpan,
                         primaryCorner: settings.homeCorner,
+                        primaryDisplayIndex: settings.displayIndex,
                         secondarySpan: sec.territorySpan,
                         secondaryCorner: sec.homeCorner,
                         secondaryDisplayIndex: sec.displayIndex,
@@ -496,6 +498,7 @@ final class MultiColonyTests: XCTestCase {
                 )
                 let allowedSpans = ColonyRules.allowedSpansForSecondary(
                     primarySpan: settings.territorySpan,
+                    primaryDisplayIndex: settings.displayIndex,
                     secondaryDisplayIndex: sec.displayIndex,
                     monitorCount: monitorCount
                 )
@@ -505,6 +508,7 @@ final class MultiColonyTests: XCTestCase {
                 )
                 let allowedCorners = ColonyRules.allowedCornersForSecondary(
                     primaryCorner: settings.homeCorner,
+                    primaryDisplayIndex: settings.displayIndex,
                     secondaryDisplayIndex: sec.displayIndex,
                     monitorCount: monitorCount
                 )
@@ -552,7 +556,7 @@ final class MultiColonyTests: XCTestCase {
         )
         master.secondaryColony = SecondaryColonyConfig(
             activeRoster: [
-                .builtIn(.inkMinimal),    // Ink
+                .builtIn(.tarantula),    // Tarantula
                 .builtIn(.jumpingSpider), // Jumping
                 .builtIn(.orbWeaver)      // Orb Weaver
             ],
@@ -830,7 +834,7 @@ final class MultiColonyTests: XCTestCase {
 
         // Attach distinct secondary colony
         master.secondaryColony = SecondaryColonyConfig(
-            activeRoster: [.custom(customB.id), .builtIn(.inkMinimal), .builtIn(.mossback)],
+            activeRoster: [.custom(customB.id), .builtIn(.tarantula), .builtIn(.mossback)],
             homeCorner: .bottomLeft,
             territorySpan: .corner,
             displayIndex: 0,
@@ -861,8 +865,8 @@ final class MultiColonyTests: XCTestCase {
         XCTAssertEqual(sec.customSpiders, master.customSpiders)
 
         // Per-colony settings MUST match Colony 2 and remain isolated from Colony 1
-        XCTAssertEqual(sec.activeRoster, [.custom(customB.id), .builtIn(.inkMinimal), .builtIn(.mossback)])
-        XCTAssertEqual(sec.activeSpecies, [.jumpingSpider, .inkMinimal, .mossback])
+        XCTAssertEqual(sec.activeRoster, [.custom(customB.id), .builtIn(.tarantula), .builtIn(.mossback)])
+        XCTAssertEqual(sec.activeSpecies, [.jumpingSpider, .tarantula, .mossback])
         XCTAssertEqual(sec.species, .jumpingSpider)
         XCTAssertEqual(sec.spiderCount, 3)
         XCTAssertEqual(sec.homeCorner, .bottomLeft)
@@ -979,19 +983,19 @@ final class MultiColonyTests: XCTestCase {
         XCTAssertEqual(decoded.species, .suitSpider)
         XCTAssertEqual(decoded.homeCorner, .bottomLeft)
         XCTAssertEqual(decoded.sizeScale, 1.25, accuracy: 0.001)
-        XCTAssertEqual(decoded.secondaryColony?.activeRoster, [.builtIn(.inkMinimal)])
+        XCTAssertEqual(decoded.secondaryColony?.activeRoster, [.builtIn(.tarantula)])
     }
 
     func testSanitizeFiltersDeletedCustomIDsBeforeCappingRosterToThree() {
         let ghost = UUID()
         var settings = SpiderSettings(homeCorner: .topRight, territorySpan: .corner)
         var sec = SecondaryColonyConfig(homeCorner: .topLeft, territorySpan: .corner, displayIndex: 0)
-        sec.activeRoster = [.custom(ghost), .builtIn(.orbWeaver), .builtIn(.jumpingSpider), .builtIn(.inkMinimal)]
+        sec.activeRoster = [.custom(ghost), .builtIn(.orbWeaver), .builtIn(.jumpingSpider), .builtIn(.tarantula)]
         settings.secondaryColony = sec
         ColonyRules.sanitize(&settings, monitorCount: 1)
         XCTAssertEqual(
             settings.secondaryColony?.activeRoster,
-            [.builtIn(.orbWeaver), .builtIn(.jumpingSpider), .builtIn(.inkMinimal)]
+            [.builtIn(.orbWeaver), .builtIn(.jumpingSpider), .builtIn(.tarantula)]
         )
     }
 
@@ -1040,7 +1044,7 @@ final class MultiColonyTests: XCTestCase {
         XCTAssertEqual(sim.web.builtStrandCount, originalBuilt)
 
         // Swap to another species & add companions -> web MUST still remain untouched
-        settings.activeRoster = [.builtIn(.mossback), .builtIn(.suitSpider), .builtIn(.inkMinimal)]
+        settings.activeRoster = [.builtIn(.mossback), .builtIn(.suitSpider), .builtIn(.tarantula)]
         settings.species = .mossback
         sim.applySettings(settings)
         XCTAssertEqual(sim.web.nodes.map(\.restPosition), originalNodes)

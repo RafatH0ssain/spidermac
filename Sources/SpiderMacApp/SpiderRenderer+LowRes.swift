@@ -97,7 +97,7 @@ extension SpiderRenderer {
         let eye: CGColor
         let eyeGlint: CGColor
         let accent: CGColor
-        let markingKind: Int // 0=classic/orb, 1=bio/cave, 2=warp/robot, 3=jumping, 4=ink, 5=origami
+        let markingKind: Int // 0=classic/orb, 1=bio/cave, 2=warp/robot, 3=jumping, 4=tarantula, 5=origami
         let customMarking: CustomMarking?
         let legSilhouette: CustomLegSilhouette
     }
@@ -122,7 +122,7 @@ extension SpiderRenderer {
             case .radioactiveOrigin: return 1
             case .mossback: return 2
             case .jumpingSpider: return 3
-            case .inkMinimal: return 4
+            case .tarantula: return 4
             case .suitSpider: return 5
             }
         }()
@@ -215,20 +215,20 @@ extension SpiderRenderer {
                 accent: CGColor(srgbRed: 0.94, green: 0.92, blue: 0.88, alpha: 1),
                 markingKind: 3, customMarking: nil, legSilhouette: .stocky
             )
-        case .inkMinimal:
-            let d = CGColor(srgbRed: 0.76, green: 0.78, blue: 0.82, alpha: 1)
-            let m = CGColor(srgbRed: 0.92, green: 0.93, blue: 0.96, alpha: 1)
-            let l = CGColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 1)
+        case .tarantula:
+            let d = CGColor(srgbRed: 0.13, green: 0.10, blue: 0.09, alpha: 1)
+            let m = CGColor(srgbRed: 0.23, green: 0.17, blue: 0.14, alpha: 1)
+            let l = CGColor(srgbRed: 0.44, green: 0.32, blue: 0.24, alpha: 1)
             return VoxelPalette(
-                outline: CGColor(srgbRed: 0.05, green: 0.05, blue: 0.07, alpha: 1),
+                outline: CGColor(srgbRed: 0.06, green: 0.05, blue: 0.05, alpha: 1),
                 dark: d, mid: m, light: l, abdDark: d, abdMid: m, abdLight: l,
-                legDark: CGColor(srgbRed: 0.74, green: 0.76, blue: 0.80, alpha: 1),
-                legMid: CGColor(srgbRed: 0.92, green: 0.93, blue: 0.96, alpha: 1),
-                tip: CGColor(srgbRed: 0.10, green: 0.10, blue: 0.12, alpha: 1),
-                eye: CGColor(srgbRed: 0.08, green: 0.08, blue: 0.10, alpha: 1),
-                eyeGlint: CGColor(srgbRed: 0.45, green: 0.45, blue: 0.50, alpha: 1),
-                accent: CGColor(srgbRed: 0.62, green: 0.65, blue: 0.70, alpha: 1),
-                markingKind: 4, customMarking: nil, legSilhouette: .calligraphic
+                legDark: CGColor(srgbRed: 0.16, green: 0.13, blue: 0.12, alpha: 1),
+                legMid: CGColor(srgbRed: 0.24, green: 0.19, blue: 0.17, alpha: 1),
+                tip: CGColor(srgbRed: 0.44, green: 0.32, blue: 0.24, alpha: 1),
+                eye: CGColor(srgbRed: 0.02, green: 0.02, blue: 0.03, alpha: 1),
+                eyeGlint: CGColor(srgbRed: 0.92, green: 0.90, blue: 0.86, alpha: 1),
+                accent: CGColor(srgbRed: 0.93, green: 0.42, blue: 0.12, alpha: 1),
+                markingKind: 4, customMarking: nil, legSilhouette: .stocky
             )
         case .suitSpider:
             let d = CGColor(srgbRed: 0.68, green: 0.12, blue: 0.12, alpha: 1)
@@ -485,9 +485,13 @@ extension SpiderRenderer {
                 pxFill(-3, -9, 7, 1, p: p, color: pal.accent, in: ctx)
                 pxFill(-2, -7, 5, 1, p: p, color: pal.accent, in: ctx)
                 pxFill(-1, -5, 3, 1, p: p, color: pal.accent, in: ctx)
-            case 4: // Ink woodblock seal
-                pxFill(-2, -9, 5, 4, p: p, color: pal.outline, in: ctx)
-                pxFill(-1, -8, 3, 2, p: p, color: pal.accent, in: ctx)
+            case 4: // Tarantula fur, on the abdomen and sticking out around it
+                for (x, y) in [(-3, -10), (1, -10), (-1, -9), (3, -8), (-2, -7), (1, -6), (-3, -5), (2, -4)] {
+                    pxFill(x, y, 1, 1, p: p, color: pal.abdLight, in: ctx)
+                }
+                for (x, y) in [(-6, -11), (-6, -8), (-6, -5), (6, -11), (6, -8), (6, -5), (-4, -13), (-1, -13), (2, -13), (4, -13)] {
+                    pxFill(x, y, 1, 1, p: p, color: pal.abdLight, in: ctx)
+                }
             default: // Origami diagonal fold
                 for k in 0..<5 {
                     pxFill(-3 + k, -10 + k, 2, 1, p: p, color: pal.accent, in: ctx)
@@ -919,36 +923,15 @@ extension SpiderRenderer {
         ctx.restoreGState()
     }
 
-    static func drawLowResInkRipples(agent: SpiderAgent, in ctx: CGContext) {
-        guard !agent.inkRipples.isEmpty else { return }
-        ctx.saveGState()
-        ctx.setShouldAntialias(false)
-        ctx.setAllowsAntialiasing(false)
-        for ripple in agent.inkRipples {
-            let t = CGFloat(Math2D.clamp(ripple.life / max(0.01, ripple.maxLife), min: 0, max: 1))
-            let r = CGFloat(ripple.radius).rounded()
-            let cx = CGFloat(ripple.position.x).rounded()
-            let cy = CGFloat(ripple.position.y).rounded()
-            let col: CGColor
-            switch agent.variantIndex {
-            case 1: // Sumi Black
-                col = CGColor(srgbRed: 0.06, green: 0.06, blue: 0.08, alpha: t * 0.82)
-            case 2: // Gold Ink
-                col = CGColor(srgbRed: 0.88, green: 0.72, blue: 0.34, alpha: t * 0.85)
-            default: // White Mist
-                col = CGColor(srgbRed: 0.92, green: 0.93, blue: 0.96, alpha: t * 0.82)
-            }
-            ctx.setStrokeColor(col)
-            ctx.setLineWidth(2.0)
-            ctx.stroke(CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2))
-            if r > 6 {
-                ctx.setLineWidth(1.0)
-                ctx.setAlpha(t * 0.45)
-                let ir = (r * 0.58).rounded()
-                ctx.stroke(CGRect(x: cx - ir, y: cy - ir, width: ir * 2, height: ir * 2))
+    static func drawLowResHairPuffs(agent: SpiderAgent, in ctx: CGContext) {
+        let color = tarantulaLook(agent.variantIndex).bellyHair
+        for puff in agent.hairPuffs {
+            ctx.setFillColor(color.cg(CGFloat(Math2D.clamp(puff.life / max(0.01, puff.maxLife), min: 0, max: 1)) * 0.85))
+            for i in 0..<18 {
+                let angle = CGFloat(i) / 18 * 2 * .pi + hairNoise(i), r = CGFloat(puff.radius) * (0.5 + hairNoise(i + 40) * 0.6)
+                ctx.fill(CGRect(x: (CGFloat(puff.position.x) + cos(angle) * r).rounded(), y: (CGFloat(puff.position.y) + sin(angle) * r).rounded(), width: 2, height: 2))
             }
         }
-        ctx.restoreGState()
     }
 
     static func drawLowResIsotopeMotes(agent: SpiderAgent, custom: CustomSpiderPreset?, in ctx: CGContext) {

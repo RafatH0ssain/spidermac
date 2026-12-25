@@ -344,7 +344,7 @@ extension SpiderRenderer {
         }
 
         // A few dew glints on built silk intersections, more between 5 and 10 in the morning.
-        if opacity > 0.35 && sim.settings.species != .inkMinimal {
+        if opacity > 0.35 {
             var activeNodes = Array(repeating: false, count: web.nodes.count)
             for strand in web.strands where strand.isActive {
                 if strand.a < activeNodes.count { activeNodes[strand.a] = true }

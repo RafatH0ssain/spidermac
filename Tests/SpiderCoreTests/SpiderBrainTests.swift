@@ -722,10 +722,29 @@ final class SpiderBrainTests: XCTestCase {
         XCTAssertTrue(sim.spider.venomSplatters.isEmpty)
     }
 
-    func testReduceMotionSuppressesInkRipples() {
+    func testAStartledTarantulaKicksHairsThatSettle() {
         var sim = WorldSimulation(
             bounds: screen,
-            settings: SpiderSettings(species: .inkMinimal, homeCorner: .topRight, ambientBugsEnabled: false),
+            settings: SpiderSettings(species: .tarantula, homeCorner: .topRight, ambientBugsEnabled: false),
+            prebuildWebFraction: 1.0
+        )
+        for _ in 0..<60 { sim.step(dt: 1.0 / 60.0) }
+        XCTAssertTrue(sim.spider.hairPuffs.isEmpty, "calm spiders keep their hairs")
+        let start = sim.spider.position
+        for x in stride(from: -60.0, through: 60, by: 40) {
+            sim.updateCursor(to: start + Vec2(x: x, y: -20), dt: 1.0 / 60.0)
+            sim.step(dt: 1.0 / 60.0)
+        }
+        XCTAssertFalse(sim.spider.hairPuffs.isEmpty)
+        sim.updateCursor(to: Vec2(x: -500, y: -500), dt: 10)
+        for _ in 0..<180 { sim.step(dt: 1.0 / 60.0) }
+        XCTAssertTrue(sim.spider.hairPuffs.isEmpty)
+    }
+
+    func testReduceMotionSuppressesHairPuffs() {
+        var sim = WorldSimulation(
+            bounds: screen,
+            settings: SpiderSettings(species: .tarantula, homeCorner: .topRight, ambientBugsEnabled: false),
             prebuildWebFraction: 1.0
         )
         sim.reduceMotion = true
@@ -737,7 +756,7 @@ final class SpiderBrainTests: XCTestCase {
         for _ in 0..<60 {
             sim.step(dt: 1.0 / 60.0)
         }
-        XCTAssertTrue(sim.spider.inkRipples.isEmpty, "Reduce Motion must not spawn ink ripples")
+        XCTAssertTrue(sim.spider.hairPuffs.isEmpty, "Reduce Motion must not kick hairs")
     }
 
     func testReduceMotionCapsSpiderSpeedAtSixtyPercent() {

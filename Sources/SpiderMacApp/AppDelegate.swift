@@ -140,14 +140,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         }
         self.lastSavedStats = savedStats
 
-        let clamping = layoutClampingForDisplay0(savedSettings)
+        let clamping = layoutClamping(savedSettings)
         let primaryRect = computeOverlayFrame(
             for: savedSettings,
-            displayIndex: 0,
+            displayIndex: savedSettings.displayIndex,
             clamping: clamping
         ) ?? NSRect(x: 0, y: 0, width: 400, height: 400)
         let localBounds = Rect2(x: 0, y: 0, width: Double(primaryRect.width), height: Double(primaryRect.height))
-        let notchRect = computeNotchRect(in: primaryRect, territorySpan: savedSettings.territorySpan, displayIndex: 0)
+        let notchRect = computeNotchRect(in: primaryRect, territorySpan: savedSettings.territorySpan, displayIndex: savedSettings.displayIndex)
 
         var primarySim = WorldSimulation(
             bounds: localBounds,
@@ -159,7 +159,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         )
         primarySim.reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
 
-        primaryColony = ColonyInstance(index: 0, displayIndex: 0, simulation: primarySim)
+        primaryColony = ColonyInstance(index: 0, displayIndex: savedSettings.displayIndex, simulation: primarySim)
         studioController = SpiderStudioWindowController(viewModel: viewModel)
         storeManager.onEntitlementChanged = { [weak self] unlocked in
             guard let self else { return }
@@ -183,14 +183,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             UserDefaults.standard.set(true, forKey: hasLaunchedKey)
             // The menu bar item needs a moment to get its place.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
-                self?.showControls()
+                guard let self else { return }
+                if let button = self.statusItem?.button, self.menuBarIconIsOnScreen(button) {
+                    self.showPopover(from: button)
+                } else {
+                    self.showControlsWindow()
+                }
             }
         }
     }
 
-    /// Opening the app again is the way back in when the menu bar icon is hidden.
+    /// Opening the app again is the way back in when the menu bar icon is hidden. Always a window: a popover that
+    /// opens without a click on the icon ignores Esc and clicks elsewhere.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        showControls()
+        showControlsWindow()
+        popover?.close()
         return false
     }
 
@@ -255,13 +262,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         static let none = ColonyLayoutClamping(clampWidth: false, clampHeight: false)
     }
 
-    /// Computes width/height clamping when two colonies share Display 0 so their windows
+    /// Computes width/height clamping when two colonies share a display so their windows
     /// can never overlap horizontally, vertically, or diagonally on any screen size.
-    private func layoutClampingForDisplay0(_ settings: SpiderSettings) -> ColonyLayoutClamping {
+    private func layoutClamping(_ settings: SpiderSettings) -> ColonyLayoutClamping {
         guard let sec = settings.secondaryColony else { return .none }
         let screens = max(1, NSScreen.screens.count)
         let secDisplay = min(max(0, sec.displayIndex), screens - 1)
-        guard secDisplay == 0 else { return .none }
+        guard secDisplay == min(max(0, settings.displayIndex), screens - 1) else { return .none }
         if settings.homeCorner.isTop == sec.homeCorner.isTop {
             // Same horizontal edge (topLeft+topRight or bottomLeft+bottomRight)
             return ColonyLayoutClamping(clampWidth: true, clampHeight: false)
@@ -437,7 +444,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         }
 
         let secDisplay = min(max(0, secConfig.displayIndex), max(1, NSScreen.screens.count) - 1)
-        let clamping = secDisplay == 0 ? layoutClampingForDisplay0(masterSettings) : .none
+        let clamping = layoutClamping(masterSettings)
         let targetFrame = computeOverlayFrame(
             for: secSettings,
             displayIndex: secDisplay,
@@ -521,15 +528,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
                 }
             }
 
-            let clamping = self.layoutClampingForDisplay0(newSettings)
+            let clamping = self.layoutClamping(newSettings)
             if let newPrimaryFrame = self.computeOverlayFrame(
                 for: newSettings,
-                displayIndex: 0,
+                displayIndex: newSettings.displayIndex,
                 clamping: clamping
             ) {
                 let layoutExplicitlyChanged =
                     oldSettings.homeCorner != newSettings.homeCorner ||
                     oldSettings.territorySpan != newSettings.territorySpan ||
+                    oldSettings.displayIndex != newSettings.displayIndex ||
                     (oldSettings.stayWhereDropped && !newSettings.stayWhereDropped && self.primaryColony.isSettledAtDropPoint)
                 let frameChanged =
                     abs(self.primaryColony.simulationFrame.width - newPrimaryFrame.width) > 1.0 ||
@@ -537,6 +545,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
                     abs(self.primaryColony.simulationFrame.origin.x - newPrimaryFrame.origin.x) > 1.0 ||
                     abs(self.primaryColony.simulationFrame.origin.y - newPrimaryFrame.origin.y) > 1.0
 
+                self.primaryColony.displayIndex = newSettings.displayIndex
                 if layoutExplicitlyChanged {
                     self.primaryColony.isSettledAtDropPoint = false
                     self.cancelActiveDrag(for: self.primaryColony)
@@ -546,7 +555,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
                     let notch = self.computeNotchRect(
                         in: newPrimaryFrame,
                         territorySpan: newSettings.territorySpan,
-                        displayIndex: 0
+                        displayIndex: newSettings.displayIndex
                     )
                     self.primaryColony.simulation.resize(
                         bounds: Rect2(x: 0, y: 0, width: Double(newPrimaryFrame.width), height: Double(newPrimaryFrame.height)),
@@ -561,7 +570,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
                     let notch = self.computeNotchRect(
                         in: newPrimaryFrame,
                         territorySpan: newSettings.territorySpan,
-                        displayIndex: 0
+                        displayIndex: newSettings.displayIndex
                     )
                     self.primaryColony.simulation.resize(
                         bounds: Rect2(x: 0, y: 0, width: Double(newPrimaryFrame.width), height: Double(newPrimaryFrame.height)),
@@ -1222,9 +1231,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             MainActor.assumeIsolated {
                 Self.rememberFrontApp()
                 guard let self else { return }
-                for colony in self.allColonies where colony.isDraggingSpider && !colony.isGlobalTwoFingerDragging {
-                    self.cancelActiveDrag(for: colony)
-                }
+                // A popover that never got the keyboard does not notice the user leaving.
+                if !NSApp.isActive { self.popover?.close() }
                 self.updateAutoHide()
                 self.syncWindowEdgeTethers()
             }
@@ -1296,7 +1304,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         let monitorCount = max(1, NSScreen.screens.count)
         viewModel.updateMonitorCount(monitorCount)
         let currentSettings = viewModel.settings
-        let clamping0 = layoutClampingForDisplay0(currentSettings)
+        let clamping = layoutClamping(currentSettings)
 
         for colony in allColonies {
             let targetSettings = (colony.index == 1)
@@ -1304,14 +1312,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
                 : currentSettings
             let dispIdx = (colony.index == 1)
                 ? min(max(0, currentSettings.secondaryColony?.displayIndex ?? 0), monitorCount - 1)
-                : 0
+                : currentSettings.displayIndex
             colony.displayIndex = dispIdx
             if colony.isSettledAtDropPoint && !colony.isExpandedForDrag && isOnScreen(colony.simulationFrame) {
                 continue
             }
             colony.isSettledAtDropPoint = false
 
-            let clamping = dispIdx == 0 ? clamping0 : .none
             guard let frame = computeOverlayFrame(
                 for: targetSettings,
                 displayIndex: dispIdx,
@@ -1345,18 +1352,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             return
         }
         if popover?.isShown == true {
-            popover?.performClose(sender)
+            popover?.close()
+        } else if let window = controlsWindow, window.isKeyWindow {
+            // The controls are already open in front, so the icon closes them.
+            window.performClose(sender)
         } else {
+            controlsWindow?.orderOut(nil)
             showPopover(from: button)
         }
     }
 
-    /// Opens the popover, or the same controls in a window when the icon is not on screen.
-    private func showControls() {
-        if let button = statusItem?.button, menuBarIconIsOnScreen(button) {
-            if popover?.isShown != true { showPopover(from: button) }
-            return
-        }
+    private func showControlsWindow() {
         if controlsWindow == nil {
             let hosting = NSHostingController(rootView: MenuPopoverView(viewModel: viewModel))
             let win = EscapableWindow(contentViewController: hosting)
@@ -1365,11 +1371,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             win.isReleasedWhenClosed = false
             win.delegate = self
             win.setContentSize(hosting.view.fittingSize)
-            win.center()
             controlsWindow = win
         }
+        if let win = controlsWindow, !win.isVisible, let area = NSScreen.main?.visibleFrame {
+            win.setFrameOrigin(NSPoint(x: area.midX - win.frame.width / 2, y: area.midY - win.frame.height / 2))
+        }
         viewModel.stats = primaryColony.simulation.stats
-        NSApp.activate()
+        NSApp.activate(ignoringOtherApps: true)
         controlsWindow?.makeKeyAndOrderFront(nil)
         controlsWindow?.orderFrontRegardless()
     }
@@ -1402,6 +1410,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         // macOS turns down plain activate() here, and then the first click on a menu does nothing.
         NSApp.activate(ignoringOtherApps: true)
+        popover.contentViewController?.view.window?.makeKey()
     }
 
     private func showStatusBarContextMenu(from button: NSStatusBarButton) {

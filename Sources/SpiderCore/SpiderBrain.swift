@@ -24,7 +24,7 @@ public struct SpiderAgent: Sendable {
 
     public var venomProjectiles: [VenomProjectile] = []
     public var venomSplatters: [VenomSplatter] = []
-    public var inkRipples: [InkRipple] = []
+    public var hairPuffs: [HairPuff] = []
     public var enderParticles: [EnderParticle] = []
     public var isotopeMotes: [IsotopeMote] = []
     public var bioPulse: Double = 0
@@ -68,7 +68,7 @@ public struct SpiderAgent: Sendable {
     private var stalkCooldown: Double = 0
     private var shakeCooldown: Double = 0
     private var gentleHoverTimer: Double = 0
-    private var rippleCooldown: Double = 0
+    private var puffCooldown: Double = 0
     private var isotopeCooldown: Double = 0
     private var stalkStationaryTimer: Double = 0
     private var moveStallTimer: Double = 0
@@ -174,7 +174,7 @@ public struct SpiderAgent: Sendable {
         if velocity.lengthSquared > 1.0 || hopOffset > 0.1 || hopVelocity > 0 || isDangling || isWindowPatrolling {
             return true
         }
-        if !venomProjectiles.isEmpty || !venomSplatters.isEmpty || !inkRipples.isEmpty || !enderParticles.isEmpty || !isotopeMotes.isEmpty || bioPulse > 0.05 || venomStrikePulse > 0.05 || symbioteSurge > 0.05 || warpArrivePulse > 0.02 || isVanished {
+        if !venomProjectiles.isEmpty || !venomSplatters.isEmpty || !hairPuffs.isEmpty || !enderParticles.isEmpty || !isotopeMotes.isEmpty || bioPulse > 0.05 || venomStrikePulse > 0.05 || symbioteSurge > 0.05 || warpArrivePulse > 0.02 || isVanished {
             return true
         }
         if headingAim != nil || headTurnTimer > 0 || abs(Math2D.normalizeAngle(heading - abdomenAngle)) > 0.03 {
@@ -248,8 +248,8 @@ public struct SpiderAgent: Sendable {
         for i in venomSplatters.indices {
             venomSplatters[i].position += delta
         }
-        for i in inkRipples.indices {
-            inkRipples[i].position += delta
+        for i in hairPuffs.indices {
+            hairPuffs[i].position += delta
         }
         for i in enderParticles.indices {
             enderParticles[i].position += delta
@@ -398,8 +398,8 @@ public struct SpiderAgent: Sendable {
         case .jumpingSpider:
             activity = .waving(timer: 1.8)
             hopVelocity = 120.0
-        case .inkMinimal:
-            spawnInkRipple()
+        case .tarantula:
+            spawnHairPuff()
             aimHeading(at: heading + 0.6)
         case .radioactiveOrigin:
             bioPulse = 1.0
@@ -489,7 +489,7 @@ public struct SpiderAgent: Sendable {
         socialCooldown = max(0, socialCooldown - dt)
         stalkCooldown = max(0, stalkCooldown - dt)
         shakeCooldown = max(0, shakeCooldown - dt)
-        rippleCooldown = max(0, rippleCooldown - dt)
+        puffCooldown = max(0, puffCooldown - dt)
         bioPulse = max(0, bioPulse - dt * 1.8)
         fullness = max(0, fullness - dt * 0.004)
         isCombingSilk = false
@@ -527,7 +527,7 @@ public struct SpiderAgent: Sendable {
         }
 
         stepVenom(dt: dt)
-        stepInkRipples(dt: dt)
+        stepHairPuffs(dt: dt)
         stepEnderParticles(dt: dt)
         if warpArrivePulse > 0 { warpArrivePulse = max(0, warpArrivePulse - dt * 3.8) }
         stepIsotopeMotes(dt: dt, species: settings.species, scale: settings.sizeScale, reduceMotion: reduceMotion)
@@ -706,9 +706,9 @@ public struct SpiderAgent: Sendable {
 
         // A fast swipe startles, unless the lure is on or the spider is vanished mid-warp.
         if !isLureActive && !isVanished && distToCursor < dangerRadius && cursorSpeed > fleeSpeedThreshold {
-            if settings.species == .inkMinimal {
+            if settings.species == .tarantula {
                 let away = (position - cursor).normalized
-                spawnInkRipple(reduceMotion: reduceMotion)
+                spawnHairPuff(reduceMotion: reduceMotion)
                 activity = .roaming(target: bounds.clamped(position + away * 65, inset: 44))
             } else if case .fleeing = activity {
             } else {
@@ -808,7 +808,7 @@ public struct SpiderAgent: Sendable {
             velocity = Vec2.lerp(velocity, .zero, t: min(1.0, dt * 10.0))
 
             // Territorial species drift back to their own perch (unless a colony-mate is resting there).
-            if (settings.species == .orbWeaver || settings.species == .inkMinimal),
+            if (settings.species == .orbWeaver || settings.species == .tarantula),
                position.distance(to: myPerch) > 48.0,
                !isSpotOccupied(myPerch, by: otherSpiders, radius: minSeparation * 0.9),
                idleTimer > 1.8 {
@@ -850,8 +850,8 @@ public struct SpiderAgent: Sendable {
                     case .radioactiveOrigin:
                         bioPulse = max(bioPulse, 0.65)
                         desiredHeadTilt = -0.14
-                    case .inkMinimal:
-                        spawnInkRipple()
+                    case .tarantula:
+                        spawnHairPuff()
                     case .mossback:
                         desiredFangs = 0.75
                         if teleportsInsteadOfJumping && !reduceMotion && neighborDist < minSeparation * 1.15,
@@ -880,9 +880,9 @@ public struct SpiderAgent: Sendable {
                 } else {
                     turnToward(cursorAngle, maxRate: 4.0, dt: dt)
                 }
-                // Jumping Spider and Suit Spider stalk; Ink Minimal stays calm.
+                // Jumping Spider and Suit Spider stalk; the tarantula stays calm.
                 let stalkDelay = settings.species == .jumpingSpider ? 0.35 : 0.75
-                if stalkCooldown <= 0 && settings.species != .inkMinimal && distToCursor < awarenessRadius * 0.85 && distToCursor > 44 && cursorSpeed < 220 && effectiveCuriosity > 0.45 && idleTimer > stalkDelay {
+                if stalkCooldown <= 0 && settings.species != .tarantula && distToCursor < awarenessRadius * 0.85 && distToCursor > 44 && cursorSpeed < 220 && effectiveCuriosity > 0.45 && idleTimer > stalkDelay {
                     activity = .stalking(target: cursor, hopCooldown: 0.7)
                     idleTimer = 0
                 }
@@ -2344,8 +2344,8 @@ public struct SpiderAgent: Sendable {
             idleTimer = 0
             quirkCooldown = 3.2 * perchedTimingFactor
 
-        case .inkMinimal:
-            // Long rests and slow glides.
+        case .tarantula:
+            // Long rests and slow walks.
             if roll < 0.48 {
                 activity = .grooming(timer: 2.8 + Double(agentIndex) * 0.6)
                 quirkCooldown = 8.2 * perchedTimingFactor
@@ -2501,8 +2501,8 @@ public struct SpiderAgent: Sendable {
 
     /// Spiders walk in short runs with brief stops. Returns the speed factor for this moment.
     private mutating func strideBurst(dt: Double, species: SpiderSpecies) -> Double {
-        // Ink Minimal glides.
-        guard species != .inkMinimal else { return 1.0 }
+        // Tarantulas walk slowly without stopping.
+        guard species != .tarantula else { return 1.0 }
         strideClock += dt
         let period = species == .jumpingSpider ? 0.85 : 1.7
         let pause = species == .jumpingSpider ? 0.34 : 0.22
@@ -2616,12 +2616,8 @@ public struct SpiderAgent: Sendable {
         let targetAngle = dir.angle
         let angleError = abs(Math2D.normalizeAngle(targetAngle - heading))
 
-        let maxTurnRate = species == .inkMinimal ? 7.0 : 9.0
+        let maxTurnRate = species == .tarantula ? 7.0 : 9.0
         turnToward(targetAngle, maxRate: maxTurnRate, dt: dt)
-
-        if species == .inkMinimal && angleError > 0.9 && rippleCooldown <= 0 {
-            spawnInkRipple(reduceMotion: reduceMotion)
-        }
 
         // Slow down for sharp turns and near the target.
         let alignFactor = Math2D.clamp(1.0 - (angleError / 1.65), min: 0.25, max: 1.0)
@@ -2638,29 +2634,23 @@ public struct SpiderAgent: Sendable {
         return position.distance(to: target)
     }
 
-    private mutating func spawnInkRipple(reduceMotion: Bool = false) {
+    /// A startled tarantula kicks a cloud of hairs off its abdomen.
+    private mutating func spawnHairPuff(reduceMotion: Bool = false) {
         guard !reduceMotion else { return }
-        rippleCooldown = 0.55
-        if inkRipples.count < 6 {
-            let isSeal = (variantIndex == 1)
-            inkRipples.append(InkRipple(
-                position: position,
-                radius: 5,
-                maxRadius: isSeal ? 28 : 24,
-                life: isSeal ? 1.0 : 0.85,
-                maxLife: isSeal ? 1.0 : 0.85
-            ))
+        puffCooldown = 0.55
+        if hairPuffs.count < 6 {
+            hairPuffs.append(HairPuff(position: position, radius: 5, maxRadius: 30, life: 1.0, maxLife: 1.0))
         }
     }
 
-    private mutating func stepInkRipples(dt: Double) {
-        for i in (0..<inkRipples.count).reversed() {
-            inkRipples[i].life -= dt
-            if inkRipples[i].life <= 0 {
-                inkRipples.remove(at: i)
+    private mutating func stepHairPuffs(dt: Double) {
+        for i in (0..<hairPuffs.count).reversed() {
+            hairPuffs[i].life -= dt
+            if hairPuffs[i].life <= 0 {
+                hairPuffs.remove(at: i)
             } else {
-                let p = 1.0 - (inkRipples[i].life / inkRipples[i].maxLife)
-                inkRipples[i].radius = Math2D.lerp(5, inkRipples[i].maxRadius, t: p)
+                let p = 1.0 - (hairPuffs[i].life / hairPuffs[i].maxLife)
+                hairPuffs[i].radius = Math2D.lerp(5, hairPuffs[i].maxRadius, t: p)
             }
         }
     }
@@ -2708,15 +2698,6 @@ public struct SpiderAgent: Sendable {
         dt: Double,
         reduceMotion: Bool
     ) {
-        // Ink Minimal -> Indigo Mist (variant 2): dissolves into translucent mist when cursor approaches.
-        if species == .inkMinimal && variantIndex == 2 {
-            let nearCursor = cursor.distance(to: position) < 145
-            let target: Double = nearCursor ? (reduceMotion ? 0.36 : 0.24) : 1.0
-            let rate = nearCursor ? 4.0 : 2.6
-            cloakAlpha = Math2D.lerp(cloakAlpha, target, t: min(1.0, dt * rate))
-            return
-        }
-
         // Cyber Stealth Bot -> Carbon Crimson (variant 0): optical cloak while stalking or hunting at range.
         if species == .mossback && variantIndex == 0 {
             var shouldCloak = false

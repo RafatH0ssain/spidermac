@@ -623,28 +623,20 @@ extension SpiderRenderer {
         ctx.fillEllipse(in: CGRect(x: pt.x - 3.0, y: pt.y - 3.0, width: 6.0, height: 6.0))
     }
 
-    static func drawInkRipples(agent: SpiderAgent, in ctx: CGContext) {
-        guard !agent.inkRipples.isEmpty else { return }
-        for ripple in agent.inkRipples {
-            let alpha = CGFloat(Math2D.clamp(ripple.life / ripple.maxLife, min: 0, max: 1))
-            let r = CGFloat(ripple.radius)
-            let base: CGColor
-            switch agent.variantIndex {
-            case 1: // Sumi Black
-                base = CGColor(srgbRed: 0.05, green: 0.05, blue: 0.07, alpha: 1.0)
-            case 2: // Gold Ink
-                base = CGColor(srgbRed: 0.88, green: 0.72, blue: 0.34, alpha: 1.0)
-            default: // White Mist
-                base = CGColor(srgbRed: 0.92, green: 0.93, blue: 0.96, alpha: 1.0)
+    static func drawHairPuffs(agent: SpiderAgent, in ctx: CGContext) {
+        let color = tarantulaLook(agent.variantIndex).bellyHair
+        for puff in agent.hairPuffs {
+            let hairs = CGMutablePath()
+            for i in 0..<26 {
+                let angle = CGFloat(i) / 26 * 2 * .pi + hairNoise(i), r = CGFloat(puff.radius) * (0.45 + hairNoise(i + 40) * 0.6), tilt = angle + (hairNoise(i + 80) - 0.5) * 2
+                let x = CGFloat(puff.position.x) + cos(angle) * r, y = CGFloat(puff.position.y) + sin(angle) * r
+                hairs.move(to: CGPoint(x: x, y: y))
+                hairs.addLine(to: CGPoint(x: x + cos(tilt) * 3.2, y: y + sin(tilt) * 3.2))
             }
-            // Outer soft wash ring + inner fine ink ring
-            ctx.setStrokeColor(base.copy(alpha: alpha * 0.28) ?? base)
-            ctx.setLineWidth(1.9)
-            ctx.strokeEllipse(in: CGRect(x: ripple.position.x - r, y: ripple.position.y - r, width: r * 2, height: r * 2))
-            ctx.setStrokeColor(base.copy(alpha: alpha * 0.56) ?? base)
-            ctx.setLineWidth(0.75)
-            let ir = r * 0.78
-            ctx.strokeEllipse(in: CGRect(x: ripple.position.x - ir, y: ripple.position.y - ir, width: ir * 2, height: ir * 2))
+            ctx.setStrokeColor(color.cg(CGFloat(Math2D.clamp(puff.life / puff.maxLife, min: 0, max: 1)) * 0.8))
+            ctx.setLineWidth(0.6)
+            ctx.addPath(hairs)
+            ctx.strokePath()
         }
     }
 

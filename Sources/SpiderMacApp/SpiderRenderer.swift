@@ -112,12 +112,12 @@ enum SpiderRenderer {
         if sim.hasSpiders {
             if isLowRes {
                 drawLowResVenom(agent: sim.spider, scale: sim.settings.sizeScale, in: ctx)
-                drawLowResInkRipples(agent: sim.spider, in: ctx)
+                drawLowResHairPuffs(agent: sim.spider, in: ctx)
                 drawLowResEnderParticles(agent: sim.spider, in: ctx)
                 drawLowResIsotopeMotes(agent: sim.spider, custom: primaryCustom, in: ctx)
             } else {
                 drawVenom(agent: sim.spider, scale: sim.settings.sizeScale, in: ctx)
-                drawInkRipples(agent: sim.spider, in: ctx)
+                drawHairPuffs(agent: sim.spider, in: ctx)
                 drawEnderParticles(agent: sim.spider, in: ctx)
                 drawIsotopeMotes(agent: sim.spider, custom: primaryCustom, in: ctx)
             }
@@ -125,12 +125,12 @@ enum SpiderRenderer {
         for (comp, compCustom) in resolvedCompanions {
             if isLowRes {
                 drawLowResVenom(agent: comp.agent, scale: sim.settings.sizeScale * comp.agent.scaleMultiplier, in: ctx)
-                drawLowResInkRipples(agent: comp.agent, in: ctx)
+                drawLowResHairPuffs(agent: comp.agent, in: ctx)
                 drawLowResEnderParticles(agent: comp.agent, in: ctx)
                 drawLowResIsotopeMotes(agent: comp.agent, custom: compCustom, in: ctx)
             } else {
                 drawVenom(agent: comp.agent, scale: sim.settings.sizeScale * comp.agent.scaleMultiplier, in: ctx)
-                drawInkRipples(agent: comp.agent, in: ctx)
+                drawHairPuffs(agent: comp.agent, in: ctx)
                 drawEnderParticles(agent: comp.agent, in: ctx)
                 drawIsotopeMotes(agent: comp.agent, custom: compCustom, in: ctx)
             }

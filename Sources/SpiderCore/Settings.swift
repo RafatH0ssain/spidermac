@@ -3,7 +3,7 @@ import Foundation
 public enum SpiderSpecies: String, CaseIterable, Identifiable, Codable, Sendable {
     case orbWeaver = "orb_weaver"
     case jumpingSpider = "jumping_spider"
-    case inkMinimal = "ink_minimal"
+    case tarantula = "ink_minimal" // The spider it replaced. Saved settings still use this name.
     case radioactiveOrigin = "radioactive_origin"
     case suitSpider = "suit_spider"
     case mossback = "mossback"
@@ -14,7 +14,7 @@ public enum SpiderSpecies: String, CaseIterable, Identifiable, Codable, Sendable
         switch self {
         case .orbWeaver: return "Black Widow"
         case .jumpingSpider: return "Jumping Spider"
-        case .inkMinimal: return "Ink Spider"
+        case .tarantula: return "Tarantula"
         case .radioactiveOrigin: return "Bioluminescent"
         case .suitSpider: return "Origami Spider"
         case .mossback: return "Robot Spider"
@@ -25,7 +25,7 @@ public enum SpiderSpecies: String, CaseIterable, Identifiable, Codable, Sendable
         switch self {
         case .orbWeaver: return "Crimson Widow • shakes web & caches prey"
         case .jumpingSpider: return "Bold Velvet • roams, tilts head & hops"
-        case .inkMinimal: return "Smoked Ink • glides, stamps & dissolves"
+        case .tarantula: return "Red Knee • slow, fuzzy & kicks hairs"
         case .radioactiveOrigin: return "Abyssal Glass • glows, lures & shimmers"
         case .suitSpider: return "Folded Kami • zips, folds & glides"
         case .mossback: return "Micro-Drone • cloaks, spits & warps"
@@ -36,7 +36,7 @@ public enum SpiderSpecies: String, CaseIterable, Identifiable, Codable, Sendable
         switch self {
         case .orbWeaver: return "Crimson Widow"
         case .jumpingSpider: return "Bold Velvet"
-        case .inkMinimal: return "White Mist"
+        case .tarantula: return "Red Knee"
         case .radioactiveOrigin: return "Deep Meridian"
         case .suitSpider: return "Vermilion Fold"
         case .mossback: return "Carbon Crimson"
@@ -46,7 +46,7 @@ public enum SpiderSpecies: String, CaseIterable, Identifiable, Codable, Sendable
     public var isProSpecies: Bool {
         switch self {
         case .orbWeaver, .jumpingSpider: return false
-        case .inkMinimal, .radioactiveOrigin, .suitSpider, .mossback: return true
+        case .tarantula, .radioactiveOrigin, .suitSpider, .mossback: return true
         }
     }
 
@@ -94,16 +94,16 @@ public enum SpiderSpecies: String, CaseIterable, Identifiable, Codable, Sendable
                 canWebZip: false,
                 canRappel: false
             )
-        case .inkMinimal:
+        case .tarantula:
             return SpeciesProfile(
-                bodyRadius: 6.2,
-                abdomenLength: 13.0,
-                abdomenWidth: 9.4,
-                legScale: 1.06,
+                bodyRadius: 8.4,
+                abdomenLength: 15.5,
+                abdomenWidth: 13.6,
+                legScale: 0.98,
                 spokeCount: 9,
                 ringCount: 9,
                 webRadius: 210,
-                walkSpeed: 96,
+                walkSpeed: 84,
                 sprintSpeed: 210,
                 curiosityBias: 0.45,
                 shynessBias: 0.40,
@@ -295,6 +295,8 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
     public var activeRoster: [SpiderSlot]
     public var homeCorner: HomeCorner
     public var territorySpan: TerritorySpan
+    /// 0 is the main display.
+    public var displayIndex: Int
     public var sizeScale: Double
     public var webOpacity: Double
     public var curiosity: Double
@@ -326,6 +328,7 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
         activeRoster: [SpiderSlot]? = nil,
         homeCorner: HomeCorner = .topRight,
         territorySpan: TerritorySpan = .corner,
+        displayIndex: Int = 0,
         sizeScale: Double = 1.0,
         webOpacity: Double = 0.72,
         curiosity: Double = 0.65,
@@ -363,6 +366,7 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
         }
         self.homeCorner = homeCorner
         self.territorySpan = territorySpan
+        self.displayIndex = max(0, displayIndex)
         self.sizeScale = Math2D.clamp(sizeScale, min: 0.5, max: 1.5)
         self.webOpacity = Math2D.clamp(webOpacity, min: 0.15, max: 1.0)
         self.curiosity = Math2D.clamp(curiosity, min: 0.0, max: 1.0)
@@ -413,6 +417,7 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
         }
         homeCorner = (try? c.decodeIfPresent(HomeCorner.self, forKey: .homeCorner)) ?? .topRight
         territorySpan = (try? c.decodeIfPresent(TerritorySpan.self, forKey: .territorySpan)) ?? .corner
+        displayIndex = max(0, (try? c.decodeIfPresent(Int.self, forKey: .displayIndex)) ?? 0)
         sizeScale = Math2D.clamp((try? c.decodeIfPresent(Double.self, forKey: .sizeScale)) ?? 1.0, min: 0.5, max: 1.5)
         webOpacity = Math2D.clamp((try? c.decodeIfPresent(Double.self, forKey: .webOpacity)) ?? 0.72, min: 0.15, max: 1.0)
         curiosity = Math2D.clamp((try? c.decodeIfPresent(Double.self, forKey: .curiosity)) ?? 0.65, min: 0.0, max: 1.0)
@@ -445,6 +450,7 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
             activeRoster: sec.activeRoster,
             homeCorner: sec.homeCorner,
             territorySpan: sec.territorySpan == .allMonitors ? .corner : sec.territorySpan,
+            displayIndex: sec.displayIndex,
             sizeScale: sizeScale,
             webOpacity: webOpacity,
             curiosity: curiosity,

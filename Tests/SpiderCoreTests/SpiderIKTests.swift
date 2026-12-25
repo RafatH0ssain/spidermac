@@ -50,7 +50,7 @@ final class SpiderIKTests: XCTestCase {
     func testStraightWalkFeetStayWithinSpeciesReachAtWalkAndSprintSpeeds() {
         let reachBases: [SpiderSpecies: [Double]] = [
             .orbWeaver: [37, 33, 33, 38], .jumpingSpider: [27, 24, 24, 28],
-            .inkMinimal: [37, 33, 33, 38], .radioactiveOrigin: [37, 33, 33, 38],
+            .tarantula: [37, 33, 33, 38], .radioactiveOrigin: [37, 33, 33, 38],
             .suitSpider: [37, 33, 33, 38], .mossback: [29, 26, 26, 30]
         ]
         for species in SpiderSpecies.allCases {

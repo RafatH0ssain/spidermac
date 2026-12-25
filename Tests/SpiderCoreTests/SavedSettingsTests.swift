@@ -10,7 +10,7 @@ final class SavedSettingsTests: XCTestCase {
         silkTint: .dewdrop,
         stayWhereDropped: true,
         secondaryColony: SecondaryColonyConfig(
-            activeRoster: [.builtIn(.inkMinimal)], homeCorner: .bottomRight, territorySpan: .fullTop, displayIndex: 1, silkTint: .cobweb
+            activeRoster: [.builtIn(.tarantula)], homeCorner: .bottomRight, territorySpan: .fullTop, displayIndex: 1, silkTint: .cobweb
         )
     )
 
@@ -85,7 +85,7 @@ final class SavedSettingsTests: XCTestCase {
 
     @MainActor func testTryingAllDisplaysKeepsTheSecondColony() {
         var settings = SpiderSettings()
-        settings.secondaryColony = SecondaryColonyConfig(activeRoster: [.builtIn(.mossback), .builtIn(.inkMinimal)], homeCorner: .bottomLeft, silkTint: .gossamer)
+        settings.secondaryColony = SecondaryColonyConfig(activeRoster: [.builtIn(.mossback), .builtIn(.tarantula)], homeCorner: .bottomLeft, silkTint: .gossamer)
         let viewModel = SpiderAppViewModel(settings: settings, stats: SpiderStats(), monitorCount: 2, isPro: true)
         viewModel.setActiveTerritorySpan(.allMonitors)
         XCTAssertNil(viewModel.settings.secondaryColony)

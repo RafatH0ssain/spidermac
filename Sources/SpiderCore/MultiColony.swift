@@ -78,6 +78,7 @@ public enum ColonyRules {
     /// Valid territory spans for Colony 2 given Colony 1's span and Colony 2's assigned display.
     public static func allowedSpansForSecondary(
         primarySpan: TerritorySpan,
+        primaryDisplayIndex: Int = 0,
         secondaryDisplayIndex: Int,
         monitorCount: Int
     ) -> [TerritorySpan] {
@@ -86,7 +87,7 @@ public enum ColonyRules {
         }
         let screens = max(1, monitorCount)
         let clampedDisplay = min(max(0, secondaryDisplayIndex), screens - 1)
-        if clampedDisplay == 0 {
+        if clampedDisplay == min(max(0, primaryDisplayIndex), screens - 1) {
             if primarySpan == .fullTop {
                 return []
             }
@@ -106,6 +107,7 @@ public enum ColonyRules {
     public static func territoriesConflict(
         primarySpan: TerritorySpan,
         primaryCorner: HomeCorner,
+        primaryDisplayIndex: Int = 0,
         secondarySpan: TerritorySpan,
         secondaryCorner: HomeCorner,
         secondaryDisplayIndex: Int,
@@ -117,7 +119,7 @@ public enum ColonyRules {
         let screens = max(1, monitorCount)
         let secDisplay = min(max(0, secondaryDisplayIndex), screens - 1)
         // Different displays never conflict.
-        if secDisplay != 0 {
+        if secDisplay != min(max(0, primaryDisplayIndex), screens - 1) {
             return false
         }
         // On the same display, Full Top occupies the entire display and forbids a second colony on it.
@@ -144,12 +146,13 @@ public enum ColonyRules {
     /// Valid corners for Colony 2 given Colony 1's corner and Colony 2's display.
     public static func allowedCornersForSecondary(
         primaryCorner: HomeCorner,
+        primaryDisplayIndex: Int = 0,
         secondaryDisplayIndex: Int,
         monitorCount: Int
     ) -> [HomeCorner] {
         let screens = max(1, monitorCount)
         let secDisplay = min(max(0, secondaryDisplayIndex), screens - 1)
-        if secDisplay != 0 {
+        if secDisplay != min(max(0, primaryDisplayIndex), screens - 1) {
             return HomeCorner.allCases
         }
         return HomeCorner.allCases.filter { $0 != primaryCorner }
@@ -164,13 +167,14 @@ public enum ColonyRules {
             return nil
         }
         let screens = max(1, monitorCount)
+        let primaryDisplay = min(max(0, primary.displayIndex), screens - 1)
         let displayIdx: Int
         let corner: HomeCorner
         if primary.territorySpan == .fullTop && screens >= 2 {
-            displayIdx = 1
+            displayIdx = primaryDisplay == 0 ? 1 : 0
             corner = primary.homeCorner
         } else {
-            displayIdx = 0
+            displayIdx = primaryDisplay
             corner = oppositeCorner(of: primary.homeCorner)
         }
         let primarySpecies = primary.activeRoster.first?.resolvedSpecies(in: primary.customSpiders) ?? primary.species
@@ -204,8 +208,9 @@ public enum ColonyRules {
         }
         settings.spiderCount = settings.activeRoster.count
 
-        guard var sec = settings.secondaryColony else { return }
         let screens = max(1, monitorCount)
+        settings.displayIndex = min(max(0, settings.displayIndex), screens - 1)
+        guard var sec = settings.secondaryColony else { return }
 
         // 1. Check whether a second colony is allowed at all.
         guard canAddSecondColony(primarySpan: settings.territorySpan, monitorCount: screens) else {
@@ -216,11 +221,11 @@ public enum ColonyRules {
         // 2. Clamp display index to connected monitors.
         sec.displayIndex = min(max(0, sec.displayIndex), screens - 1)
 
-        // 3. If primary owns Full Top on Display 0, Colony 2 must live on Display 1+.
+        // 3. A Full web leaves no room on its display, so Colony 2 must live on another one.
         if settings.territorySpan == .fullTop {
             if screens >= 2 {
-                if sec.displayIndex == 0 {
-                    sec.displayIndex = 1
+                if sec.displayIndex == settings.displayIndex {
+                    sec.displayIndex = settings.displayIndex == 0 ? 1 : 0
                 }
             } else {
                 settings.secondaryColony = nil
@@ -231,6 +236,7 @@ public enum ColonyRules {
         // 4. Clamp secondary span to allowed values.
         let allowedSpans = allowedSpansForSecondary(
             primarySpan: settings.territorySpan,
+            primaryDisplayIndex: settings.displayIndex,
             secondaryDisplayIndex: sec.displayIndex,
             monitorCount: screens
         )
@@ -243,8 +249,8 @@ public enum ColonyRules {
             }
         }
 
-        // 5. Ensure non-conflicting corner when sharing Display 0.
-        if sec.displayIndex == 0 && sec.homeCorner == settings.homeCorner {
+        // 5. Ensure non-conflicting corner when sharing a display.
+        if sec.displayIndex == settings.displayIndex && sec.homeCorner == settings.homeCorner {
             sec.homeCorner = oppositeCorner(of: settings.homeCorner)
         }
 

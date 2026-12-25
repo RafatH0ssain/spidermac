@@ -23,6 +23,7 @@ extension SpiderSettings {
             result.spiderCount = spiderCount
         }
         if after.territorySpan == before.territorySpan { result.territorySpan = territorySpan }
+        if after.displayIndex == before.displayIndex { result.displayIndex = displayIndex }
         if after.silkTint == before.silkTint { result.silkTint = silkTint }
         if after.curiosity == before.curiosity { result.curiosity = curiosity }
         if after.stayWhereDropped == before.stayWhereDropped { result.stayWhereDropped = stayWhereDropped }
@@ -70,7 +71,7 @@ public struct DropRecord: Codable, Equatable, Sendable {
     }
 
     private static func layout(of colony: Int, in settings: SpiderSettings) -> (corner: HomeCorner, span: TerritorySpan, displayIndex: Int)? {
-        guard colony == 1 else { return (settings.homeCorner, settings.territorySpan, 0) }
+        guard colony == 1 else { return (settings.homeCorner, settings.territorySpan, settings.displayIndex) }
         return settings.secondaryColony.map { ($0.homeCorner, $0.territorySpan, $0.displayIndex) }
     }
 }

@@ -484,61 +484,6 @@ extension SpiderRenderer {
         ctx.restoreGState()
     }
 
-    // MARK: - 3. Ink Spider V2 — M4 Smoked Ink Wash (White Mist / Sumi Black / Gold Ink)
-
-    static func drawInkMinimalBody(
-        in ctx: CGContext,
-        s: CGFloat,
-        breath: CGFloat,
-        isDarkMode: Bool,
-        abdomenLag: CGFloat,
-        variant: Int = 0
-    ) {
-        let wash: BodyRGB
-        let bodyAlpha: CGFloat
-        let rim: BodyRGB?
-        switch variant {
-        case 1: // Sumi Black
-            wash = BodyRGB(r: 0.04, g: 0.04, b: 0.05)
-            bodyAlpha = 0.88
-            rim = isDarkMode ? BodyRGB(r: 0.34, g: 0.36, b: 0.40) : nil
-        case 2: // Gold Ink
-            wash = BodyRGB(r: 0.88, g: 0.72, b: 0.34)
-            bodyAlpha = 0.82
-            rim = BodyRGB(r: 1.0, g: 0.92, b: 0.64)
-        default: // White Mist
-            wash = BodyRGB(r: 0.92, g: 0.93, b: 0.95)
-            bodyAlpha = 0.82
-            rim = isDarkMode ? nil : BodyRGB(r: 0.55, g: 0.58, b: 0.62)
-        }
-
-        ctx.saveGState()
-        ctx.translateBy(x: -3.0 * s, y: 0)
-        ctx.rotate(by: abdomenLag)
-        ctx.translateBy(x: 3.0 * s, y: 0)
-
-        let abd = pearAbdomenPath(s: s, breath: breath, rx: 6.0, len: 16.5)
-        ctx.setFillColor(wash.cg(bodyAlpha))
-        ctx.addPath(abd)
-        ctx.fillPath()
-        if let rim {
-            ctx.setStrokeColor(rim.cg(0.34))
-            ctx.setLineWidth(0.50 * s)
-            ctx.addPath(abd)
-            ctx.strokePath()
-        }
-        ctx.restoreGState()
-
-        let ceph = CGRect(x: -2.8 * s, y: -3.5 * s, width: 8.0 * s, height: 7.0 * s)
-        ctx.setFillColor(wash.cg(min(0.92, bodyAlpha + 0.08)))
-        ctx.fillEllipse(in: ceph)
-        if let rim {
-            ctx.setStrokeColor(rim.cg(0.34))
-            ctx.setLineWidth(0.50 * s)
-            ctx.strokeEllipse(in: ceph)
-        }
-    }
-
     // MARK: - 4. Bioluminescent (B-A Deep Meridian / B-C Coral Jelly / B-F Sunset Comb)
 
     static func drawBioluminescentBody(
