@@ -1236,8 +1236,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             MainActor.assumeIsolated {
                 Self.rememberFrontApp()
                 guard let self else { return }
-                // A popover that never got the keyboard does not notice the user leaving.
-                if !NSApp.isActive { self.popover?.close() }
+                // A popover that never got the keyboard does not notice the user leaving. This also runs when
+                // SpiderMac itself comes forward, a moment before NSApp.isActive says so.
+                if NSWorkspace.shared.frontmostApplication != .current { self.popover?.close() }
                 self.updateAutoHide()
                 self.syncWindowEdgeTethers()
             }
