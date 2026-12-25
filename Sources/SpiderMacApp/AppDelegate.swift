@@ -117,6 +117,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private let keepHerAnsweredKey = "spidermac.keepHerAnswered"
     private let ratingAskedKey = "spidermac.ratingAsked"
     private let note = SpiderNote()
+    private let showOffController = ShowOffWindowController()
 
     /// Dropped webs by colony index.
     private var dropRecords: [Int: DropRecord] = [:] {
@@ -240,7 +241,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     }
 
     private var isAnyWindowOpen: Bool {
-        popover?.isShown == true || controlsWindow?.isVisible == true || studioController?.isVisible == true || upgradeController?.isVisible == true
+        popover?.isShown == true || controlsWindow?.isVisible == true || studioController?.isVisible == true || upgradeController?.isVisible == true || showOffController.isVisible
     }
 
     /// Puts a note beside the first web's spider. Returns false when she is out of sight.
@@ -696,6 +697,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             self.isVisitingFromAnotherApp = false
             self.popover?.close()
             self.studioController?.show()
+            self.controlsWindow?.close()
+        }
+
+        viewModel.onShowSomeone = { [weak self] in
+            guard let self else { return }
+            self.isVisitingFromAnotherApp = false
+            self.popover?.close()
+            self.showOffController.show(self.viewModel.activeRoster, settings: self.viewModel.settings)
             self.controlsWindow?.close()
         }
 
@@ -1517,11 +1526,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         let toggleItem = NSMenuItem(title: toggleTitle, action: #selector(toggleHiddenFromMenu(_:)), keyEquivalent: "")
         toggleItem.target = self
         menu.addItem(toggleItem)
+        if !viewModel.activeRoster.isEmpty {
+            let showItem = NSMenuItem(title: "Show Someone…", action: #selector(showSomeoneFromMenu(_:)), keyEquivalent: "")
+            showItem.target = self
+            menu.addItem(showItem)
+        }
         menu.addItem(.separator())
         let quitItem = NSMenuItem(title: "Quit SpiderMac", action: #selector(quitFromMenu(_:)), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.height + 4), in: button)
+    }
+
+    @objc private func showSomeoneFromMenu(_ sender: AnyObject?) {
+        viewModel.onShowSomeone?()
     }
 
     @objc private func toggleHiddenFromMenu(_ sender: AnyObject?) {

@@ -27,6 +27,7 @@ final class SpiderAppViewModel: ObservableObject {
     /// Counts openings of the controls, so they start on the main page each time.
     @Published var timesOpened = 0
     var onOpenStudio: (() -> Void)?
+    var onShowSomeone: (() -> Void)?
     var onRequestUpgrade: ((ProFeature?) -> Void)?
     /// The locked spider that was clicked last, so the Pro window can open on her.
     var wantedSpider: SpiderSlot?

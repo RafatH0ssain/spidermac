@@ -20,7 +20,7 @@ struct MenuPopoverView: View {
     /// Set by AppDelegate the first time a spider is dragged.
     @AppStorage("spidermac.hasPickedHerUp") private var hasPickedHerUp = false
     private let menuWidth: CGFloat = 324
-    private var menuHeight: CGFloat { hasPickedHerUp ? 414 : 437 }
+    private var menuHeight: CGFloat { hasPickedHerUp ? 452 : 475 }
 
     private var isLowRes: Bool { viewModel.settings.lowResMode }
     private let uiCornerRadius: CGFloat = 10
@@ -73,6 +73,7 @@ struct MenuPopoverView: View {
         VStack(spacing: 10) {
             colonyCard
             quickActionsRow
+            showSomeoneButton
             webCard
             if !hasPickedHerUp {
                 Text("Rest your pointer near her. Hold ⌥ and drag to pick her up.")
@@ -361,6 +362,29 @@ struct MenuPopoverView: View {
             }
             .buttonStyle(.plain)
         }
+    }
+
+    private var showSomeoneButton: some View {
+        Button {
+            viewModel.onShowSomeone?()
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "square.and.arrow.up")
+                    .font(.system(size: 10.5, weight: .medium))
+                Text("Show Someone")
+                    .font(.system(size: 11.5, weight: .medium))
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 28)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color.primary.opacity(0.065))
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(viewModel.activeRoster.isEmpty)
+        .help("Make a short video of your spider to send or post")
     }
 
     private func displayName(_ index: Int) -> String {
