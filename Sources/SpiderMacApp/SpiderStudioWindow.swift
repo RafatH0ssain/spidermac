@@ -926,7 +926,7 @@ private struct SpiderStudioView: View {
         panel.allowedContentTypes = [.png, .jpeg, .webP, .tiff]
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
-        if panel.runModal() == .OK, let url = panel.url {
+        if let url = panel.ask() {
             // Fail closed on file size and safely downsample via CGImageSource to prevent decompression bombs.
             guard let bytes = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize,
                   bytes > 0, bytes <= 20_000_000,
@@ -993,7 +993,7 @@ private struct SpiderStudioView: View {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.json]
         panel.nameFieldStringValue = "\(safeBase.isEmpty ? "spider" : safeBase).json"
-        if panel.runModal() == .OK, let url = panel.url {
+        if let url = panel.ask() {
             do {
                 try json.write(to: url, atomically: true, encoding: .utf8)
                 flashStatus("Exported JSON")
@@ -1028,7 +1028,7 @@ private struct SpiderStudioView: View {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.json]
         panel.allowsMultipleSelection = false
-        if panel.runModal() == .OK, let url = panel.url {
+        if let url = panel.ask() {
             guard let fileSize = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize,
                   fileSize > 0, fileSize <= 2 * 1024 * 1024 else {
                 flashStatus("JSON file is empty or over 2 MB")
@@ -1053,5 +1053,14 @@ private struct SpiderStudioView: View {
                 statusBanner = nil
             }
         }
+    }
+}
+
+private extension NSSavePanel {
+    /// Runs the panel and gives the keyboard back to the window it came from, which AppKit does not always do here.
+    func ask() -> URL? {
+        let window = NSApp.keyWindow ?? NSApp.mainWindow
+        defer { window?.makeKeyAndOrderFront(nil) }
+        return runModal() == .OK ? url : nil
     }
 }

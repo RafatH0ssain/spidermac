@@ -643,6 +643,12 @@ public struct SpiderAgent: Sendable {
         } else {
             gentleHoverTimer = max(0, gentleHoverTimer - dt * 2.0)
         }
+        // The web can wait when somebody comes to see her.
+        if case .weaving = activity, settings.species == .jumpingSpider, greetCooldown <= 0, greetWait > 0.5,
+           cursorSpeed < 75, effectiveCuriosity > 0.45, bounds.contains(cursor), distToCursor < 190 {
+            activity = .stalking(target: cursor, hopCooldown: 0.7)
+            idleTimer = 0
+        }
 
         // Keep spiders from piling up without creating a head-on brick wall.
         if case .weaving = activity {} else { weavingEndpoints = nil }

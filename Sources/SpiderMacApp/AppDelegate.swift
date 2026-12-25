@@ -118,6 +118,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private let ratingAskedKey = "spidermac.ratingAsked"
     private let note = SpiderNote()
     private let showOffController = ShowOffWindowController()
+    private var isIntroductionDue = false
 
     /// Dropped webs by colony index.
     private var dropRecords: [Int: DropRecord] = [:] {
@@ -190,7 +191,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         updateScreenShareTimer()
 
         if !UserDefaults.standard.bool(forKey: hasLaunchedKey) {
-            UserDefaults.standard.set(true, forKey: hasLaunchedKey)
             primaryColony.simulation.bugs.livelyTimeLeft = 240
             primaryColony.simulation.makeEntrance()
             updateTimerCadence()
@@ -207,7 +207,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     // MARK: - Notes
 
     private func introduceHer() {
-        guard popover?.isShown != true, controlsWindow?.isVisible != true else { return }
+        isIntroductionDue = false
+        guard popover?.isShown != true, controlsWindow?.isVisible != true else {
+            UserDefaults.standard.set(true, forKey: hasLaunchedKey)
+            return
+        }
         let openControls = { [weak self] in
             guard let self else { return }
             if let button = self.statusItem?.button, self.menuBarIconIsOnScreen(button) {
@@ -224,7 +228,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             .init(title: "Show Controls", isMain: true, action: openControls),
             .init(title: "OK", action: {})
         ], for: 300)
-        if !shown { openControls() }
+        // Out of sight, for example under a fullscreen app. It comes once she can be seen, or at the next launch.
+        isIntroductionDue = !shown
+        if shown { UserDefaults.standard.set(true, forKey: hasLaunchedKey) }
     }
 
     /// Asks once whether to open at login, while somebody is there to see it.
@@ -1910,6 +1916,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         if isHiddenEverywhere { cancelAllActiveDrags() }
         for colony in allColonies { updateVisibility(of: colony) }
         if isHiddenEverywhere || coveredDisplays.contains(where: { $0.contains(note.middle) }) { note.close() }
+        if isIntroductionDue, primaryColony.map(isShown) == true {
+            isIntroductionDue = false
+            // She only walks in now.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4.5) { [weak self] in self?.introduceHer() }
+        }
     }
 
     private func updateVisibility(of colony: ColonyInstance) {

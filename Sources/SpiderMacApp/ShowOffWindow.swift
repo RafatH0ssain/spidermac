@@ -53,6 +53,7 @@ struct ShowOffView: View {
     @State private var progress: Double?
     @State private var problem: String?
     @State private var work: Task<Void, Never>?
+    @FocusState private var isNaming: Bool
 
     private var ownName: String { ShowOffScene.name(of: spiders[chosen], in: settings) }
     private var shownName: String {
@@ -98,6 +99,11 @@ struct ShowOffView: View {
 
             TextField("Her name", text: $name, prompt: Text(ownName))
                 .textFieldStyle(.roundedBorder)
+                .focused($isNaming)
+                .onAppear {
+                    // Opened from the icon's right-click menu, the window gets the keyboard a moment later.
+                    DispatchQueue.main.async { isNaming = true }
+                }
                 .onChange(of: name) { _, new in
                     if new.count > 24 { name = String(new.prefix(24)) }
                 }
@@ -130,11 +136,15 @@ struct ShowOffView: View {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.mpeg4Movie]
         panel.nameFieldStringValue = fileName
-        guard panel.runModal() == .OK, let target = panel.url else { return }
-        render { made in
-            // Made elsewhere first, so a clip that fails cannot damage a file that was already there.
-            try Data(contentsOf: made).write(to: target, options: .atomic)
-            NSWorkspace.shared.activateFileViewerSelecting([target])
+        guard let window = NSApp.keyWindow else { return }
+        // A sheet hands the keyboard back to its window. A panel of its own leaves nobody with it.
+        panel.beginSheetModal(for: window) { answer in
+            guard answer == .OK, let target = panel.url else { return }
+            render { made in
+                // Made elsewhere first, so a clip that fails cannot damage a file that was already there.
+                try Data(contentsOf: made).write(to: target, options: .atomic)
+                NSWorkspace.shared.activateFileViewerSelecting([target])
+            }
         }
     }
 
