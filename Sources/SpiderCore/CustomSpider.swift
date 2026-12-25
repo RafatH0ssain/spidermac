@@ -247,13 +247,13 @@ public struct CustomSpiderPreset: Equatable, Identifiable, Codable, Sendable {
         ),
         // Tarantula (Pro): Classic = Red Knee
         CustomSpiderPreset(
-            id: CustomSpiderPreset.goldenTarantulaID,
-            name: "Golden Curl",
+            id: CustomSpiderPreset.skeletonTarantulaID,
+            name: "Skeleton",
             behaviorSpecies: .tarantula,
-            bodyColor: RGBColor(r: 0.42, g: 0.27, b: 0.13),
-            abdomenColor: RGBColor(r: 0.36, g: 0.21, b: 0.1),
-            legColor: RGBColor(r: 0.34, g: 0.21, b: 0.11),
-            accentColor: RGBColor(r: 0.96, g: 0.76, b: 0.42),
+            bodyColor: RGBColor(r: 0.16, g: 0.15, b: 0.14),
+            abdomenColor: RGBColor(r: 0.11, g: 0.10, b: 0.10),
+            legColor: RGBColor(r: 0.13, g: 0.12, b: 0.11),
+            accentColor: RGBColor(r: 0.94, g: 0.89, b: 0.80),
             eyeColor: RGBColor(r: 0.03, g: 0.03, b: 0.04),
             marking: .none,
             legSilhouette: .stocky
@@ -351,7 +351,7 @@ public struct CustomSpiderPreset: Equatable, Identifiable, Codable, Sendable {
     public static let silverFrostOrbID = UUID(uuidString: "10000000-0000-0000-0000-000000000102")!
     public static let regalPeachJumpID = UUID(uuidString: "10000000-0000-0000-0000-000000000201")!
     public static let zebraJumpID = UUID(uuidString: "10000000-0000-0000-0000-000000000202")!
-    public static let goldenTarantulaID = UUID(uuidString: "10000000-0000-0000-0000-000000000301")!
+    public static let skeletonTarantulaID = UUID(uuidString: "10000000-0000-0000-0000-000000000301")!
     public static let pinkToeTarantulaID = UUID(uuidString: "10000000-0000-0000-0000-000000000302")!
     public static let abyssalMintBioID = UUID(uuidString: "10000000-0000-0000-0000-000000000401")!
     public static let ultravioletBioID = UUID(uuidString: "10000000-0000-0000-0000-000000000402")!
@@ -370,7 +370,7 @@ public struct CustomSpiderPreset: Equatable, Identifiable, Codable, Sendable {
     public static func curatedVariantIndex(for preset: CustomSpiderPreset?) -> Int? {
         guard let id = preset?.id else { return 0 }
         switch id {
-        case crimsonGardenOrbID, regalPeachJumpID, goldenTarantulaID, abyssalMintBioID, sumiMidnightOrigamiID, venomCyberBotID:
+        case crimsonGardenOrbID, regalPeachJumpID, skeletonTarantulaID, abyssalMintBioID, sumiMidnightOrigamiID, venomCyberBotID:
             return 1
         case silverFrostOrbID, zebraJumpID, pinkToeTarantulaID, ultravioletBioID, gildedCraneOrigamiID, phantomWarpBotID:
             return 2

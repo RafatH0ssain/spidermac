@@ -9,12 +9,12 @@ extension SpiderRenderer {
 
     static func tarantulaLook(_ variant: Int) -> TarantulaLook {
         switch variant {
-        case 1: // Golden Curl
+        case 1: // Skeleton
             return TarantulaLook(
-                shell: BodyRGB(r: 0.44, g: 0.28, b: 0.14), shellRim: BodyRGB(r: 0.98, g: 0.80, b: 0.48),
-                belly: BodyRGB(r: 0.36, g: 0.21, b: 0.10), bellyHair: BodyRGB(r: 0.98, g: 0.74, b: 0.38),
-                leg: BodyRGB(r: 0.34, g: 0.21, b: 0.11), legHair: BodyRGB(r: 0.96, g: 0.74, b: 0.42),
-                band: BodyRGB(r: 0.50, g: 0.32, b: 0.16), toe: BodyRGB(r: 0.24, g: 0.14, b: 0.07))
+                shell: BodyRGB(r: 0.16, g: 0.15, b: 0.14), shellRim: BodyRGB(r: 0.95, g: 0.90, b: 0.81),
+                belly: BodyRGB(r: 0.11, g: 0.10, b: 0.10), bellyHair: BodyRGB(r: 0.79, g: 0.73, b: 0.64),
+                leg: BodyRGB(r: 0.13, g: 0.12, b: 0.11), legHair: BodyRGB(r: 0.73, g: 0.68, b: 0.60),
+                band: BodyRGB(r: 0.94, g: 0.89, b: 0.80), toe: BodyRGB(r: 0.17, g: 0.16, b: 0.15))
         case 2: // Pink Toe
             return TarantulaLook(
                 shell: BodyRGB(r: 0.24, g: 0.22, b: 0.27), shellRim: BodyRGB(r: 0.62, g: 0.56, b: 0.66),

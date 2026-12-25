@@ -543,10 +543,10 @@ extension SpiderRenderer {
     /// Dark spiders would sink into a dark wallpaper.
     private static func needsEdgeLight(_ species: SpiderSpecies, variant: Int) -> Bool {
         switch species {
-        case .orbWeaver: return true
+        case .orbWeaver, .tarantula: return true
         case .jumpingSpider: return variant == 0
         case .suitSpider: return variant == 1
-        case .tarantula, .mossback: return variant != 1
+        case .mossback: return variant != 1
         case .radioactiveOrigin: return variant == 2
         }
     }
