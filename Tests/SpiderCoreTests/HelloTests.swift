@@ -3,7 +3,7 @@ import XCTest
 
 /// The wave is what people download her for, so it has to be easy to get.
 final class HelloTests: XCTestCase {
-    private let fps = 36.0, far = Vec2(x: 20, y: 20)
+    private let fps = 36.0, far = Vec2(x: 20, y: 20), nobody = Vec2(x: -900, y: -900)
 
     private func world(_ settings: SpiderSettings = .firstRun) -> WorldSimulation {
         WorldSimulation(bounds: Rect2(x: 0, y: 0, width: 400, height: 400), settings: settings)
@@ -95,16 +95,16 @@ final class HelloTests: XCTestCase {
     func testJumpingSpidersWaveOnTheirOwnNowAndThen() {
         var settings = SpiderSettings.firstRun; settings.ambientBugsEnabled = false
         var sim = world(settings)
-        let count = waves(&sim, seconds: 900) { _ in far }
+        let count = waves(&sim, seconds: 900) { _ in nobody }
         XCTAssertGreaterThanOrEqual(count, 2); XCTAssertLessThanOrEqual(count, 7)
         var widow = world(SpiderSettings(activeRoster: [.builtIn(.orbWeaver)], ambientBugsEnabled: false))
-        XCTAssertEqual(waves(&widow, seconds: 300) { _ in far }, 0)
+        XCTAssertEqual(waves(&widow, seconds: 300) { _ in nobody }, 0)
     }
 
     func testReduceMotionStopsHerWavingOnHerOwn() {
         var settings = SpiderSettings.firstRun; settings.ambientBugsEnabled = false
         var sim = world(settings); sim.reduceMotion = true
-        XCTAssertEqual(waves(&sim, seconds: 500) { _ in far }, 0)
+        XCTAssertEqual(waves(&sim, seconds: 500) { _ in nobody }, 0)
     }
 
     func testTheFirstThingSheDoesIsWalkOutAndWave() {
