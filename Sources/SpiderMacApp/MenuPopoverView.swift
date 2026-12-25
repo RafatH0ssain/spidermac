@@ -1049,7 +1049,7 @@ struct MenuPopoverView: View {
                     get: { viewModel.settings.trackpadGesturesEnabled },
                     set: { v in viewModel.update { $0.trackpadGesturesEnabled = v } }
                 ))
-                .help("2-finger drag on a spider, or hold ⌥/⌘ + pinch to resize / twist to spin")
+                .help("Slide two fingers on a spider to drag her. Hold ⌥ or ⌘ and slide up or down to resize, sideways to turn her.")
                 alignedToggle("Trackpad Haptics", isOn: Binding(
                     get: { viewModel.settings.hapticsEnabled },
                     set: { v in viewModel.update { $0.hapticsEnabled = v } }
@@ -1140,7 +1140,9 @@ struct MenuPopoverView: View {
                 shortcutRow(key: "⌥⌘S", desc: "Hide or show spiders", hotkey: "⌥⌘S")
                 shortcutRow(key: "⌥⌘B", desc: "Drop a bug", hotkey: "⌥⌘B")
                 shortcutRow(key: "⌃ hold", desc: "Lure spiders to cursor")
-                shortcutRow(key: "2 fingers", desc: "Drag, pinch, or twist")
+                shortcutRow(key: "2 fingers", desc: "Drag a spider")
+                shortcutRow(key: "⌥ ↕", desc: "Two fingers, resize")
+                shortcutRow(key: "⌥ ↔", desc: "Two fingers, turn her")
             }
             Divider()
             alignedToggle("Use ⌥⌘S and ⌥⌘B", isOn: Binding(

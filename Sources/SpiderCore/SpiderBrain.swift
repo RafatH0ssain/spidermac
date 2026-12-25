@@ -386,7 +386,7 @@ public struct SpiderAgent: Sendable {
         quirkCooldown = 12.0
     }
 
-    /// Reaction to a trackpad double-tap or twist.
+    /// Reaction to a trackpad double-tap.
     public mutating func triggerPlayfulReaction(species: SpiderSpecies, web: inout WebSystem, bounds: Rect2, reduceMotion: Bool = false) {
         if reduceMotion {
             if case .perched = activity {

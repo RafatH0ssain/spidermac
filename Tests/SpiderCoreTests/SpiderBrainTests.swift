@@ -570,7 +570,7 @@ final class SpiderBrainTests: XCTestCase {
         }
     }
 
-    func testCompanionSpiderCanBeHitTestedDraggedAndTwisted() {
+    func testCompanionSpiderCanBeHitTestedDraggedAndTurned() {
         var sim = WorldSimulation(
             bounds: Rect2(x: 0, y: 0, width: 900, height: 320),
             settings: SpiderSettings(
@@ -636,7 +636,7 @@ final class SpiderBrainTests: XCTestCase {
         var next = sim.settings
         next.sizeScale = 1.35
         sim.applySettings(next)
-        XCTAssertEqual(sim.web.builtStrandCount, builtBefore, "Changing sizeScale (e.g. pinch-to-resize) must not wipe the web")
+        XCTAssertEqual(sim.web.builtStrandCount, builtBefore, "Changing sizeScale (e.g. sliding to resize) must not wipe the web")
     }
 
     func testRightCornerCanopyPlacesPrimaryInHomeCorner() {

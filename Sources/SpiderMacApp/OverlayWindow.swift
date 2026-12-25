@@ -52,12 +52,15 @@ final class SpiderCanvasView: NSView {
     var onDragDelta: ((Vec2) -> Void)?
     var onDragEnded: (() -> Void)?
 
-    var onPinchMagnify: ((Double) -> Void)?
-    var onTwistRotate: ((Double, Vec2) -> Void)?
+    var onResize: ((Double) -> Void)?
+    var onTurn: ((Double, Vec2) -> Void)?
     var onTrackpadDoubleTap: ((Vec2) -> Void)?
 
     private var isDraggingSpider = false
     private(set) var isTwoFingerDragging = false
+    private var slideGesture: SlideGesture?
+    var isSliding: Bool { slideGesture != nil }
+    func endSlide() { slideGesture = nil }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -100,6 +103,7 @@ final class SpiderCanvasView: NSView {
     func cancelActiveDrag() {
         isDraggingSpider = false
         isTwoFingerDragging = false
+        slideGesture = nil
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -163,6 +167,11 @@ final class SpiderCanvasView: NSView {
         let local = convert(event.locationInWindow, from: nil)
         let pt = Vec2(x: Double(local.x), y: Double(local.y))
 
+        if !isTwoFingerDragging, !isDraggingSpider, !event.modifierFlags.isDisjoint(with: [.option, .command]) {
+            slide(event, at: pt)
+            return
+        }
+
         switch event.phase {
         case .began:
             if !isDraggingSpider && hitTestSpider?(pt) == true {
@@ -187,15 +196,17 @@ final class SpiderCanvasView: NSView {
         }
     }
 
-    /// Pinch to resize.
-    override func magnify(with event: NSEvent) {
-        onPinchMagnify?(Double(event.magnification))
-    }
-
-    /// Twist to spin.
-    override func rotate(with event: NSEvent) {
-        let local = convert(event.locationInWindow, from: nil)
-        onTwistRotate?(Double(event.rotation), Vec2(x: Double(local.x), y: Double(local.y)))
+    private func slide(_ event: NSEvent, at pt: Vec2) {
+        if event.phase == .began { slideGesture = hitTestSpider?(pt) == true ? SlideGesture() : nil }
+        guard event.phase == .began || event.phase == .changed else {
+            slideGesture = nil
+            return
+        }
+        switch slideGesture?.add(Self.dragDelta(for: event)) {
+        case .resize(let amount): onResize?(amount)
+        case .turn(let degrees): onTurn?(degrees, pt)
+        case nil: break
+        }
     }
 
     /// Two-finger double-tap to poke.
@@ -229,5 +240,27 @@ private final class SpiderLiveView: NSView {
         ctx.clear(dirtyRect)
         let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         render?(ctx, bounds, isDark)
+    }
+}
+
+/// Two fingers sliding while ⌥ or ⌘ is held. macOS keeps pinch and twist for the app in front,
+/// which SpiderMac never is, but scrolling reaches any app under the pointer.
+struct SlideGesture {
+    enum Change {
+        case resize(Double)
+        case turn(degrees: Double)
+    }
+
+    private var travel = Vec2.zero
+    private var resizes: Bool?
+
+    /// Takes how far the fingers moved, in points with y up. The first few points decide what the whole slide does.
+    mutating func add(_ step: Vec2) -> Change? {
+        if resizes == nil {
+            travel += step
+            guard travel.length >= 6 else { return nil }
+            resizes = abs(travel.y) >= abs(travel.x)
+        }
+        return resizes == true ? .resize(step.y / 280) : .turn(degrees: -step.x * 0.8)
     }
 }

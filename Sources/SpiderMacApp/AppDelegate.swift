@@ -105,8 +105,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private var observerTokens: [NSObjectProtocol] = []
     private var trackpadMonitor: Any? = nil
     private var localTrackpadMonitor: Any? = nil
-    private weak var latchedPinchColony: ColonyInstance? = nil
-    private weak var latchedRotateColony: ColonyInstance? = nil
     private var lastSavedStats: SpiderStats = SpiderStats()
     private let systemBridge = MacOSSystemBridge()
     private var windowEdgeCheckCounter: Int = 0
@@ -789,13 +787,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             colony.refreshLive()
         }
 
-        canvas.onPinchMagnify = { [weak self, weak colony] mag in
+        canvas.onResize = { [weak self, weak colony] amount in
             guard let self, let colony, colony.simulation.settings.trackpadGesturesEnabled else { return }
-            let nextScale = Math2D.clamp(self.viewModel.settings.sizeScale + mag * 0.65, min: 0.5, max: 1.5)
+            let nextScale = Math2D.clamp(self.viewModel.settings.sizeScale + amount, min: 0.5, max: 1.5)
             self.viewModel.update { $0.sizeScale = nextScale }
         }
 
-        canvas.onTwistRotate = { [weak self, weak window, weak colony] degrees, pt in
+        canvas.onTurn = { [weak self, weak window, weak colony] degrees, pt in
             guard let self, let colony, colony.simulation.settings.trackpadGesturesEnabled else { return }
             let simPt: Vec2
             if let window {
@@ -805,7 +803,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
                 simPt = pt
             }
             let radians = degrees * .pi / 180.0
-            colony.simulation.rotateSpider(by: radians * 1.4, near: simPt)
+            colony.simulation.rotateSpider(by: radians, near: simPt)
             self.updateTimerCadence()
             colony.refreshLive()
         }
@@ -1074,7 +1072,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         if shouldMonitor {
             if trackpadMonitor == nil {
                 trackpadMonitor = NSEvent.addGlobalMonitorForEvents(
-                    matching: [.scrollWheel, .magnify, .rotate, .smartMagnify]
+                    matching: [.scrollWheel, .smartMagnify]
                 ) { [weak self] event in
                     MainActor.assumeIsolated {
                         _ = self?.handleTrackpadGestureEvent(event)
@@ -1083,7 +1081,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             }
             if localTrackpadMonitor == nil {
                 localTrackpadMonitor = NSEvent.addLocalMonitorForEvents(
-                    matching: [.magnify, .rotate, .smartMagnify]
+                    matching: [.smartMagnify]
                 ) { [weak self] event in
                     let consumed = MainActor.assumeIsolated {
                         self?.handleTrackpadGestureEvent(event) ?? false
@@ -1100,8 +1098,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
                 NSEvent.removeMonitor(mon)
                 localTrackpadMonitor = nil
             }
-            latchedPinchColony = nil
-            latchedRotateColony = nil
         }
     }
 
@@ -1129,36 +1125,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             return true
         }
 
-        // Route latched pinch/twist gestures continuously until .ended/.cancelled.
-        if event.type == .magnify {
-            if event.phase == .ended || event.phase == .cancelled {
-                let wasLatched = latchedPinchColony != nil
-                latchedPinchColony = nil
-                return wasLatched
-            }
-            if let colony = latchedPinchColony {
-                if event.magnification != 0 {
-                    colony.canvasView?.onPinchMagnify?(Double(event.magnification))
-                }
-                return true
-            }
-        } else if event.type == .rotate {
-            if event.phase == .ended || event.phase == .cancelled {
-                let wasLatched = latchedRotateColony != nil
-                latchedRotateColony = nil
-                return wasLatched
-            }
-            if let colony = latchedRotateColony, let window = colony.overlayWindow {
-                let pt = globalToSimulation(mouseGlobal, in: colony)
-                let offset = renderOffset(for: window.frame, in: colony)
-                let canvasPt = Vec2(x: pt.x + Double(offset.x), y: pt.y + Double(offset.y))
-                if event.rotation != 0 {
-                    colony.canvasView?.onTwistRotate?(Double(event.rotation), canvasPt)
-                }
-                return true
-            }
-        }
-
         guard !coveredDisplays.contains(where: { NSMouseInRect(mouseGlobal, $0, false) }) else { return false }
 
         // Otherwise route to the first colony whose spider/bug is under the cursor.
@@ -1174,26 +1140,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
                 if event.phase == .began && !anyColonyDragging && colony.simulation.isCursorOverDraggable(pt) {
                     colony.isGlobalTwoFingerDragging = true
                     colony.canvasView?.onDragBegan?(canvasPt)
-                    return true
-                }
-            case .magnify:
-                if colony.simulation.isCursorOverSpider(pt, extraRadius: gesturePad) {
-                    if event.phase == .began || event.phase == .changed {
-                        latchedPinchColony = colony
-                    }
-                    if event.magnification != 0 {
-                        colony.canvasView?.onPinchMagnify?(Double(event.magnification))
-                    }
-                    return true
-                }
-            case .rotate:
-                if colony.simulation.isCursorOverSpider(pt, extraRadius: gesturePad) {
-                    if event.phase == .began || event.phase == .changed {
-                        latchedRotateColony = colony
-                    }
-                    if event.rotation != 0 {
-                        colony.canvasView?.onTwistRotate?(Double(event.rotation), canvasPt)
-                    }
                     return true
                 }
             case .smartMagnify:
@@ -1669,16 +1615,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             }
 
             let isModifierDragging = colony.isDraggingSpider && !colony.isGlobalTwoFingerDragging
-            let isGestureLatched = (latchedPinchColony === colony || latchedRotateColony === colony)
             // Only when a click would pick something up. Anything wider swallows ⌘-clicks meant for the app below.
             let canCaptureModifierGesture = canModifierDrag && !anyColonyDragging && colony.simulation.isCursorOverDraggable(localPt)
+            // A slide keeps going when she changes size or turns away from the pointer. It ends with the key.
+            let canvases = [colony.canvasView].compactMap { $0 } + colony.secondaryOverlays.map(\.canvas)
+            if !canModifierDrag { canvases.forEach { $0.endSlide() } }
+            let isSliding = canvases.contains { $0.isSliding }
             let shouldCapture = !claimedMouseCapture && (
-                isModifierDragging || isGestureLatched || canCaptureModifierGesture
+                isModifierDragging || isSliding || canCaptureModifierGesture
             )
             if shouldCapture { claimedMouseCapture = true }
 
             for w in colony.allWindows {
-                let captureThis = shouldCapture && (isModifierDragging || isGestureLatched || NSMouseInRect(mouseGlobal, w.frame, false))
+                let captureThis = shouldCapture && (isModifierDragging || isSliding || NSMouseInRect(mouseGlobal, w.frame, false))
                 if w.ignoresMouseEvents == captureThis {
                     w.ignoresMouseEvents = !captureThis
                     w.backgroundColor = captureThis ? NSColor(white: 0, alpha: 0.001) : .clear

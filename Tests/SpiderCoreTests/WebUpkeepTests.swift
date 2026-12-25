@@ -12,7 +12,7 @@ final class WebUpkeepTests: XCTestCase {
         XCTAssertTrue(sim.needsActiveRendering)
     }
 
-    func testSlowPinchResizesTheWebToo() {
+    func testSlowSlideResizesTheWebToo() {
         var sim = WorldSimulation(bounds: box)
         let radius = sim.web.webRadius
         for _ in 0..<100 {

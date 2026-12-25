@@ -41,7 +41,9 @@ You can also make your own in Spider Studio by picking colors, markings and legs
 | Drop in a bug | `⌥⌘B`, same |
 | Lure them to the cursor | hold `⌃` |
 | Move a spider or bug | `⌥`-drag, or two-finger drag |
-| Resize, spin or poke | pinch, twist, or two-finger double-tap |
+| Resize | `⌥` and slide two fingers up or down |
+| Turn her | `⌥` and slide two fingers sideways |
+| Poke her | tap twice with two fingers |
 
 They hide during fullscreen apps and screen sharing in Zoom and Teams, and move less with Reduce Motion on.
 
