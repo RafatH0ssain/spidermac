@@ -174,4 +174,25 @@ final class MacOSSystemBridge {
         }
         return false
     }
+
+    // MARK: - Focus
+
+    /// The app in front before SpiderMac.
+    static var previousApp: NSRunningApplication?
+
+    /// Returns the keyboard to the app the user came from. `NSApp.deactivate()` leaves SpiderMac in front.
+    static func giveFocusBack(closing: NSWindow? = nil) {
+        guard NSApp.isActive else { return }
+        let stillInUse = NSApp.windows.contains { $0.isVisible && $0 !== closing && $0.level == .normal && $0.canBecomeMain }
+        guard !stillInUse, let app = previousApp, !app.isTerminated else { return }
+        NSApp.yieldActivation(to: app)
+        app.activate()
+    }
+}
+
+/// Closes with Esc.
+final class EscapableWindow: NSWindow {
+    override func cancelOperation(_ sender: Any?) {
+        performClose(sender)
+    }
 }

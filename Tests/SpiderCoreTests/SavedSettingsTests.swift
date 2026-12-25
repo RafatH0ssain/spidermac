@@ -110,4 +110,19 @@ final class SavedSettingsTests: XCTestCase {
         let empty = Data(#"{"activeRoster":[]}"#.utf8)
         XCTAssertEqual(try JSONDecoder().decode(SpiderSettings.self, from: empty).activeRoster, [])
     }
+
+    /// The user's own spiders have a row of their own in the picker.
+    @MainActor func testCustomSpidersDoNotPushBuiltInColorsOut() {
+        let mine = (1...3).map { CustomSpiderPreset(name: "Mine \($0)", behaviorSpecies: .orbWeaver) }
+        let before = SpiderAppViewModel(settings: SpiderSettings(), stats: SpiderStats(), monitorCount: 1, isPro: true)
+        let after = SpiderAppViewModel(
+            settings: SpiderSettings(customSpiders: mine, activeRoster: [.custom(mine[0].id)]), stats: SpiderStats(), monitorCount: 1, isPro: true
+        )
+        XCTAssertEqual(after.paletteOptions(for: .orbWeaver).map(\.name), before.paletteOptions(for: .orbWeaver).map(\.name))
+    }
+
+    @MainActor func testNewStudioSpiderNameIsNotTaken() {
+        let mine = [1, 3].map { CustomSpiderPreset(name: "Custom Spider \($0)", behaviorSpecies: .orbWeaver) }
+        XCTAssertEqual(CustomSpiderPreset.unusedName(among: mine), "Custom Spider 2")
+    }
 }

@@ -38,6 +38,8 @@ public struct WorldSimulation: Sendable {
     public private(set) var cursorRadiationCustomId: UUID? = nil
     /// The web's own area while a drag has the simulation covering every display.
     public private(set) var homeBounds: Rect2?
+    /// True while the drag key is down but nothing is held yet. Spiders near the cursor hold still for it.
+    public var isAboutToGrab = false
     public private(set) var cursorIsotopes: [IsotopeMote] = []
     private var cursorIsotopeCooldown: Double = 0
 
@@ -287,7 +289,7 @@ public struct WorldSimulation: Sendable {
         bounds = newBounds
         notchRect = newNotch
         floatingWebCenter = nil
-        rebuildWeb(prebuildFraction: 0.75)
+        rebuildWeb(prebuildFraction: settings.territorySpan == .corner ? 0.75 : 1.0)
     }
 
     public mutating func applySettings(_ newSettings: SpiderSettings) {
@@ -779,6 +781,19 @@ public struct WorldSimulation: Sendable {
         lastFrameEvents = events
     }
 
+    private func holdsStill(_ agent: SpiderAgent) -> Bool {
+        isAboutToGrab && !agent.isDangling && agent.position.distance(to: cursorPosition) < 80
+    }
+
+    /// During a drag only the spiders that are out get the extra room. The others would climb off the top of their display.
+    private func roamingArea(of agent: SpiderAgent) -> Rect2 {
+        guard let homeBounds, !agent.isDangling, !agent.isHeadingHome, homeBounds.contains(agent.position) else { return bounds }
+        switch agent.activity {
+        case .hunting, .pouncing, .feeding: return bounds
+        default: return homeBounds
+        }
+    }
+
     public mutating func step(dt: Double) {
         guard !settings.isHidden else { return }
         let clampedDt = Math2D.clamp(dt, min: 1.0 / 240.0, max: 1.0 / 20.0)
@@ -831,29 +846,31 @@ public struct WorldSimulation: Sendable {
         let initialCompanionPositions = companions.map { $0.agent.position }
         let primaryPerch = perchForSpider(index: 0, total: totalSpiders)
 
-        spider.step(
-            dt: clampedDt,
-            bounds: bounds,
-            cursor: cursorPosition,
-            cursorSpeed: cursorSpeed,
-            isLureActive: isLureActive,
-            homePerch: primaryPerch,
-            otherSpiders: initialCompanionPositions,
-            claimedStrands: claimedStrands,
-            claimedBugIds: claimedBugIds,
-            vibrations: vibrations,
-            settings: settings,
-            web: &web,
-            bugs: &bugs,
-            stats: &stats,
-            reduceMotion: reduceMotion,
-            windowTopEdge: settings.windowEdgeWebbing ? activeWindowTopEdge : nil,
-            windowPatrolAvailable: !companions.contains(where: { $0.agent.isWindowPatrolling })
-        )
+        if !holdsStill(spider) {
+            spider.step(
+                dt: clampedDt,
+                bounds: roamingArea(of: spider),
+                cursor: cursorPosition,
+                cursorSpeed: cursorSpeed,
+                isLureActive: isLureActive,
+                homePerch: primaryPerch,
+                otherSpiders: initialCompanionPositions,
+                claimedStrands: claimedStrands,
+                claimedBugIds: claimedBugIds,
+                vibrations: vibrations,
+                settings: settings,
+                web: &web,
+                bugs: &bugs,
+                stats: &stats,
+                reduceMotion: reduceMotion,
+                windowTopEdge: settings.windowEdgeWebbing ? activeWindowTopEdge : nil,
+                windowPatrolAvailable: !companions.contains(where: { $0.agent.isWindowPatrolling })
+            )
+        }
         if case .weaving(let id, _, _) = spider.activity { claimedStrands.insert(id) }
         if let bugId = spider.preyId { claimedBugIds.insert(bugId) }
 
-        for i in companions.indices {
+        for i in companions.indices where !holdsStill(companions[i].agent) {
             var compSettings = settings
             compSettings.species = companions[i].species
             compSettings.sizeScale = settings.sizeScale * companions[i].agent.scaleMultiplier
@@ -867,7 +884,7 @@ public struct WorldSimulation: Sendable {
 
             companions[i].agent.step(
                 dt: clampedDt,
-                bounds: bounds,
+                bounds: roamingArea(of: companions[i].agent),
                 cursor: cursorPosition,
                 cursorSpeed: cursorSpeed,
                 isLureActive: isLureActive,

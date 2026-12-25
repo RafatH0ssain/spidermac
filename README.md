@@ -13,7 +13,7 @@ A spider that lives in the corner of your Mac's screen. It builds a web strand b
 Six species with three looks each — many with their own movement, hunting, or cursor quirks. You can run up to three spiders at once, in a corner or along the top of the screen, around the notch if you have one.
 
 <p align="center">
-  <img src="assets/demo-blocky.gif" alt="Three Blocky spiders on a pixelated web: Classic smashing a bug to cubes, Cave spitting poison, and Ender teleporting" width="640" />
+  <img src="assets/demo-blocky.gif" alt="Three Robot spiders on a pixelated web: one smashing a bug to cubes, one spitting poison, one teleporting" width="640" />
 </p>
 
 Each kind of bug gets caught and eaten differently, and a spider dragged away from its web makes its own way home.
@@ -29,7 +29,7 @@ Each kind of bug gets caught and eaten differently, and a spider dragged away fr
 You can also make your own in Spider Studio by picking colors, markings and legs, or using a PNG. Custom spiders export as JSON.
 
 <p align="center">
-  <img src="assets/demo-interact.gif" alt="A Radioactive Origin glowing and irradiating the cursor as it approaches its web" width="390" />
+  <img src="assets/demo-interact.gif" alt="A Bioluminescent spider glowing as the cursor nears its web" width="390" />
   <img src="assets/demo-custom.gif" alt="Custom spiders chasing the lure" width="470" />
 </p>
 

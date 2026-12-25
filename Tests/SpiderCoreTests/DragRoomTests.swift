@@ -97,4 +97,25 @@ final class DragRoomTests: XCTestCase {
             }
         }
     }
+
+    /// With a taller display alongside, the drag area reaches above the web's own display.
+    func testSpidersLeftAtHomeStayOnTheirDisplay() {
+        let toHome = Vec2(x: 3610, y: 130)
+        let area = Rect2(x: toHome.x, y: toHome.y + 576, width: 1470, height: 380)
+        for species in [SpiderSpecies.orbWeaver, .mossback, .jumpingSpider, .suitSpider] {
+            var settings = SpiderSettings(activeRoster: Array(repeating: .builtIn(species), count: 3), homeCorner: .topRight, territorySpan: .fullTop)
+            settings.ambientBugsEnabled = false
+            var sim = WorldSimulation(bounds: Rect2(x: 0, y: 0, width: 1470, height: 380), settings: settings, prebuildWebFraction: 1)
+            let start = sim.spider.position
+            sim.makeRoomForDrag(by: Vec2(x: area.x, y: area.y), newBounds: Rect2(x: 0, y: 0, width: 5080, height: 1700))
+            sim.beginInteractiveDrag(at: start + Vec2(x: area.x, y: area.y))
+            var highest = 0.0
+            for _ in 0..<(36 * 120) {
+                sim.updateInteractiveDrag(to: Vec2(x: 500, y: 900))
+                sim.advance(dt: 1.0 / 36.0)
+                highest = max(highest, sim.companions.map(\.agent.position.y).max() ?? 0)
+            }
+            XCTAssertLessThanOrEqual(highest, area.maxY + 1, "\(species) climbed off the top of its display")
+        }
+    }
 }

@@ -69,7 +69,7 @@ private final class ColonyInstance {
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSWindowDelegate {
     private var statusItem: NSStatusItem?
     private var popover: NSPopover?
     private var terminateSignal: DispatchSourceSignal?
@@ -153,7 +153,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             bounds: localBounds,
             settings: savedSettings,
             stats: savedStats,
-            prebuildWebFraction: 0.75,
+            // A web along the top builds outward, so a partial one leaves the far end bare.
+            prebuildWebFraction: savedSettings.territorySpan == .corner ? 0.75 : 1.0,
             notchRect: notchRect
         )
         primarySim.reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -196,9 +197,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     /// macOS keeps an auto-hidden menu bar out for as long as a menu bar popover is open, even once its app is gone.
     /// Only a restart clears that, so close it before quitting.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let popover, popover.isShown else { return .terminateNow }
-        popover.animates = false
-        popover.close()
+        guard popover?.isShown == true || studioController?.isVisible == true else { return .terminateNow }
+        popover?.animates = false
+        popover?.close()
+        // Saves a name still being typed.
+        studioController?.close()
         // A timer, because the main queue stands still when the signal handler below is what got us here.
         let reply = Timer(timeInterval: 0.15, repeats: false) { _ in
             MainActor.assumeIsolated { NSApp.reply(toApplicationShouldTerminate: true) }
@@ -597,12 +600,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             guard let self else { return }
             self.popover?.performClose(nil)
             self.studioController?.show()
+            self.controlsWindow?.close()
         }
 
         viewModel.onRequestUpgrade = { [weak self] feature in
             guard let self else { return }
             self.popover?.performClose(nil)
             self.upgradeController?.show(highlighting: feature)
+            self.controlsWindow?.close()
         }
 
         viewModel.onSpawnBug = { [weak self] kind, colonyIdx in
@@ -1189,7 +1194,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         self.statusItem = item
     }
 
+    private static func rememberFrontApp() {
+        if let app = NSWorkspace.shared.frontmostApplication, app != .current {
+            MacOSSystemBridge.previousApp = app
+        }
+    }
+
     private func observeSystemEvents() {
+        Self.rememberFrontApp()
         let screenObs = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification,
             object: nil,
@@ -1208,6 +1220,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
+                Self.rememberFrontApp()
                 guard let self else { return }
                 for colony in self.allColonies where colony.isDraggingSpider && !colony.isGlobalTwoFingerDragging {
                     self.cancelActiveDrag(for: colony)
@@ -1338,18 +1351,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
     }
 
-    /// Opens the popover, or the same controls in a window when the icon has no room in the menu bar.
+    /// Opens the popover, or the same controls in a window when the icon is not on screen.
     private func showControls() {
-        if let button = statusItem?.button, menuBarIconHasRoom(button) {
+        if let button = statusItem?.button, menuBarIconIsOnScreen(button) {
             if popover?.isShown != true { showPopover(from: button) }
             return
         }
         if controlsWindow == nil {
             let hosting = NSHostingController(rootView: MenuPopoverView(viewModel: viewModel))
-            let win = NSWindow(contentViewController: hosting)
+            let win = EscapableWindow(contentViewController: hosting)
             win.title = "SpiderMac"
             win.styleMask = [.titled, .closable]
             win.isReleasedWhenClosed = false
+            win.delegate = self
             win.setContentSize(hosting.view.fittingSize)
             win.center()
             controlsWindow = win
@@ -1360,9 +1374,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         controlsWindow?.orderFrontRegardless()
     }
 
-    /// Icons that do not fit are parked behind or left of the notch, or off the screen.
-    private func menuBarIconHasRoom(_ button: NSStatusBarButton) -> Bool {
-        guard let window = button.window, let screen = window.screen else { return false }
+    /// Icons that do not fit are parked behind or left of the notch. A popover from a menu bar that hides itself
+    /// closes again at once or never gets the keyboard.
+    private func menuBarIconIsOnScreen(_ button: NSStatusBarButton) -> Bool {
+        guard let window = button.window, let screen = window.screen, window.occlusionState.contains(.visible) else { return false }
         guard let rightOfNotch = screen.auxiliaryTopRightArea else { return true }
         return window.frame.minX >= rightOfNotch.minX - 1
     }
@@ -1410,10 +1425,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         NSApp.terminate(nil)
     }
 
+    /// The controls window.
+    func windowWillClose(_ notification: Notification) {
+        MacOSSystemBridge.giveFocusBack(closing: notification.object as? NSWindow)
+    }
+
     func popoverDidClose(_ notification: Notification) {
-        if studioController?.isVisible != true && upgradeController?.isVisible != true && controlsWindow?.isVisible != true {
-            NSApp.deactivate()
-        }
+        MacOSSystemBridge.giveFocusBack()
     }
 
     private func scheduleSaveSettings(_ settings: SpiderSettings) {
@@ -1437,7 +1455,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
         let wantHighRate = allColonies.contains { isShown($0) && ($0.simulation.needsActiveRendering || $0.isDraggingSpider) }
         let wantLowRes = primaryColony.simulation.settings.lowResMode
-        let targetInterval = wantHighRate ? (wantLowRes ? (1.0 / 15.0) : (1.0 / 36.0)) : 0.20
+        // Quick enough under the cursor to catch an ⌥-click on a resting spider.
+        let isHovering = primaryColony.simulation.settings.interactiveDragEnabled
+            && allColonies.contains { isShown($0) && $0.simulation.isCursorOverDraggable($0.simulation.cursorPosition) }
+        let idleInterval = isHovering ? 1.0 / 30.0 : 0.20
+        let targetInterval = wantHighRate ? (wantLowRes ? (1.0 / 15.0) : (1.0 / 36.0)) : idleInterval
         if let existing = tickTimer,
            wantHighRate == isTimerHighRate,
            abs(existing.timeInterval - targetInterval) < 0.002 {
@@ -1454,7 +1476,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 self?.tick()
             }
         }
-        timer.tolerance = wantHighRate ? 0.006 : 0.06
+        timer.tolerance = interval < 0.1 ? 0.006 : 0.06
         RunLoop.main.add(timer, forMode: .common)
         tickTimer = timer
     }
@@ -1481,6 +1503,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             let localPt = globalToSimulation(mouseGlobal, in: colony)
             colony.simulation.updateCursor(to: localPt, dt: min(0.25, rawDt))
             colony.simulation.isLureActive = lureActive
+            colony.simulation.isAboutToGrab = canModifierDrag && !anyColonyDragging
 
             let isTwoFingerActive = colony.isGlobalTwoFingerDragging || (colony.canvasView?.isTwoFingerDragging ?? false)
                 || colony.secondaryOverlays.contains { $0.canvas.isTwoFingerDragging }

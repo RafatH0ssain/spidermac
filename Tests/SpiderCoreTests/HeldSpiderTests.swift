@@ -23,3 +23,29 @@ final class HeldSpiderTests: XCTestCase {
         XCTAssertTrue(agent.isDangling, "slipped into \(agent.activity)")
     }
 }
+
+final class AboutToGrabTests: XCTestCase {
+    /// Holding the drag key near a spider means a click is coming, so it should not wander off or flee.
+    func testSpiderHoldsStillWhileAboutToBeGrabbed() {
+        for species in SpiderSpecies.allCases {
+            var sim = WorldSimulation(
+                bounds: Rect2(x: 0, y: 0, width: 400, height: 400),
+                settings: SpiderSettings(activeRoster: [.builtIn(species)], ambientBugsEnabled: false), prebuildWebFraction: 1
+            )
+            for _ in 0..<72 { sim.advance(dt: 1.0 / 36.0) }
+            sim.isAboutToGrab = true
+            let start = sim.spider.position
+            // A quick swoop onto the spider, then a pause before the click.
+            for frame in 0..<108 {
+                let left = max(0, 1 - Double(frame) / 14)
+                sim.updateCursor(to: start + Vec2(x: -70 * left, y: -30 * left), dt: 1.0 / 36.0)
+                sim.advance(dt: 1.0 / 36.0)
+            }
+            XCTAssertLessThan(sim.spider.position.distance(to: start), 1, "\(species)")
+            XCTAssertTrue(sim.beginInteractiveDrag(at: start))
+            sim.updateInteractiveDrag(to: Vec2(x: 100, y: 100))
+            sim.advance(dt: 1.0 / 36.0)
+            XCTAssertLessThan(sim.spider.position.distance(to: Vec2(x: 100, y: 100)), 30, "\(species) must follow the hand")
+        }
+    }
+}

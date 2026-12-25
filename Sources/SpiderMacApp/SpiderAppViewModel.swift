@@ -329,7 +329,6 @@ final class SpiderAppViewModel: ObservableObject {
         let name: String
         let primaryColor: Color
         let secondaryColor: Color
-        let isUserCustom: Bool
     }
 
     func paletteOptions(for species: SpiderSpecies) -> [PaletteDotOption] {
@@ -356,35 +355,9 @@ final class SpiderAppViewModel: ObservableObject {
                 slot: .builtIn(species),
                 name: "\(species.displayName) (Classic)",
                 primaryColor: classicColors.0,
-                secondaryColor: classicColors.1,
-                isUserCustom: false
+                secondaryColor: classicColors.1
             )
         ]
-
-        if isPro {
-            let userSaved = settings.customSpiders.filter { $0.behaviorSpecies == species }
-            var shownCustom = Array(userSaved.prefix(2))
-            if let activeSlot = activeSlotInFamily(species),
-               case .custom(let activeId) = activeSlot,
-               let activePreset = userSaved.first(where: { $0.id == activeId }),
-               !shownCustom.contains(where: { $0.id == activeId }) {
-                if shownCustom.count >= 2 {
-                    shownCustom[1] = activePreset
-                } else {
-                    shownCustom.append(activePreset)
-                }
-            }
-            for preset in shownCustom {
-                options.append(PaletteDotOption(
-                    id: preset.id.uuidString,
-                    slot: .custom(preset.id),
-                    name: "\(preset.name) (Custom)",
-                    primaryColor: Color(red: preset.accentColor.r, green: preset.accentColor.g, blue: preset.accentColor.b),
-                    secondaryColor: Color(red: preset.bodyColor.r, green: preset.bodyColor.g, blue: preset.bodyColor.b),
-                    isUserCustom: true
-                ))
-            }
-        }
 
         if options.count < 3 {
             let curated = CustomSpiderPreset.curatedAlternates(for: species)
@@ -394,8 +367,7 @@ final class SpiderAppViewModel: ObservableObject {
                     slot: .custom(preset.id),
                     name: preset.name,
                     primaryColor: Color(red: preset.accentColor.r, green: preset.accentColor.g, blue: preset.accentColor.b),
-                    secondaryColor: Color(red: preset.bodyColor.r, green: preset.bodyColor.g, blue: preset.bodyColor.b),
-                    isUserCustom: false
+                    secondaryColor: Color(red: preset.bodyColor.r, green: preset.bodyColor.g, blue: preset.bodyColor.b)
                 ))
             }
         }
