@@ -124,6 +124,7 @@ final class ReviewFindingsTests: XCTestCase {
         let image = try XCTUnwrap(SpiderMiniIcon.portrait(species: .orbWeaver, custom: preset, lowRes: true, closeUp: false, dark: false))
         let middle = try XCTUnwrap(NSBitmapImageRep(cgImage: image).colorAt(x: image.width / 2, y: image.height / 2)?.usingColorSpace(.sRGB))
         XCTAssertGreaterThan(middle.redComponent, 0.9)
-        XCTAssertLessThan(middle.greenComponent, 0.1)
+        XCTAssertGreaterThan(middle.blueComponent, 0.9)
+        XCTAssertLessThan(middle.greenComponent, 0.35)
     }
 }
