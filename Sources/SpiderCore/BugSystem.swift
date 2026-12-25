@@ -110,6 +110,8 @@ public struct BugSystem: Sendable {
     public private(set) var debris: [BugDebris] = []
     private var nextId: Int = 1
     private var spawnCooldown: Double = 14.0
+    /// Seconds left in which bugs come more often, so a new user soon sees her hunt.
+    public var livelyTimeLeft: Double = 0
     private var rngState: UInt64 = 0x5EED_CAFE_1234_5678
 
     public init(seed: UInt64 = 0x5EED_CAFE_1234_5678) {
@@ -492,7 +494,11 @@ public struct BugSystem: Sendable {
         let speedScale = reduceMotion ? 0.6 : 1.0
 
         if settings.ambientBugsEnabled && bugs.count < 3 {
-            let interval = Math2D.clamp(settings.ambientBugInterval, min: 1.0, max: 600.0)
+            var interval = Math2D.clamp(settings.ambientBugInterval, min: 1.0, max: 600.0)
+            if livelyTimeLeft > 0, interval == SpiderSettings.usualBugInterval {
+                interval = 25
+            }
+            livelyTimeLeft = max(0, livelyTimeLeft - dt)
             if spawnCooldown > interval {
                 spawnCooldown = interval
             }

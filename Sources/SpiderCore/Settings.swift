@@ -333,7 +333,7 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
         silkTint: SilkTint = .natural,
         spiderCount: Int = 1,
         ambientBugsEnabled: Bool = true,
-        ambientBugInterval: Double = 25.0,
+        ambientBugInterval: Double = SpiderSettings.usualBugInterval,
         bugFrequency: Double = 1.0,
         interactiveDragEnabled: Bool = true,
         trackpadGesturesEnabled: Bool = true,
@@ -389,6 +389,9 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
         activeRoster.isEmpty || territorySpan != .corner ? 1.0 : 0.75
     }
 
+    /// Seconds between stray bugs. Each visit keeps her moving for a while, so this decides most of the energy used.
+    public static let usualBugInterval = 60.0
+
     /// What a new user sees: Copper, the friendliest of the free spiders.
     public static var firstRun: SpiderSettings {
         SpiderSettings(activeRoster: [.custom(CustomSpiderPreset.regalPeachJumpID)])
@@ -435,7 +438,7 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
         silkTint = (try? c.decodeIfPresent(SilkTint.self, forKey: .silkTint)) ?? .natural
         spiderCount = max(0, min(3, (try? c.decodeIfPresent(Int.self, forKey: .spiderCount)) ?? activeRoster.count))
         ambientBugsEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .ambientBugsEnabled)) ?? true
-        ambientBugInterval = Math2D.clamp((try? c.decodeIfPresent(Double.self, forKey: .ambientBugInterval)) ?? 25.0, min: 1.0, max: 600.0)
+        ambientBugInterval = Math2D.clamp((try? c.decodeIfPresent(Double.self, forKey: .ambientBugInterval)) ?? Self.usualBugInterval, min: 1.0, max: 600.0)
         bugFrequency = Math2D.clamp((try? c.decodeIfPresent(Double.self, forKey: .bugFrequency)) ?? 1.0, min: 0.1, max: 10.0)
         interactiveDragEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .interactiveDragEnabled)) ?? true
         trackpadGesturesEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .trackpadGesturesEnabled)) ?? true
