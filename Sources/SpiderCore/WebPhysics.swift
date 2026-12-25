@@ -20,6 +20,8 @@ public struct WebSystem: Sendable {
     var sagDirectionY: Double = -1.0
     var ambientWindTime: Double = 0
     var needsPhysicsWake: Bool = true
+    private var shakeTimeLeft = 0.0
+    private var shakeStrength = 0.0
     var rngState: UInt64 = 0xA5A5_1234_9876_5432
 
     mutating func randUnit() -> Double {
@@ -316,7 +318,12 @@ public struct WebSystem: Sendable {
         cachedCocoons.append(CachedCocoon(position: position, radius: 5.8, life: 180.0))
     }
 
-    public mutating func shakeWebDefense(intensity: Double = 3.2) {
+    /// A widow bounces her whole web to scare something off. With Reduce Motion only the silk hums.
+    public mutating func shakeWebDefense(intensity: Double = 3.2, reduceMotion: Bool = false) {
+        if !reduceMotion {
+            shakeTimeLeft = 0.8
+            shakeStrength = intensity
+        }
         var shook = false
         for i in strands.indices where strands[i].isActive {
             let sign = (i % 2 == 0) ? 1.0 : -1.0
@@ -650,11 +657,18 @@ public struct WebSystem: Sendable {
             return
         }
         needsPhysicsWake = false
+        shakeTimeLeft = max(0, shakeTimeLeft - clampedDt)
 
         // Scale with the time step so the frame rate does not matter.
         let step60 = clampedDt * 60.0
         let damping = pow(0.90, step60)
         let restoreStiffness = min(0.45, 0.14 * step60)
+        var bounce = Vec2.zero
+        if shakeTimeLeft > 0, !nodes.isEmpty {
+            let middle = nodes.reduce(Vec2.zero) { $0 + $1.restPosition } / Double(nodes.count), hub = hubPosition
+            let away = hub.distance(to: middle) > 1 ? (middle - hub).normalized : Vec2(x: 0, y: -1)
+            bounce = away * (sin(shakeTimeLeft * 2 * .pi * 6.0) * shakeStrength * 0.55 * min(1, shakeTimeLeft * 5) * step60)
+        }
 
         for i in nodes.indices {
             if nodes[i].isPinned {
@@ -665,7 +679,7 @@ public struct WebSystem: Sendable {
             let velocity = (current - nodes[i].prevPosition) * damping
             nodes[i].prevPosition = current
             let restore = (nodes[i].restPosition - current) * restoreStiffness
-            nodes[i].position = current + velocity + restore
+            nodes[i].position = current + velocity + restore + bounce
         }
 
         for _ in 0..<3 {

@@ -586,7 +586,7 @@ public struct SpiderAgent: Sendable {
                 if settings.species == .jumpingSpider {
                     activity = .waving(timer: 1.7)
                 } else if settings.species == .orbWeaver && shakeCooldown <= 0 {
-                    web.shakeWebDefense(intensity: 3.0)
+                    web.shakeWebDefense(intensity: 3.0, reduceMotion: reduceMotion)
                     shakeCooldown = 2.5
                 } else if settings.species == .radioactiveOrigin && venomCooldown <= 0 {
                     bioPulse = 1.0
@@ -773,7 +773,7 @@ public struct SpiderAgent: Sendable {
             case .cursor:
                 if reactionDelay <= 0 && strongest.intensity > 0.16 {
                     if settings.species == .orbWeaver && shakeCooldown <= 0 {
-                        web.shakeWebDefense(intensity: 3.4)
+                        web.shakeWebDefense(intensity: 3.4, reduceMotion: reduceMotion)
                         shakeCooldown = 2.4
                     }
                     if case .hunting = activity {
@@ -2710,14 +2710,17 @@ public struct SpiderAgent: Sendable {
                    position.distance(to: bug.position) > 42.0 {
                     shouldCloak = true
                 }
+            case .pouncing(_, _, _, let progress, _, _, let hitCount):
+                // Hidden through the crouch and most of the jump, then snaps into view on the bug.
+                shouldCloak = progress < 0.7 && hitCount == 0
             default:
                 shouldCloak = false
             }
             if cursorSpeed > 220 && cursor.distance(to: position) < 150 {
                 shouldCloak = true
             }
-            let target: Double = shouldCloak ? (reduceMotion ? 0.32 : 0.16) : 1.0
-            let rate = shouldCloak ? 4.2 : 14.0
+            let target: Double = shouldCloak ? (reduceMotion ? 0.32 : 0.08) : 1.0
+            let rate = 14.0
             cloakAlpha = Math2D.lerp(cloakAlpha, target, t: min(1.0, dt * rate))
             return
         }
@@ -2727,9 +2730,12 @@ public struct SpiderAgent: Sendable {
             cloakAlpha = 1.0
             return
         }
-        var shouldCloak = false
+        var shouldCloak = false, isResting = false
         switch activity {
-        case .perched, .roaming, .silkPatrol, .stalking, .fleeing, .sleeping:
+        case .perched, .roaming, .silkPatrol, .sleeping:
+            shouldCloak = true
+            isResting = true
+        case .stalking, .fleeing:
             shouldCloak = true
         case .hunting(let bugId, let wrapProgress):
             if wrapProgress <= 0,
@@ -2746,8 +2752,8 @@ public struct SpiderAgent: Sendable {
         if cursorSpeed > 180 && cursor.distance(to: position) < 160 {
             shouldCloak = true
         }
-        let target: Double = shouldCloak ? (reduceMotion ? 0.28 : 0.14) : 1.0
-        let rate = shouldCloak ? 3.5 : 14.0
+        let target: Double = shouldCloak ? (isResting ? 0.34 : reduceMotion ? 0.28 : 0.14) : 1.0
+        let rate = shouldCloak ? 6.0 : 14.0
         cloakAlpha = Math2D.lerp(cloakAlpha, target, t: min(1.0, dt * rate))
     }
 

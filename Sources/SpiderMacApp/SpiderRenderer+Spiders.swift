@@ -264,6 +264,10 @@ extension SpiderRenderer {
             effectiveAlpha *= (1.0 - spider.warpArrivePulse * 0.42)
         }
         let isCloaked = effectiveAlpha < 0.99
+        if effectiveAlpha < 0.6, species != .tarantula {
+            // A cloaked spider leaves a faint glassy outline.
+            drawEdgeLight(spider.ik.legs, hop: spider.hopOffset, scale: scale, width: 2.4, gray: isDarkMode ? 0.95 : 0.25, alpha: 0.26 * (1 - effectiveAlpha), in: ctx)
+        }
         if isCloaked {
             ctx.saveGState()
             ctx.setAlpha(CGFloat(effectiveAlpha))
@@ -551,7 +555,7 @@ extension SpiderRenderer {
         }
     }
 
-    private static func drawEdgeLight(_ legs: [SpiderLeg], hop: Double, scale: Double, width: Double, in ctx: CGContext) {
+    private static func drawEdgeLight(_ legs: [SpiderLeg], hop: Double, scale: Double, width: Double, gray: CGFloat = 0.85, alpha: CGFloat = 0.17, in ctx: CGContext) {
         let path = CGMutablePath()
         for leg in legs {
             let lift = leg.liftAmount * 4.2 * scale
@@ -560,7 +564,7 @@ extension SpiderRenderer {
             path.addLine(to: CGPoint(x: leg.worldAnkle.x, y: leg.worldAnkle.y + hop + lift * 0.6))
             path.addLine(to: CGPoint(x: leg.worldFoot.x, y: leg.worldFoot.y + hop * 0.55 + lift * 0.25))
         }
-        ctx.setStrokeColor(CGColor(gray: 0.85, alpha: 0.17))
+        ctx.setStrokeColor(CGColor(gray: gray, alpha: alpha))
         ctx.setLineWidth(width * scale)
         ctx.addPath(path)
         ctx.strokePath()
