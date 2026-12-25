@@ -64,4 +64,23 @@ final class WebBuildingTests: XCTestCase {
             XCTAssertEqual(left, 0, "\(name) web has threads she can never build")
         }
     }
+
+    /// How far each spiral crossing sits from its neighbours' average, as a share of the gap between turns.
+    func testNoTwoTurnsOfTheSpiralAreEven() {
+        for (name, web) in webs() {
+            let hub = web.nodes[web.hubNodeIndex].position, spokes = Set(web.nodes.map(\.spokeIndex)).filter { $0 >= 0 }
+            var shares: [[Double]] = []
+            for spoke in spokes {
+                let reach = web.nodes.filter { $0.spokeIndex == spoke }.sorted { $0.ringIndex < $1.ringIndex }.map { $0.position.distance(to: hub) }
+                XCTAssertEqual(reach, reach.sorted(), "\(name) web, spoke \(spoke): turns cross over each other")
+                shares.append(reach.map { $0 / reach.last! })
+            }
+            let turns = shares[0].count - 1
+            let unevenness = (0..<turns).map { turn -> Double in
+                let column = shares.map { $0[turn] }, mean = column.reduce(0, +) / Double(column.count)
+                return column.map { abs($0 - mean) }.reduce(0, +) / Double(column.count) * Double(turns + 1)
+            }.reduce(0, +) / Double(turns)
+            XCTAssertGreaterThan(unevenness, 0.13, "\(name) web is too regular")
+        }
+    }
 }

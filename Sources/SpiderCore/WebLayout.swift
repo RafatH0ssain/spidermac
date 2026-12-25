@@ -1,6 +1,17 @@
 import Foundation
 
 extension WebSystem {
+    // MARK: - Unevenness
+
+    /// Where along a spoke each turn of the spiral crosses it, from 0 at the hub to 1 at the frame.
+    /// `drift` shifts a whole turn, the rest is this spoke's own. Both stay under half a gap, so turns never cross.
+    private mutating func crossings(drift: [Double], exponent: Double) -> [Double] {
+        let count = Double(drift.count)
+        return drift.indices.map { turn in
+            turn == drift.count - 1 ? 1 : pow((Double(turn + 1) + drift[turn] + randRange(-0.35, 0.35)) / count, exponent)
+        }
+    }
+
     // MARK: - Building order
 
     /// Real spiders lay spokes from side to side so the web never pulls to one side,
@@ -70,6 +81,7 @@ extension WebSystem {
         let spokeCount = max(5, profile.spokeCount + (randUnit() < 0.30 ? -1 : (randUnit() > 0.55 ? 2 : 0)))
         let ringCount = max(4, profile.ringCount + (randUnit() < 0.30 ? -1 : (randUnit() > 0.65 ? 1 : 0)))
         let radialCurveExp = randRange(1.06, 1.38)
+        let drift = (0..<ringCount).map { _ in randRange(-0.12, 0.12) }
         let sweep = corner.sweepAngles
         var ringNodes: [[Int]] = Array(repeating: [], count: spokeCount)
         var ringStrandIds: [[Int]] = Array(repeating: [], count: ringCount)
@@ -85,13 +97,14 @@ extension WebSystem {
             if s == 0 || s == spokeCount - 1 {
                 outerPos = bounds.clamped(cornerPt + dir * (radius * randRange(0.86, 1.12)), inset: 4)
             } else {
-                let organic = randRange(0.84, 1.06)
+                let organic = randRange(0.72, 1.10)
                 outerPos = bounds.clamped(hubPos + dir * (radius * 0.74 * organic), inset: 42)
             }
 
             var prevNodeIdx = hubNodeIndex
+            let crossing = crossings(drift: drift, exponent: radialCurveExp)
             for r in 1...ringCount {
-                let t = pow(Double(r) / Double(ringCount), radialCurveExp * randRange(0.95, 1.06))
+                let t = crossing[r - 1]
                 let pos = Vec2.lerp(hubPos, outerPos, t: t)
                 let isOuter = (r == ringCount)
                 let nodeIdx = nodes.count
@@ -116,11 +129,11 @@ extension WebSystem {
             let spokePairs: [Int] = forward ? Array(0..<(spokeCount - 1)) : Array((0..<(spokeCount - 1)).reversed())
             for s in spokePairs {
                 // Leave a gap now and then.
-                if !isOutermost && r > 1 && randUnit() < 0.07 { continue }
+                if !isOutermost && r > 1 && randUnit() < 0.10 { continue }
                 let a = ringNodes[s][r]
                 let b = ringNodes[s + 1][r]
                 let strandId = strands.count
-                let sag = isOutermost ? profile.catenarySag * randRange(0.55, 0.95) : profile.catenarySag * randRange(0.75, 1.55)
+                let sag = isOutermost ? profile.catenarySag * randRange(0.45, 1.05) : profile.catenarySag * randRange(0.45, 1.75)
                 strands.append(WebStrand(
                     id: strandId, a: a, b: b,
                     restLength: nodes[a].position.distance(to: nodes[b].position),
@@ -159,8 +172,8 @@ extension WebSystem {
         }
 
         if spokeCount >= 5 && ringCount >= 3 {
-            // One or two diagonal threads in the middle rings.
-            let tieCount = randUnit() < 0.5 ? 1 : 2
+            // A few stray diagonal threads in the middle rings.
+            let tieCount = 2 + Int(randUnit() * 3)
             for _ in 0..<tieCount {
                 let sA = Int(randUnit() * Double(spokeCount - 1))
                 let rA = max(1, Int(randUnit() * Double(ringCount - 2)))
@@ -539,6 +552,7 @@ extension WebSystem {
         var ringNodes: [[Int]] = Array(repeating: [], count: spokeCount)
         var ringStrandIds: [[Int]] = Array(repeating: [], count: ringCount)
         var spokeStrandIds: [[Int]] = Array(repeating: [], count: spokeCount)
+        let drift = (0..<ringCount).map { _ in randRange(-0.12, 0.12) }
 
         for s in 0..<spokeCount {
             let angle = (Double(s) / Double(spokeCount)) * 2.0 * .pi + randRange(-0.14, 0.14)
@@ -546,8 +560,9 @@ extension WebSystem {
             let outerPos = bounds.clamped(hubPos + dir * (radius * randRange(0.78, 1.08)), inset: 2)
 
             var prevIdx = hubNodeIndex
+            let crossing = crossings(drift: drift, exponent: 1.2)
             for r in 1...ringCount {
-                let t = pow(Double(r) / Double(ringCount), 1.2)
+                let t = crossing[r - 1]
                 let pos = Vec2.lerp(hubPos, outerPos, t: t)
                 let isOuter = (r == ringCount)
                 let nodeIdx = nodes.count
@@ -575,7 +590,7 @@ extension WebSystem {
                     id: strandId, a: a, b: b,
                     restLength: nodes[a].position.distance(to: nodes[b].position),
                     kind: isOuter ? .anchor : .spiral,
-                    catenarySag: isOuter ? profile.catenarySag * 0.5 : profile.catenarySag,
+                    catenarySag: profile.catenarySag * (isOuter ? 0.5 : randRange(0.5, 1.5)),
                     isBuilt: false
                 ))
                 ringStrandIds[r].append(strandId)
