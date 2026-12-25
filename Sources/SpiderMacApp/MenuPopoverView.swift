@@ -704,6 +704,7 @@ struct MenuPopoverView: View {
                                     Text(preset.name)
                                         .font(.system(size: 11, weight: isSelected ? .semibold : .medium))
                                         .lineLimit(1)
+                                        .truncationMode(.middle)
                                     if locked {
                                         Image(systemName: "lock.fill")
                                             .font(.system(size: 8.5, weight: .semibold))
@@ -723,6 +724,7 @@ struct MenuPopoverView: View {
                                 )
                             }
                             .buttonStyle(.plain)
+                            .help(preset.name)
                         }
 
                         Button {
