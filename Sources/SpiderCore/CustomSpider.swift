@@ -337,11 +337,11 @@ public struct CustomSpiderPreset: Equatable, Identifiable, Codable, Sendable {
             id: CustomSpiderPreset.phantomWarpBotID,
             name: "Warp",
             behaviorSpecies: .mossback,
-            bodyColor: RGBColor(r: 0.12, g: 0.11, b: 0.18),
-            abdomenColor: RGBColor(r: 0.20, g: 0.18, b: 0.30),
-            legColor: RGBColor(r: 0.16, g: 0.14, b: 0.24),
-            accentColor: RGBColor(r: 0.78, g: 0.42, b: 0.98),
-            eyeColor: RGBColor(r: 0.84, g: 0.50, b: 1.0),
+            bodyColor: RGBColor(r: 0.30, g: 0.18, b: 0.54),
+            abdomenColor: RGBColor(r: 0.40, g: 0.25, b: 0.70),
+            legColor: RGBColor(r: 0.34, g: 0.21, b: 0.60),
+            accentColor: RGBColor(r: 0.30, g: 0.94, b: 1.0),
+            eyeColor: RGBColor(r: 0.30, g: 0.94, b: 1.0),
             marking: .bioSpots,
             legSilhouette: .slender
         )

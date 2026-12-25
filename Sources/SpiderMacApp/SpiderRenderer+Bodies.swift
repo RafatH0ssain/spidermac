@@ -233,6 +233,43 @@ extension SpiderRenderer {
 
     // MARK: - 2. Realistic Jumping Spider (Personal-v1.2 Silhouette: JP1 Midnight / JP4+P07 Copper / JP8+P04 Ghost)
 
+    struct JumpingLook {
+        let thigh: BodyRGB, shin: BodyRGB, toe: BodyRGB, band: BodyRGB, rim: BodyRGB, fuzz: BodyRGB, fang: BodyRGB
+    }
+
+    static func jumpingLook(_ variant: Int) -> JumpingLook {
+        switch variant {
+        case 1: // Copper
+            return JumpingLook(
+                thigh: BodyRGB(r: 0.60, g: 0.31, b: 0.18), shin: BodyRGB(r: 0.47, g: 0.23, b: 0.13), toe: BodyRGB(r: 0.24, g: 0.11, b: 0.07),
+                band: BodyRGB(r: 0.93, g: 0.79, b: 0.60), rim: BodyRGB(r: 0.95, g: 0.74, b: 0.54), fuzz: BodyRGB(r: 0.80, g: 0.51, b: 0.32), fang: BodyRGB(r: 0.10, g: 0.62, b: 0.60))
+        case 2: // Ghost
+            return JumpingLook(
+                thigh: BodyRGB(r: 0.86, g: 0.84, b: 0.80), shin: BodyRGB(r: 0.74, g: 0.72, b: 0.69), toe: BodyRGB(r: 0.36, g: 0.36, b: 0.39),
+                band: BodyRGB(r: 0.42, g: 0.43, b: 0.47), rim: BodyRGB(r: 1.0, g: 0.99, b: 0.97), fuzz: BodyRGB(r: 0.62, g: 0.60, b: 0.58), fang: BodyRGB(r: 0.16, g: 0.52, b: 0.60))
+        default: // Midnight
+            return JumpingLook(
+                thigh: BodyRGB(r: 0.13, g: 0.13, b: 0.15), shin: BodyRGB(r: 0.10, g: 0.10, b: 0.12), toe: BodyRGB(r: 0.05, g: 0.05, b: 0.06),
+                band: BodyRGB(r: 0.82, g: 0.81, b: 0.77), rim: BodyRGB(r: 0.52, g: 0.54, b: 0.58), fuzz: BodyRGB(r: 0.34, g: 0.35, b: 0.39), fang: BodyRGB(r: 0.09, g: 0.70, b: 0.44))
+        }
+    }
+
+    /// Short hairs around the edge of a rounded shape, combed towards the back, so the pattern inside stays sharp.
+    private static func drawEdgeFuzz(in ctx: CGContext, center: CGPoint, rx: CGFloat, ry: CGFloat, length: CGFloat, count: Int, seed: Int, color: BodyRGB, width: CGFloat) {
+        let hairs = CGMutablePath()
+        for i in 0..<count {
+            let a = (CGFloat(i) + hairNoise(seed + i)) / CGFloat(count) * 2 * .pi, reach = length * (0.55 + hairNoise(seed + i * 3) * 0.75)
+            let x = center.x + cos(a) * rx, y = center.y + sin(a) * ry
+            hairs.move(to: CGPoint(x: x, y: y))
+            hairs.addLine(to: CGPoint(x: x + (cos(a) - 0.45) * reach, y: y + sin(a) * reach))
+        }
+        ctx.setLineCap(.round)
+        ctx.setStrokeColor(color.cg(0.8))
+        ctx.setLineWidth(width)
+        ctx.addPath(hairs)
+        ctx.strokePath()
+    }
+
     @MainActor static func drawJumpingSpiderBody(
         in ctx: CGContext,
         s: CGFloat,
@@ -278,10 +315,12 @@ extension SpiderRenderer {
         ctx.rotate(by: abdomenLag)
         ctx.translateBy(x: 3.6 * s, y: 0)
 
-        let abdLen = 10.8 * s * breath
-        let abdWid = 9.8 * s * breath
-        let abdX = -9.2 * s
+        let abdLen = 12.4 * s * breath
+        let abdWid = 10.8 * s * breath
+        let abdX = -9.6 * s
         let abdRect = CGRect(x: abdX - abdLen * 0.5, y: -abdWid * 0.5, width: abdLen, height: abdWid)
+        let fuzz = jumpingLook(variant).fuzz
+        drawEdgeFuzz(in: ctx, center: CGPoint(x: abdX, y: 0), rx: abdLen * 0.47, ry: abdWid * 0.47, length: 1.45 * s, count: 120, seed: 11, color: fuzz, width: 0.2 * s)
 
         ctx.saveGState()
         ctx.addEllipse(in: abdRect)
@@ -373,8 +412,8 @@ extension SpiderRenderer {
         }
         ctx.restoreGState()
 
-        ctx.setStrokeColor(dark.cg(0.72))
-        ctx.setLineWidth(0.55 * s)
+        ctx.setStrokeColor(dark.cg(0.42))
+        ctx.setLineWidth(0.4 * s)
         ctx.strokeEllipse(in: abdRect)
         ctx.restoreGState()
 
@@ -383,7 +422,8 @@ extension SpiderRenderer {
         ctx.rotate(by: headTilt)
 
         let cephRect = CGRect(x: -4.0 * s, y: -7.2 * s, width: 11.8 * s, height: 14.4 * s)
-        let cephPath = CGPath(roundedRect: cephRect, cornerWidth: 4.8 * s, cornerHeight: 4.8 * s, transform: nil)
+        let cephPath = CGPath(roundedRect: cephRect, cornerWidth: 5.4 * s, cornerHeight: 5.4 * s, transform: nil)
+        drawEdgeFuzz(in: ctx, center: CGPoint(x: 1.2 * s, y: 0), rx: 5.4 * s, ry: 6.9 * s, length: 1.15 * s, count: 120, seed: 47, color: fuzz, width: 0.2 * s)
 
         ctx.saveGState()
         ctx.addPath(cephPath)
@@ -411,8 +451,8 @@ extension SpiderRenderer {
         ctx.strokePath()
         ctx.restoreGState()
 
-        ctx.setStrokeColor(dark.cg(0.78))
-        ctx.setLineWidth(0.58 * s)
+        ctx.setStrokeColor(dark.cg(0.45))
+        ctx.setLineWidth(0.4 * s)
         ctx.addPath(cephPath)
         ctx.strokePath()
 
@@ -775,12 +815,12 @@ extension SpiderRenderer {
             bevel = BodyRGB(r: 0.74, g: 0.78, b: 0.80)
             metalPin = BodyRGB(r: 0.68, g: 0.72, b: 0.75)
             opticTint = BodyRGB(r: 0.62, g: 0.96, b: 0.06)
-        case 2: // Warp (anodized obsidian stealth alloy + sapphire-violet lens)
-            chassis = BodyRGB(r: 0.10, g: 0.10, b: 0.14)
-            plate = BodyRGB(r: 0.18, g: 0.18, b: 0.25)
-            bevel = BodyRGB(r: 0.50, g: 0.50, b: 0.64)
-            metalPin = BodyRGB(r: 0.68, g: 0.68, b: 0.80)
-            opticTint = BodyRGB(r: 0.64, g: 0.38, b: 0.94)
+        case 2: // Warp (violet alloy + cyan lens)
+            chassis = BodyRGB(r: 0.23, g: 0.14, b: 0.41)
+            plate = BodyRGB(r: 0.36, g: 0.22, b: 0.63)
+            bevel = BodyRGB(r: 0.72, g: 0.60, b: 0.95)
+            metalPin = BodyRGB(r: 0.89, g: 0.84, b: 1.0)
+            opticTint = BodyRGB(r: 0.30, g: 0.94, b: 1.0)
         default: // Stealth (matte carbon-graphite + brushed steel hinges + crimson rangefinder lens)
             chassis = BodyRGB(r: 0.12, g: 0.13, b: 0.15)
             plate = BodyRGB(r: 0.21, g: 0.22, b: 0.26)

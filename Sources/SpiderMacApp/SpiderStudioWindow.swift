@@ -589,9 +589,9 @@ private struct SpiderStudioView: View {
                     }
                     let currentRoster = viewModel.activeRoster
                     if currentRoster.contains(.custom(draft.id)) {
-                        flashStatus("Already in the colony")
+                        flashStatus("Already on your desktop")
                     } else if currentRoster.count >= 3 {
-                        flashStatus("Colony is full. Remove one first.")
+                        flashStatus("Three spiders is the most. Remove one first.")
                     } else {
                         viewModel.setSlot(.custom(draft.id), at: currentRoster.count)
                         flashStatus("Added \(draft.name)")
@@ -602,7 +602,7 @@ private struct SpiderStudioView: View {
                             Image(systemName: "lock.fill")
                                 .font(.system(size: 10, weight: .semibold))
                         }
-                        Text(viewModel.isPro ? "Add to Colony" : "Add to Colony · Pro")
+                        Text(viewModel.isPro ? "Add to Desktop" : "Add to Desktop · Pro")
                             .font(.system(size: 11.5, weight: .semibold))
                     }
                     .foregroundStyle(.white)
@@ -670,26 +670,33 @@ private struct SpiderStudioView: View {
                     .frame(width: 68, alignment: .leading)
                     .padding(.top, 3)
 
-                let cols = [GridItem(.flexible(), spacing: 5), GridItem(.flexible(), spacing: 5), GridItem(.flexible(), spacing: 5)]
+                let cols = Array(repeating: GridItem(.flexible(), spacing: 5), count: 6)
                 LazyVGrid(columns: cols, spacing: 5) {
                     ForEach(CustomMarking.allCases) { m in
+                        let example = { var copy = draft; copy.marking = m; copy.spritePNGData = nil; return copy }()
                         let selected = draft.marking == m
                         Button {
                             draft.marking = m
                             commitDraft()
                         } label: {
-                            Text(m.displayName)
-                                .font(.system(size: 10.5, weight: selected ? .semibold : .regular))
-                                .foregroundStyle(selected ? .white : .primary)
-                                .lineLimit(1)
+                            SpiderMiniIcon(species: draft.behaviorSpecies, custom: example, closeUp: true)
+                                .equatable()
+                                .frame(width: 38, height: 38)
                                 .frame(maxWidth: .infinity)
-                                .frame(height: 22)
+                                .frame(height: 46)
                                 .background(
                                     RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                        .fill(selected ? Color.accentColor : Color.primary.opacity(0.07))
+                                        .fill(Color.primary.opacity(selected ? 0.14 : 0.06))
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                        .stroke(selected ? Color.accentColor : Color.clear, lineWidth: 2)
                                 )
                         }
                         .buttonStyle(.plain)
+                        .help(m.displayName)
+                        .accessibilityLabel(m.displayName)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
                     }
                 }
             }

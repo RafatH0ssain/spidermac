@@ -1774,7 +1774,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
     private func loadSettings() -> SpiderSettings {
         guard let data = UserDefaults.standard.data(forKey: settingsKey) else {
-            return SpiderSettings()
+            return .firstRun
         }
         guard let decoded = try? JSONDecoder().decode(SpiderSettings.self, from: data) else {
             UserDefaults.standard.set(data, forKey: "\(settingsKey).backup")

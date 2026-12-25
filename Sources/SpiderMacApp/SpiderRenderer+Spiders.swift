@@ -287,14 +287,13 @@ extension SpiderRenderer {
 
         // Soft grounded contact shadow beneath body
         let shadowAlpha = CGFloat(Math2D.clamp(0.24 - renderHop * 0.004, min: 0.05, max: 0.24))
-        ctx.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: shadowAlpha))
-        let sr = CGFloat((profile.bodyRadius + 5.5) * scale)
-        ctx.fillEllipse(in: CGRect(
-            x: renderPosition.x - sr * 0.9 + 2.0,
-            y: renderPosition.y - sr * 0.75 - 3.5,
-            width: sr * 1.8,
-            height: sr * 1.5
-        ))
+        let sr = CGFloat((profile.bodyRadius + 8.0) * scale)
+        ctx.saveGState()
+        ctx.setAlpha(shadowAlpha * 1.5)
+        ctx.translateBy(x: renderPosition.x + 1.8, y: renderPosition.y - 3.2)
+        ctx.scaleBy(x: 1.0, y: 0.86)
+        ctx.drawRadialGradient(groundShadow, startCenter: .zero, startRadius: 0, endCenter: .zero, endRadius: sr, options: [])
+        ctx.restoreGState()
 
         if species == .radioactiveOrigin {
             let rgb = radioactiveGlowRGB(custom: custom)
@@ -416,7 +415,7 @@ extension SpiderRenderer {
         let s = CGFloat(scale)
 
         if spriteImage == nil && species != .tarantula && species != .suitSpider && species != .mossback {
-            drawMouthparts(agent: spider, species: species, style: ls, s: s, in: ctx)
+            drawMouthparts(agent: spider, species: species, style: ls, look: species == .jumpingSpider ? curatedVariant.map(jumpingLook) : nil, s: s, in: ctx)
         }
         if let sprite = spriteImage {
             let maxDraw = (custom?.spriteDrawsProceduralLegs == true ? 30.0 : 48.0) * s * CGFloat(breath)
@@ -550,7 +549,7 @@ extension SpiderRenderer {
         case .orbWeaver, .tarantula: return true
         case .jumpingSpider: return variant == 0
         case .suitSpider: return variant == 1
-        case .mossback: return variant != 1
+        case .mossback: return variant == 0
         case .radioactiveOrigin: return variant == 2
         }
     }
@@ -636,10 +635,12 @@ extension SpiderRenderer {
             shadowPath.addLine(to: ankle)
             shadowPath.addLine(to: foot)
         }
-        ctx.setStrokeColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: isDarkMode ? 0.24 : 0.16))
-        ctx.setLineWidth(1.5 * s)
-        ctx.addPath(shadowPath)
-        ctx.strokePath()
+        for (width, alpha) in [(3.0 * s, 0.05), (1.5 * s, isDarkMode ? 0.18 : 0.10)] as [(CGFloat, CGFloat)] {
+            ctx.setStrokeColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: alpha))
+            ctx.setLineWidth(width)
+            ctx.addPath(shadowPath)
+            ctx.strokePath()
+        }
 
         for leg in legs {
             let lift = leg.liftAmount * 4.2 * scale
@@ -669,20 +670,22 @@ extension SpiderRenderer {
                 drawTaperedLimb(in: ctx, from: ankle, to: foot, w0: w * 0.36, w1: 0.32 * s, fill: darkTip.cg())
 
             case .jumpingSpider:
-                // Realistic Salticid Trio (JP1 Midnight / JP4 Copper / JP8 Ghost): clean sculpted velvet legs
-                let w: CGFloat = (leg.pair == 0 ? 2.75 : 2.0) * s
-                let base: BodyRGB, mid: BodyRGB, dark: BodyRGB, rim: BodyRGB
-                switch variant {
-                case 1: // JP4 Copper
-                    base = BodyRGB(r: 0.54, g: 0.28, b: 0.17); mid = BodyRGB(r: 0.40, g: 0.20, b: 0.12); dark = BodyRGB(r: 0.22, g: 0.10, b: 0.06); rim = BodyRGB(r: 0.88, g: 0.68, b: 0.50)
-                case 2: // JP8 Ghost
-                    base = BodyRGB(r: 0.80, g: 0.78, b: 0.74); mid = BodyRGB(r: 0.66, g: 0.65, b: 0.62); dark = BodyRGB(r: 0.38, g: 0.38, b: 0.40); rim = BodyRGB(r: 0.98, g: 0.97, b: 0.95)
-                default: // JP1 Midnight
-                    base = BodyRGB(r: 0.11, g: 0.11, b: 0.13); mid = BodyRGB(r: 0.08, g: 0.08, b: 0.10); dark = BodyRGB(r: 0.04, g: 0.04, b: 0.05); rim = BodyRGB(r: 0.46, g: 0.48, b: 0.52)
-                }
-                drawTaperedLimb(in: ctx, from: hip, to: knee, w0: w, w1: w * 0.74, fill: base.cg(), rim: rim.cg(0.34))
-                drawTaperedLimb(in: ctx, from: knee, to: ankle, w0: w * 0.70, w1: w * 0.44, fill: mid.cg(), rim: rim.cg(0.28))
-                drawTaperedLimb(in: ctx, from: ankle, to: foot, w0: w * 0.42, w1: 0.48 * s, fill: dark.cg())
+                // Sturdy banded legs with a little fuzz. The front pair is the heaviest.
+                let look = jumpingLook(variant), w: CGFloat = (leg.pair == 0 ? 3.15 : 2.45) * s
+                let seed = leg.pair * 17 + (isLeft ? 5 : 0), hairs = CGMutablePath()
+                addHairs(to: hairs, from: hip, to: knee, w0: w, w1: w * 0.80, length: 0.9 * s, count: 10, seed: seed)
+                addHairs(to: hairs, from: knee, to: ankle, w0: w * 0.78, w1: w * 0.52, length: 0.9 * s, count: 10, seed: seed + 1)
+                addHairs(to: hairs, from: ankle, to: foot, w0: w * 0.50, w1: w * 0.3, length: 0.7 * s, count: 4, seed: seed + 2)
+                ctx.setStrokeColor(look.fuzz.cg(0.75))
+                ctx.setLineWidth(0.18 * s)
+                ctx.addPath(hairs)
+                ctx.strokePath()
+                drawTaperedLimb(in: ctx, from: ankle, to: foot, w0: w * 0.50, w1: 0.62 * s, fill: look.toe.cg())
+                drawTaperedLimb(in: ctx, from: knee, to: ankle, w0: w * 0.80, w1: w * 0.52, fill: look.shin.cg(), rim: look.rim.cg(0.26))
+                drawTaperedLimb(in: ctx, from: hip, to: knee, w0: w, w1: w * 0.80, fill: look.thigh.cg(), rim: look.rim.cg(0.34))
+                let bandStart = CGPoint(x: knee.x + (ankle.x - knee.x) * 0.10, y: knee.y + (ankle.y - knee.y) * 0.10)
+                let bandEnd = CGPoint(x: knee.x + (ankle.x - knee.x) * 0.40, y: knee.y + (ankle.y - knee.y) * 0.40)
+                drawTaperedLimb(in: ctx, from: bandStart, to: bandEnd, w0: w * 0.78, w1: w * 0.70, fill: look.band.cg(0.85))
 
             case .tarantula:
                 break
@@ -740,7 +743,7 @@ extension SpiderRenderer {
                 case 1: // V2 Bio-Hazard Bile: dark gunmetal armor struts + radioactive acid-lime servo rings & tips
                     chassis = BodyRGB(r: 0.21, g: 0.23, b: 0.25); plate = BodyRGB(r: 0.36, g: 0.40, b: 0.43); bevel = BodyRGB(r: 0.74, g: 0.78, b: 0.80); metalPin = BodyRGB(r: 0.62, g: 0.96, b: 0.06)
                 case 2:
-                    chassis = BodyRGB(r: 0.10, g: 0.10, b: 0.14); plate = BodyRGB(r: 0.18, g: 0.18, b: 0.25); bevel = BodyRGB(r: 0.50, g: 0.50, b: 0.64); metalPin = BodyRGB(r: 0.68, g: 0.68, b: 0.80)
+                    chassis = BodyRGB(r: 0.23, g: 0.14, b: 0.41); plate = BodyRGB(r: 0.36, g: 0.22, b: 0.63); bevel = BodyRGB(r: 0.72, g: 0.60, b: 0.95); metalPin = BodyRGB(r: 0.89, g: 0.84, b: 1.0)
                 default:
                     chassis = BodyRGB(r: 0.12, g: 0.13, b: 0.15); plate = BodyRGB(r: 0.21, g: 0.22, b: 0.26); bevel = BodyRGB(r: 0.56, g: 0.58, b: 0.62); metalPin = BodyRGB(r: 0.72, g: 0.74, b: 0.78)
                 }
@@ -771,7 +774,7 @@ extension SpiderRenderer {
     }
 
     /// Pedipalps and fangs, drawn under the head. Two strokes in all.
-    static func drawMouthparts(agent: SpiderAgent, species: SpiderSpecies, style: LegStyle, s: CGFloat, in ctx: CGContext) {
+    static func drawMouthparts(agent: SpiderAgent, species: SpiderSpecies, style: LegStyle, look: JumpingLook? = nil, s: CGFloat, in ctx: CGContext) {
         let front: CGFloat = (species == .jumpingSpider ? 7.4 : 5.4) * s
         let spread = CGFloat(agent.fangSpread)
         let palps = CGMutablePath()
@@ -784,6 +787,35 @@ extension SpiderRenderer {
 
             fangs.move(to: CGPoint(x: front - 0.4 * s, y: side * 1.3 * s))
             fangs.addLine(to: CGPoint(x: front + 2.5 * s, y: side * (0.8 + spread * 1.3) * s))
+        }
+        if let look {
+            // Shiny fangs between two fluffy feelers with pale tips.
+            for side in [-1.0, 1.0] as [CGFloat] {
+                ctx.setFillColor(look.fang.cg())
+                ctx.fillEllipse(in: CGRect(x: front + 0.6 * s, y: side * (1.25 + spread * 0.8) * s - 1.05 * s, width: 3.3 * s, height: 2.1 * s))
+                ctx.setFillColor(CGColor(gray: 1, alpha: 0.42))
+                ctx.fillEllipse(in: CGRect(x: front + 1.9 * s, y: side * (1.25 + spread * 0.8) * s - 0.1 * s, width: 1.1 * s, height: 0.6 * s))
+            }
+            ctx.setStrokeColor(look.shin.cg())
+            ctx.setLineWidth(1.7 * s)
+            ctx.addPath(palps)
+            ctx.strokePath()
+            for side in [-1.0, 1.0] as [CGFloat] {
+                let work = CGFloat(sin(agent.palpPhase + (side > 0 ? 0 : .pi)) * agent.palpActivity)
+                let tip = CGPoint(x: front + (4.3 + work * 1.1) * s, y: side * (2.9 - work * 0.6) * s), hairs = CGMutablePath()
+                for i in 0..<18 {
+                    let a = CGFloat(i) / 18 * 2 * .pi, reach = (1.2 + hairNoise(i * 5) * 0.35) * s
+                    hairs.move(to: tip)
+                    hairs.addLine(to: CGPoint(x: tip.x + cos(a) * reach, y: tip.y + sin(a) * reach))
+                }
+                ctx.setStrokeColor(look.band.cg(0.8))
+                ctx.setLineWidth(0.24 * s)
+                ctx.addPath(hairs)
+                ctx.strokePath()
+                ctx.setFillColor(look.band.cg())
+                ctx.fillEllipse(in: CGRect(x: tip.x - 1.05 * s, y: tip.y - 1.05 * s, width: 2.1 * s, height: 2.1 * s))
+            }
+            return
         }
         ctx.setStrokeColor(style.tibiaColor)
         ctx.setLineWidth(max(0.9 * s, style.tarsusW * 1.1))

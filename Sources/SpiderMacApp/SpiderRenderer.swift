@@ -24,6 +24,13 @@ enum SpiderRenderer {
     static let radioactiveTibia = CGColor(srgbRed: 0.10, green: 0.24, blue: 0.32, alpha: 0.98)
     static let radioactiveTarsus = CGColor(srgbRed: 0.04, green: 0.10, blue: 0.15, alpha: 0.96)
 
+    /// Dark in the middle and gone at the edge, for the ground under a spider.
+    @MainActor static let groundShadow = CGGradient(
+        colorsSpace: CGColorSpace(name: CGColorSpace.sRGB)!,
+        colors: [CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1), CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.72), CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0)] as CFArray,
+        locations: [0, 0.45, 1]
+    )!
+
     @MainActor static func renderWeb(
         simulation sim: WorldSimulation,
         in ctx: CGContext,

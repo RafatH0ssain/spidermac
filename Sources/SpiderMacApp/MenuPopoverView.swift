@@ -78,8 +78,8 @@ struct MenuPopoverView: View {
             HStack(spacing: 6) {
                 if viewModel.hasSecondColony {
                     HStack(spacing: 3) {
-                        colonyTabPill(title: "Colony 1", index: 0)
-                        colonyTabPill(title: "Colony 2", index: 1)
+                        colonyTabPill(title: "Web 1", index: 0)
+                        colonyTabPill(title: "Web 2", index: 1)
                     }
                     Spacer()
                     Button {
@@ -89,7 +89,7 @@ struct MenuPopoverView: View {
                         HStack(spacing: 3) {
                             Image(systemName: "minus.circle")
                                 .font(.system(size: 10, weight: .medium))
-                            Text("Remove 2nd")
+                            Text("Remove Web 2")
                                 .font(.system(size: 10, weight: .medium))
                         }
                         .foregroundStyle(.secondary)
@@ -101,9 +101,9 @@ struct MenuPopoverView: View {
                         )
                     }
                     .buttonStyle(.plain)
-                    .help("Remove second colony")
+                    .help("Remove the second web and its spiders")
                 } else {
-                    Text("Colony")
+                    Text("Spiders")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.secondary)
                     if viewModel.stats.bugsCaught > 0 {
@@ -123,7 +123,7 @@ struct MenuPopoverView: View {
                         HStack(spacing: 3) {
                             Image(systemName: viewModel.isPro ? "plus" : "lock.fill")
                                 .font(.system(size: viewModel.isPro ? 9.5 : 8.5, weight: .semibold))
-                            Text("2nd Colony")
+                            Text("Second Web")
                                 .font(.system(size: 10, weight: .medium))
                         }
                         .foregroundStyle((!viewModel.isPro || viewModel.canAddSecondColony) ? Color.primary : Color.secondary.opacity(0.45))
@@ -137,10 +137,10 @@ struct MenuPopoverView: View {
                     .buttonStyle(.plain)
                     .disabled(viewModel.isPro && !viewModel.canAddSecondColony)
                     .help(!viewModel.isPro
-                          ? "Unlock Pro to run a 2nd independent colony"
+                          ? "Unlock Pro for a second web with its own spiders"
                           : (viewModel.canAddSecondColony
-                             ? "Add a second independent spider colony"
-                             : "Switch Area from Full/All (or connect a 2nd monitor) to add a 2nd colony"))
+                             ? "Add a second web with its own spiders"
+                             : "Choose a smaller Area, or connect another display, to make room for a second web"))
                 }
             }
 
@@ -281,7 +281,7 @@ struct MenuPopoverView: View {
                     HStack(spacing: 5) {
                         Image(systemName: "ant")
                             .font(.system(size: 10.5, weight: .medium))
-                        Text("Spawn Bug")
+                        Text("Drop a Bug")
                             .font(.system(size: 11.5, weight: .medium))
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -411,7 +411,7 @@ struct MenuPopoverView: View {
                                 .foregroundStyle(selected ? Color.white : (isOther ? Color.secondary : Color.primary))
                         }
                         .buttonStyle(.plain)
-                        .help(isOther ? "\(corner.displayName) (swap with other colony)" : corner.displayName)
+                        .help(isOther ? "\(corner.displayName) (swap with the other web)" : corner.displayName)
                         .accessibilityLabel(corner.displayName)
                         .accessibilityAddTraits(selected ? .isSelected : [])
                     }
@@ -456,15 +456,15 @@ struct MenuPopoverView: View {
                 .accessibilityValue(viewModel.activeSilkTint.displayName)
             }
 
-            // Web Fill row
+            // Every button here starts a new web. She spins the rest of it herself.
             HStack(spacing: 8) {
-                Text("Fill")
+                Text("Respin")
                     .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
                     .frame(width: 46, alignment: .leading)
 
                 HStack(spacing: 4) {
-                    ForEach([(0.0, "0%"), (0.25, "25%"), (0.5, "50%"), (1.0, "100%")], id: \.1) { frac, label in
+                    ForEach([(0.0, "Empty"), (0.25, "25%"), (0.5, "50%"), (1.0, "Full")], id: \.1) { frac, label in
                         Button {
                             viewModel.onSetWebFill?(frac, viewModel.selectedColonyIndex)
                         } label: {
@@ -478,6 +478,8 @@ struct MenuPopoverView: View {
                                 )
                         }
                         .buttonStyle(.plain)
+                        .help(frac == 0 ? "Start a new web from nothing" : frac == 1 ? "Start a new, finished web" : "Start a new web, \(label) done")
+                        .accessibilityLabel("Respin web, \(label)")
                     }
                 }
             }
@@ -1021,7 +1023,7 @@ struct MenuPopoverView: View {
 
             // Card 2: Input
             VStack(spacing: 4) {
-                alignedToggle("Option / ⌘-Drag Dangle", isOn: Binding(
+                alignedToggle("Drag with ⌥ or ⌘", isOn: Binding(
                     get: { viewModel.settings.interactiveDragEnabled },
                     set: { v in viewModel.update { $0.interactiveDragEnabled = v } }
                 ))
@@ -1118,7 +1120,7 @@ struct MenuPopoverView: View {
                 .font(.system(size: 11.5, weight: .semibold))
             VStack(alignment: .leading, spacing: 6) {
                 shortcutRow(key: "⌥⌘S", desc: "Hide or show spiders", hotkey: "⌥⌘S")
-                shortcutRow(key: "⌥⌘B", desc: "Spawn a bug", hotkey: "⌥⌘B")
+                shortcutRow(key: "⌥⌘B", desc: "Drop a bug", hotkey: "⌥⌘B")
                 shortcutRow(key: "⌃ hold", desc: "Lure spiders to cursor")
                 shortcutRow(key: "2 fingers", desc: "Drag, pinch, or twist")
             }

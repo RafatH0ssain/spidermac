@@ -378,6 +378,11 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
         self.secondaryColony = secondaryColony
     }
 
+    /// What a new user sees: Copper, the friendliest of the free spiders.
+    public static var firstRun: SpiderSettings {
+        SpiderSettings(activeRoster: [.custom(CustomSpiderPreset.regalPeachJumpID)])
+    }
+
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let decodedSpecies = (try? c.decodeIfPresent(SpiderSpecies.self, forKey: .species)) ?? .orbWeaver
@@ -481,7 +486,7 @@ public enum SilkTint: String, CaseIterable, Identifiable, Codable, Sendable {
     public var id: String { rawValue }
     public var displayName: String {
         switch self {
-        case .natural: return "Normal"
+        case .natural: return "Natural"
         case .dewdrop: return "Dewdrop"
         case .cobweb: return "Cobweb"
         case .gossamer: return "Gossamer"

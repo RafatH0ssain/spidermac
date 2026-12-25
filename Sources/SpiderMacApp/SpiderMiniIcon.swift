@@ -6,30 +6,33 @@ struct SpiderMiniIcon: View, Equatable {
     let species: SpiderSpecies
     var custom: CustomSpiderPreset? = nil
     var lowRes: Bool = false
+    /// Only the abdomen, to compare markings.
+    var closeUp: Bool = false
     @Environment(\.colorScheme) private var colorScheme
 
     nonisolated static func == (lhs: SpiderMiniIcon, rhs: SpiderMiniIcon) -> Bool {
-        lhs.species == rhs.species && lhs.custom == rhs.custom && lhs.lowRes == rhs.lowRes
+        lhs.species == rhs.species && lhs.custom == rhs.custom && lhs.lowRes == rhs.lowRes && lhs.closeUp == rhs.closeUp
     }
 
     private struct Key: Hashable {
         let species: SpiderSpecies
         let look: String
         let lowRes: Bool
+        let closeUp: Bool
         let dark: Bool
     }
 
     @MainActor private static var portraits: [Key: CGImage] = [:]
 
     var body: some View {
-        if let image = Self.portrait(species: species, custom: custom, lowRes: lowRes, dark: colorScheme == .dark) {
+        if let image = Self.portrait(species: species, custom: custom, lowRes: lowRes, closeUp: closeUp, dark: colorScheme == .dark) {
             Image(decorative: image, scale: 1).resizable().interpolation(.high).scaledToFit()
         }
     }
 
-    @MainActor private static func portrait(species: SpiderSpecies, custom: CustomSpiderPreset?, lowRes: Bool, dark: Bool) -> CGImage? {
+    @MainActor private static func portrait(species: SpiderSpecies, custom: CustomSpiderPreset?, lowRes: Bool, closeUp: Bool, dark: Bool) -> CGImage? {
         let look = custom.map { "\($0.id) \($0.bodyColor) \($0.abdomenColor) \($0.legColor) \($0.accentColor) \($0.eyeColor) \($0.marking) \($0.legSilhouette) \($0.spritePNGData.hashValue) \($0.spriteDrawsProceduralLegs)" }
-        let key = Key(species: species, look: look ?? "", lowRes: lowRes, dark: dark)
+        let key = Key(species: species, look: look ?? "", lowRes: lowRes, closeUp: closeUp, dark: dark)
         if let cached = portraits[key] { return cached }
         let side = 132
         guard let ctx = CGContext(
@@ -42,8 +45,9 @@ struct SpiderMiniIcon: View, Equatable {
         agent.ik.reset(bodyPosition: .zero, heading: .pi / 2, species: species, sizeScale: 1)
         let reach = agent.ik.legs.flatMap { [$0.worldFoot, $0.worldKnee] }.map { max(abs($0.x), abs($0.y)) }.max() ?? 30
         ctx.translateBy(x: CGFloat(side) / 2, y: CGFloat(side) / 2)
-        let zoom = CGFloat(side) / 2 / CGFloat(max(18, reach) + 3)
+        let zoom = CGFloat(side) / 2 / (closeUp ? 12.5 : CGFloat(max(18, reach) + 3))
         ctx.scaleBy(x: zoom, y: zoom)
+        if closeUp { ctx.translateBy(x: 0, y: 10.5) }
         ctx.setLineCap(.round)
         ctx.setLineJoin(.round)
         if dark {

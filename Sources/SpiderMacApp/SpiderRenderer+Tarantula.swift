@@ -38,7 +38,7 @@ extension SpiderRenderer {
     /// The same number from 0 to 1 every time, so the fur does not flicker.
     static func hairNoise(_ n: Int) -> CGFloat { noiseTable[n & 1023] }
 
-    private static func addHairs(to path: CGMutablePath, from a: CGPoint, to b: CGPoint, w0: CGFloat, w1: CGFloat, length: CGFloat, count: Int, seed: Int) {
+    static func addHairs(to path: CGMutablePath, from a: CGPoint, to b: CGPoint, w0: CGFloat, w1: CGFloat, length: CGFloat, count: Int, seed: Int) {
         let dx = b.x - a.x, dy = b.y - a.y, len = max(0.1, hypot(dx, dy))
         let ux = dx / len, uy = dy / len
         for i in 0..<count {
