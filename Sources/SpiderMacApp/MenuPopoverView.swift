@@ -380,7 +380,6 @@ struct MenuPopoverView: View {
                         HStack(spacing: 3) {
                             Image(systemName: "display")
                                 .font(.system(size: 9))
-                                .accessibilityHidden(true)
                             Text("Display \(viewModel.activeDisplayIndex + 1)")
                                 .font(.system(size: 10, weight: .medium))
                         }
