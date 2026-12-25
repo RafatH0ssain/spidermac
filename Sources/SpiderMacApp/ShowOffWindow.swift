@@ -71,6 +71,7 @@ struct ShowOffView: View {
             ShowOffPreview(slot: spiders[chosen], name: name, settings: settings)
                 .frame(width: 216, height: 384)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .accessibilityElement()
                 .accessibilityLabel("A video of \(shownName) on her web")
 
             if spiders.count > 1 {
