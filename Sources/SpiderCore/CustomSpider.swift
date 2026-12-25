@@ -340,7 +340,7 @@ public struct CustomSpiderPreset: Equatable, Identifiable, Codable, Sendable {
             bodyColor: RGBColor(r: 0.30, g: 0.18, b: 0.54),
             abdomenColor: RGBColor(r: 0.40, g: 0.25, b: 0.70),
             legColor: RGBColor(r: 0.34, g: 0.21, b: 0.60),
-            accentColor: RGBColor(r: 0.30, g: 0.94, b: 1.0),
+            accentColor: RGBColor(r: 0.66, g: 0.45, b: 0.98),
             eyeColor: RGBColor(r: 0.30, g: 0.94, b: 1.0),
             marking: .bioSpots,
             legSilhouette: .slender
