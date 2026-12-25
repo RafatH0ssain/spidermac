@@ -795,6 +795,7 @@ struct MenuPopoverView: View {
                 Button {
                     activePickerSlot = nil
                     if isLocked {
+                        viewModel.wantedSpider = previewSlot
                         viewModel.onRequestUpgrade?(.proSpecies)
                     } else {
                         viewModel.setSlot(previewSlot, at: index)
@@ -823,6 +824,7 @@ struct MenuPopoverView: View {
                         Button {
                             activePickerSlot = nil
                             if dotLocked {
+                                viewModel.wantedSpider = opt.slot
                                 viewModel.onRequestUpgrade?(.proSpecies)
                             } else {
                                 viewModel.setSlot(opt.slot, at: index)

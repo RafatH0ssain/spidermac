@@ -28,6 +28,8 @@ final class SpiderAppViewModel: ObservableObject {
     @Published var timesOpened = 0
     var onOpenStudio: (() -> Void)?
     var onRequestUpgrade: ((ProFeature?) -> Void)?
+    /// The locked spider that was clicked last, so the Pro window can open on her.
+    var wantedSpider: SpiderSlot?
     var onQuit: (() -> Void)?
 
     /// The palette last picked per species, used by the + button. Not published, to avoid a second redraw.

@@ -1,4 +1,5 @@
 import AppKit
+import StoreKit
 import SwiftUI
 import SpiderCore
 
@@ -112,6 +113,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private let statsKey = "spidermac.stats.v2"
     private let dropsKey = "spidermac.drops.v1"
     private let hasLaunchedKey = "spidermac.hasLaunched"
+    private let firstLaunchKey = "spidermac.firstLaunch"
+    private let keepHerAnsweredKey = "spidermac.keepHerAnswered"
+    private let ratingAskedKey = "spidermac.ratingAsked"
+    private let note = SpiderNote()
 
     /// Dropped webs by colony index.
     private var dropRecords: [Int: DropRecord] = [:] {
@@ -186,15 +191,82 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         if !UserDefaults.standard.bool(forKey: hasLaunchedKey) {
             UserDefaults.standard.set(true, forKey: hasLaunchedKey)
             primaryColony.simulation.bugs.livelyTimeLeft = 240
-            // The menu bar item needs a moment to get its place.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
-                guard let self else { return }
-                if let button = self.statusItem?.button, self.menuBarIconIsOnScreen(button) {
-                    self.showPopover(from: button)
-                } else {
-                    self.showControlsWindow()
-                }
+            primaryColony.simulation.makeEntrance()
+            updateTimerCadence()
+            // Once she has walked in and waved.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4.5) { [weak self] in
+                self?.introduceHer()
             }
+        }
+        if UserDefaults.standard.object(forKey: firstLaunchKey) == nil {
+            UserDefaults.standard.set(Date(), forKey: firstLaunchKey)
+        }
+    }
+
+    // MARK: - Notes
+
+    private func introduceHer() {
+        guard popover?.isShown != true, controlsWindow?.isVisible != true else { return }
+        let openControls = { [weak self] in
+            guard let self else { return }
+            if let button = self.statusItem?.button, self.menuBarIconIsOnScreen(button) {
+                self.showPopover(from: button)
+            } else {
+                self.showControlsWindow()
+            }
+        }
+        let shown = showNote("This is Copper. Rest your pointer near her and she waves. Hold ⌥ and drag to pick her up.", [
+            .init(title: "Show Controls", isMain: true, action: openControls),
+            .init(title: "OK", action: {})
+        ])
+        if !shown { openControls() }
+    }
+
+    /// Asks once whether to open at login. Unanswered, for example because she was hidden, it comes up again after a later catch.
+    private func askToKeepHer() {
+        let answered = keepHerAnsweredKey
+        foldSecondaryStatsIntoPrimary()
+        guard Asking.toKeepHer(caught: primaryColony.simulation.stats.bugsCaught, answered: UserDefaults.standard.bool(forKey: answered), opensAtLogin: MacOSSystemBridge.isLaunchAtLoginEnabled),
+              !note.isVisible, !anyColonyDragging, !isAnyWindowOpen else { return }
+        showNote("She’s settled in. Keep her here after a restart?", [
+            .init(title: "Keep Her", isMain: true) { [weak self] in
+                UserDefaults.standard.set(true, forKey: answered)
+                if MacOSSystemBridge.setLaunchAtLogin(true) {
+                    self?.showNote("She’ll be here when you’re back.", for: 4)
+                }
+            },
+            .init(title: "Not Now") { UserDefaults.standard.set(true, forKey: answered) }
+        ], for: 60)
+    }
+
+    private var isAnyWindowOpen: Bool {
+        popover?.isShown == true || controlsWindow?.isVisible == true || studioController?.isVisible == true || upgradeController?.isVisible == true
+    }
+
+    /// Puts a note beside the first web's spider. Returns false when she is out of sight.
+    @discardableResult
+    private func showNote(_ text: String, _ choices: [SpiderNote.Choice] = [], for seconds: Double? = nil) -> Bool {
+        guard let colony = primaryColony, isShown(colony), colony.simulation.hasSpiders else { return false }
+        let spot = simulationToGlobal(colony.simulation.spider.position, in: colony)
+        guard let screen = screen(at: spot) ?? colony.overlayWindow?.screen else { return false }
+        note.show(text, choices, beside: spot, clearOf: 46 * colony.simulation.settings.sizeScale, in: screen.visibleFrame, for: seconds)
+        return true
+    }
+
+    /// Apple decides whether its rating window really appears, and never more than three times a year.
+    private func askForRatingIfDue(in controller: NSViewController?) {
+        let defaults = UserDefaults.standard
+        guard let controller, Asking.forRating(
+            caught: primaryColony.simulation.stats.bugsCaught,
+            since: defaults.object(forKey: firstLaunchKey) as? Date,
+            now: Date(),
+            asked: defaults.bool(forKey: ratingAskedKey)
+        ) else { return }
+        // Not on top of whatever they opened the controls for.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            guard let self, controller.view.window?.isVisible == true else { return }
+            UserDefaults.standard.set(true, forKey: self.ratingAskedKey)
+            AppStore.requestReview(in: controller)
         }
     }
 
@@ -631,7 +703,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             guard let self else { return }
             self.isVisitingFromAnotherApp = false
             self.popover?.close()
-            self.upgradeController?.show(highlighting: feature)
+            self.upgradeController?.show(highlighting: feature, spider: self.viewModel.wantedSpider)
+            self.viewModel.wantedSpider = nil
             self.controlsWindow?.close()
         }
 
@@ -754,6 +827,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             )
             if colony.simulation.beginInteractiveDrag(at: simPt + delta) {
                 UserDefaults.standard.set(true, forKey: "spidermac.hasPickedHerUp")
+                self.note.close()
             }
             self.updateTimerCadence()
             colony.refreshAll()
@@ -1159,6 +1233,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
+                self?.note.close()
                 self?.handleScreenChange()
             }
         }
@@ -1350,6 +1425,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         NSApp.activate(ignoringOtherApps: true)
         controlsWindow?.makeKeyAndOrderFront(nil)
         controlsWindow?.orderFrontRegardless()
+        note.close()
+        askForRatingIfDue(in: controlsWindow?.contentViewController)
     }
 
     /// Icons that do not fit are parked behind or left of the notch. A popover from a menu bar that hides itself
@@ -1390,6 +1467,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         NSApp.activate(ignoringOtherApps: true)
         popover.contentViewController?.view.window?.makeKey()
         watchForLeaving()
+        note.close()
+        askForRatingIfDue(in: popover.contentViewController)
     }
 
     private func closePopoverOnPurpose() {
@@ -1589,6 +1668,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             if colony.simulation.needsActiveRendering || colony.isDraggingSpider {
                 colony.simulation.advance(dt: rawDt)
                 triggerOptionalFeedback(for: colony.simulation.lastFrameEvents)
+                if colony.simulation.lastFrameEvents.bugCaught {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.askToKeepHer() }
+                }
 
                 colony.refreshLive()
                 if let canvasView = colony.canvasView,
@@ -1805,6 +1887,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private func updateOverlayVisibility() {
         if isHiddenEverywhere { cancelAllActiveDrags() }
         for colony in allColonies { updateVisibility(of: colony) }
+        if primaryColony.map({ !isShown($0) }) ?? true { note.close() }
     }
 
     private func updateVisibility(of colony: ColonyInstance) {
