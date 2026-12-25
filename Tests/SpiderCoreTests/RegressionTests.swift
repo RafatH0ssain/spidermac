@@ -127,4 +127,18 @@ final class ReviewFindingsTests: XCTestCase {
         XCTAssertGreaterThan(middle.blueComponent, 0.9)
         XCTAssertLessThan(middle.greenComponent, 0.35)
     }
+
+    /// A customer's webs must not start out as the free ones.
+    @MainActor
+    func testProIsRememberedUntilStoreKitAnswers() async throws {
+        let name = "spidermac.tests.\(UUID().uuidString)", memory = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { memory.removePersistentDomain(forName: name) }
+        XCTAssertFalse(ProStoreManager(memory: memory).isPro)
+        memory.set(true, forKey: "spidermac.wasPro")
+        let store = ProStoreManager(memory: memory)
+        XCTAssertTrue(store.isPro, "from the first frame")
+        await store.refreshEntitlements()
+        XCTAssertFalse(store.isPro, "nothing was really bought, and StoreKit has the last word")
+        XCTAssertFalse(memory.bool(forKey: "spidermac.wasPro"))
+    }
 }

@@ -1416,6 +1416,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         }
         viewModel.stats = primaryColony.simulation.stats
         if controlsWindow?.isVisible == false { viewModel.timesOpened += 1 }
+        storeManager.checkAgainIfFree()
         NSApp.activate(ignoringOtherApps: true)
         controlsWindow?.makeKeyAndOrderFront(nil)
         controlsWindow?.orderFrontRegardless()
@@ -1450,6 +1451,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             viewModel.stats = primaryColony.simulation.stats
         }
         viewModel.timesOpened += 1
+        storeManager.checkAgainIfFree()
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         // macOS turns down plain activate() here, and then the first click on a menu does nothing.
         NSApp.activate(ignoringOtherApps: true)

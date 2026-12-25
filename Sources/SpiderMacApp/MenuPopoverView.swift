@@ -911,7 +911,7 @@ struct MenuPopoverView: View {
                     .fixedSize()
                     Text("Shy")
                         .font(.system(size: 9.5))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.secondary)
                     Slider(value: Binding(
                         get: { viewModel.settings.curiosity },
                         set: { v in viewModel.update(animated: false) { $0.curiosity = v } }
@@ -923,7 +923,7 @@ struct MenuPopoverView: View {
                     .opacity(viewModel.isPro ? 1.0 : 0.45)
                     Text("Nosy")
                         .font(.system(size: 9.5))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.secondary)
                 }
                 .frame(height: 18)
                 .contentShape(Rectangle())
@@ -941,7 +941,7 @@ struct MenuPopoverView: View {
                     HStack(spacing: 3) {
                         Text("every")
                             .font(.system(size: 10))
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(.secondary)
                         TextField("25", text: $bugIntervalText)
                             .textFieldStyle(.plain)
                             .font(.system(size: 10.5, weight: .medium, design: .monospaced))
@@ -978,7 +978,7 @@ struct MenuPopoverView: View {
                             }
                         Text("s")
                             .font(.system(size: 10))
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(.secondary)
                     }
                     .opacity(viewModel.settings.ambientBugsEnabled ? 1.0 : 0.4)
                     .disabled(!viewModel.settings.ambientBugsEnabled)
