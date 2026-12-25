@@ -392,9 +392,9 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
     /// Seconds between stray bugs. Each visit keeps her moving for a while, so this decides most of the energy used.
     public static let usualBugInterval = 60.0
 
-    /// What a new user sees: Copper, the friendliest of the free spiders.
+    /// What a new user sees: Copper, the friendliest of the free spiders, large enough to notice.
     public static var firstRun: SpiderSettings {
-        SpiderSettings(activeRoster: [.custom(CustomSpiderPreset.regalPeachJumpID)])
+        SpiderSettings(activeRoster: [.custom(CustomSpiderPreset.regalPeachJumpID)], sizeScale: 1.4)
     }
 
     public init(from decoder: Decoder) throws {

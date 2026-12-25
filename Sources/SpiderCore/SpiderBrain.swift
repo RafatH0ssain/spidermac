@@ -68,6 +68,7 @@ public struct SpiderAgent: Sendable {
     private var stalkCooldown: Double = 0
     private var shakeCooldown: Double = 0
     private var gentleHoverTimer: Double = 0
+    private var greetCooldown: Double = 0
     private var puffCooldown: Double = 0
     /// How visible the Crane is once she has settled.
     private static let restingCloak = 0.34
@@ -386,6 +387,32 @@ public struct SpiderAgent: Sendable {
         quirkCooldown = 12.0
     }
 
+    /// Whether she would look up from what she is doing. Never from dinner, or with something in her sights.
+    private var canGreet: Bool {
+        switch activity {
+        case .perched, .grooming, .roaming, .silkPatrol, .weaving, .stalking, .investigating: return true
+        default: return false
+        }
+    }
+
+    /// Waves without being asked. Returns whether she did.
+    mutating func sayHello() -> Bool {
+        guard canGreet, !isHeadingHome else { return false }
+        velocity = .zero
+        activity = .waving(timer: 1.9)
+        return true
+    }
+
+    /// Comes in from the edge of the screen and walks to `target`.
+    mutating func walkIn(from edge: Vec2, to target: Vec2, species: SpiderSpecies, sizeScale: Double, web: WebSystem) {
+        position = edge
+        heading = (target - edge).angle
+        abdomenAngle = heading
+        ik.reset(bodyPosition: position, heading: heading, species: species, sizeScale: sizeScale * scaleMultiplier, web: web)
+        activity = .roaming(target: target)
+        idleTimer = 0
+    }
+
     /// Her signature move, on demand. The marketing clips use it.
     public mutating func triggerPlayfulReaction(species: SpiderSpecies, web: inout WebSystem, bounds: Rect2, reduceMotion: Bool = false) {
         if reduceMotion {
@@ -576,17 +603,14 @@ public struct SpiderAgent: Sendable {
         let dangerRadius = 82.0 * settings.sizeScale
         let legSafeMargin = min(min(bounds.width, bounds.height) * 0.22, 14.0 * max(0.5, settings.sizeScale))
 
-        // Only greet the cursor from a calm state.
-        let canGreet: Bool
-        switch activity {
-        case .perched, .grooming, .roaming, .silkPatrol: canGreet = true
-        default: canGreet = false
-        }
-        if canGreet && distToCursor < 56 * settings.sizeScale && cursorSpeed < 75 && bounds.contains(cursor) {
+        greetCooldown = distToCursor > 170 ? 0 : max(0, greetCooldown - dt)
+        if canGreet && greetCooldown <= 0 && distToCursor < 56 * settings.sizeScale && cursorSpeed < 75 && bounds.contains(cursor) {
             gentleHoverTimer += dt
             if gentleHoverTimer > 0.55 {
                 gentleHoverTimer = 0
                 if settings.species == .jumpingSpider {
+                    // A pointer left lying there gets a hello now and then, not all day.
+                    greetCooldown = 14
                     activity = .waving(timer: 1.7)
                 } else if settings.species == .orbWeaver && shakeCooldown <= 0 {
                     web.shakeWebDefense(intensity: 3.0, reduceMotion: reduceMotion)

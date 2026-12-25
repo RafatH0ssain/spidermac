@@ -42,6 +42,7 @@ public struct WorldSimulation: Sendable {
     public var isAboutToGrab = false
     private var heldStillFor = 0.0
     private var untilNextPatrol = 12.0
+    private var untilNextHello = 90.0
     public private(set) var cursorIsotopes: [IsotopeMote] = []
     private var cursorIsotopeCooldown: Double = 0
 
@@ -601,6 +602,7 @@ public struct WorldSimulation: Sendable {
         let totalDt = Math2D.clamp(dt, min: 0.0, max: 0.5)
         elapsedTime += totalDt
         updateWindowPatrol(dt: totalDt)
+        updateHello(dt: totalDt)
         if settings.ambientBugsEnabled {
             var remaining = totalDt
             while remaining > 1e-6 {
@@ -784,6 +786,25 @@ public struct WorldSimulation: Sendable {
         lastFrameEvents = events
     }
 
+    /// The very first launch: she comes in from the edge of the screen and says hello.
+    public mutating func makeEntrance() {
+        guard hasSpiders else { return }
+        let inset = 14.0 * settings.sizeScale, corner = settings.homeCorner.cornerPoint(in: bounds)
+        // Down the side of the screen, clear of the menu bar.
+        let edge = bounds.clamped(Vec2(x: corner.x, y: web.hubPosition.y + (settings.homeCorner.isTop ? -150 : 150)), inset: inset)
+        let spot = bounds.clamped(web.hubPosition + settings.homeCorner.inwardDiagonal * 46, inset: inset)
+        spider.walkIn(from: edge, to: spot, species: settings.species, sizeScale: settings.sizeScale, web: web)
+        untilNextHello = 3.0
+    }
+
+    /// Jumping spiders wave now and then with nobody near, also when the colony is at rest.
+    private mutating func updateHello(dt: Double) {
+        guard settings.species == .jumpingSpider, hasSpiders, !reduceMotion else { return }
+        untilNextHello -= dt
+        guard untilNextHello <= 0 else { return }
+        untilNextHello = spider.sayHello() ? .random(in: 180...300) : 1.0
+    }
+
     /// Sends one spider down to the front window about once a minute, also when the colony is at rest.
     private mutating func updateWindowPatrol(dt: Double) {
         guard settings.windowEdgeWebbing, !reduceMotion, hasSpiders, homeBounds == nil, let edge = activeWindowTopEdge else { return }
@@ -823,6 +844,7 @@ public struct WorldSimulation: Sendable {
         elapsedTime += clampedDt
         heldStillFor = isAboutToGrab ? heldStillFor + clampedDt : 0
         updateWindowPatrol(dt: clampedDt)
+        updateHello(dt: clampedDt)
 
         var vibrations = web.interactWithCursor(
             from: lastSteppedCursorPosition,
