@@ -1400,8 +1400,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         }
         if popover?.isShown == true {
             closePopoverOnPurpose()
-        } else if CACurrentMediaTime() - closedUnderPointerAt < 0.5 {
-            // The press already closed it, so this release must not open it again.
+        } else if CACurrentMediaTime() - closedUnderPointerAt < 0.2 {
+            // The press already closed it, so its release must not open it again. That release follows within
+            // 0.07 s. A deliberate second click takes at least 0.3 s.
             closedUnderPointerAt = 0
         } else if let window = controlsWindow, window.isKeyWindow {
             // The controls are already open in front, so the icon closes them.
@@ -1542,13 +1543,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     }
 
     func popoverDidClose(_ notification: Notification) {
-        if !isClosingOnPurpose, statusItem?.button?.window?.frame.contains(NSEvent.mouseLocation) == true {
+        let wasOnPurpose = isClosingOnPurpose
+        isClosingOnPurpose = false
+        if !wasOnPurpose, statusItem?.button?.window?.frame.contains(NSEvent.mouseLocation) == true {
             closedUnderPointerAt = CACurrentMediaTime()
         }
-        isClosingOnPurpose = false
         popoverMonitors.forEach(NSEvent.removeMonitor)
         popoverMonitors = []
         guard !isShowingMenu else { return }
+        guard !wasOnPurpose else {
+            // Esc or the icon: at once, or the hand-back swallows a quick second click on the icon.
+            MacOSSystemBridge.giveFocusBack(evenWithWindowsOpen: isVisitingFromAnotherApp)
+            return
+        }
         // Wait and see. If the popover closed because of a click in another app, or to make way for Spider Studio,
         // that has the keyboard by then and must keep it.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
