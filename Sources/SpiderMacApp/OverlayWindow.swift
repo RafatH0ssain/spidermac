@@ -28,7 +28,8 @@ final class OverlayWindow: NSPanel {
         ]
     }
 
-    override var canBecomeKey: Bool { true }
+    // Picking her up must not take the keyboard from the app underneath.
+    override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 
     // Allow top-anchored overlays to extend up to screen.frame.maxY alongside the MacBook notch.

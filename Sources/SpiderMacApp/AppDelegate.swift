@@ -1465,8 +1465,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         let clicks: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         let elsewhere = NSEvent.addGlobalMonitorForEvents(matching: clicks) { [weak self] _ in
             MainActor.assumeIsolated {
-                // The icon has its own handler.
-                guard let self, self.statusItem?.button?.window?.frame.contains(NSEvent.mouseLocation) != true else { return }
+                // macOS also reports clicks in SpiderMac's own windows here once the popover has been reopened.
+                // Those belong to the monitor below, and the icon has its own handler.
+                let pointer = NSEvent.mouseLocation
+                guard let self, self.statusItem?.button?.window?.frame.contains(pointer) != true,
+                      !NSApp.windows.contains(where: { $0.isVisible && !($0 is OverlayWindow) && $0.frame.contains(pointer) }) else { return }
                 self.popover?.close()
             }
         }
@@ -1517,7 +1520,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         popoverMonitors.forEach(NSEvent.removeMonitor)
         popoverMonitors = []
         guard !isShowingMenu else { return }
-        MacOSSystemBridge.giveFocusBack()
+        // Wait and see. If the popover closed because of a click in another app, or to make way for Spider Studio,
+        // that has the keyboard by then and must keep it.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+            guard let self, self.popover?.isShown != true, !self.isShowingMenu else { return }
+            MacOSSystemBridge.giveFocusBack()
+        }
     }
 
     private func scheduleSaveSettings(_ settings: SpiderSettings) {
