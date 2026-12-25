@@ -77,6 +77,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private var isVisitingFromAnotherApp = false
     /// When the popover last closed with the pointer on the icon, other than by Esc or a finished click.
     private var closedUnderPointerAt: TimeInterval = 0
+    /// When Spider Studio, the Pro window or the controls window last lost the keyboard.
+    private var ownWindowLostKeyboardAt: TimeInterval = 0
     private var isClosingOnPurpose = false
     private let popoverEscape = EscapeStack()
     private var popoverMonitors: [Any] = []
@@ -1261,6 +1263,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         }
         observerTokens.append(screenObs)
 
+        observerTokens.append(NotificationCenter.default.addObserver(
+            forName: NSWindow.didResignKeyNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            let window = note.object as? NSWindow
+            MainActor.assumeIsolated {
+                if MacOSSystemBridge.isOwnWindow(window) { self?.ownWindowLostKeyboardAt = CACurrentMediaTime() }
+            }
+        })
+
         let wsCenter = NSWorkspace.shared.notificationCenter
         let appObs = wsCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification,
@@ -1395,7 +1408,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             popover?.close()
             showStatusBarContextMenu(from: button)
             isShowingMenu = false
-            MacOSSystemBridge.giveFocusBack()
+            MacOSSystemBridge.giveFocusBack(evenWithWindowsOpen: isVisitingFromAnotherApp)
             return
         }
         if popover?.isShown == true {
@@ -1468,7 +1481,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         }
         viewModel.timesOpened += 1
         storeManager.checkAgainIfFree()
-        isVisitingFromAnotherApp = NSWorkspace.shared.frontmostApplication != .current
+        // Pressing the icon can bring the other app forward for a moment, so a window that had the keyboard
+        // until just now still counts as the one in use.
+        isVisitingFromAnotherApp = !MacOSSystemBridge.isOwnWindow(NSApp.keyWindow) && CACurrentMediaTime() - ownWindowLostKeyboardAt > 0.5
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         // macOS turns down plain activate() here, and then the first click on a menu does nothing.
         NSApp.activate(ignoringOtherApps: true)
@@ -1551,6 +1566,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         popoverMonitors.forEach(NSEvent.removeMonitor)
         popoverMonitors = []
         guard !isShowingMenu else { return }
+        let wasClosedWithIconOrEsc = wasOnPurpose || CACurrentMediaTime() - closedUnderPointerAt < 0.05
+        if wasClosedWithIconOrEsc, !isVisitingFromAnotherApp, let window = NSApp.windows.first(where: { $0.isVisible && MacOSSystemBridge.isOwnWindow($0) }) {
+            // Pressing a menu bar icon brings the app behind it forward. Back to the window that was in use.
+            NSApp.activate(ignoringOtherApps: true)
+            window.makeKeyAndOrderFront(nil)
+            return
+        }
         guard !wasOnPurpose else {
             // Esc or the icon: at once, or the hand-back swallows a quick second click on the icon.
             MacOSSystemBridge.giveFocusBack(evenWithWindowsOpen: isVisitingFromAnotherApp)

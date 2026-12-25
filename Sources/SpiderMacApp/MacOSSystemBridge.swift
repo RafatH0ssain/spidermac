@@ -186,10 +186,15 @@ final class MacOSSystemBridge {
     /// The app in front before SpiderMac.
     static var previousApp: NSRunningApplication?
 
+    /// Spider Studio, the Pro window or the controls window, as opposed to webs, popovers and menus.
+    static func isOwnWindow(_ window: NSWindow?) -> Bool {
+        window.map { $0.level == .normal && $0.canBecomeMain } ?? false
+    }
+
     /// Returns the keyboard to the app the user came from. `NSApp.deactivate()` leaves SpiderMac in front.
     static func giveFocusBack(closing: NSWindow? = nil, evenWithWindowsOpen: Bool = false) {
         guard NSApp.isActive else { return }
-        let stillInUse = NSApp.windows.contains { $0.isVisible && $0 !== closing && $0.level == .normal && $0.canBecomeMain }
+        let stillInUse = NSApp.windows.contains { $0.isVisible && $0 !== closing && isOwnWindow($0) }
         guard !stillInUse || evenWithWindowsOpen, let app = previousApp, !app.isTerminated else { return }
         NSApp.yieldActivation(to: app)
         app.activate()
