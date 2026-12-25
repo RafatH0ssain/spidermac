@@ -104,7 +104,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private var isScreenAsleep: Bool = false
     private var observerTokens: [NSObjectProtocol] = []
     private var trackpadMonitor: Any? = nil
-    private var localTrackpadMonitor: Any? = nil
     private var lastSavedStats: SpiderStats = SpiderStats()
     private let systemBridge = MacOSSystemBridge()
     private var windowEdgeCheckCounter: Int = 0
@@ -240,10 +239,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         if let monitor = trackpadMonitor {
             NSEvent.removeMonitor(monitor)
             trackpadMonitor = nil
-        }
-        if let monitor = localTrackpadMonitor {
-            NSEvent.removeMonitor(monitor)
-            localTrackpadMonitor = nil
         }
         for token in observerTokens {
             NotificationCenter.default.removeObserver(token)
@@ -808,23 +803,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             colony.refreshLive()
         }
 
-        canvas.onTrackpadDoubleTap = { [weak self, weak window, weak colony] pt in
-            guard let self, let colony, colony.simulation.settings.trackpadGesturesEnabled else { return }
-            let simPt: Vec2
-            if let window {
-                let offset = self.renderOffset(for: window.frame, in: colony)
-                simPt = Vec2(x: pt.x - Double(offset.x), y: pt.y - Double(offset.y))
-            } else {
-                simPt = pt
-            }
-            if colony.simulation.settings.hapticsEnabled {
-                NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
-            }
-            colony.simulation.triggerPlayfulReaction(near: simPt)
-            self.updateTimerCadence()
-            colony.refreshAll()
-        }
-
         canvas.onDragEnded = { [weak self, weak colony] in
             guard let self, let colony else { return }
             colony.isDraggingSpider = false
@@ -1072,21 +1050,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         if shouldMonitor {
             if trackpadMonitor == nil {
                 trackpadMonitor = NSEvent.addGlobalMonitorForEvents(
-                    matching: [.scrollWheel, .smartMagnify]
+                    matching: .scrollWheel
                 ) { [weak self] event in
                     MainActor.assumeIsolated {
-                        _ = self?.handleTrackpadGestureEvent(event)
+                        self?.handleTrackpadGestureEvent(event)
                     }
-                }
-            }
-            if localTrackpadMonitor == nil {
-                localTrackpadMonitor = NSEvent.addLocalMonitorForEvents(
-                    matching: [.smartMagnify]
-                ) { [weak self] event in
-                    let consumed = MainActor.assumeIsolated {
-                        self?.handleTrackpadGestureEvent(event) ?? false
-                    }
-                    return consumed ? nil : event
                 }
             }
         } else {
@@ -1094,25 +1062,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
                 NSEvent.removeMonitor(mon)
                 trackpadMonitor = nil
             }
-            if let mon = localTrackpadMonitor {
-                NSEvent.removeMonitor(mon)
-                localTrackpadMonitor = nil
-            }
         }
     }
 
-    @discardableResult
-    private func handleTrackpadGestureEvent(_ event: NSEvent) -> Bool {
+    private func handleTrackpadGestureEvent(_ event: NSEvent) {
         guard primaryColony.simulation.settings.trackpadGesturesEnabled,
-              !isHiddenEverywhere else { return false }
+              !isHiddenEverywhere,
+              event.hasPreciseScrollingDeltas, event.momentumPhase.isEmpty else { return }
 
         let mouseGlobal = NSEvent.mouseLocation
-        let gesturePad = 32.0
 
         // If a colony is already in a two-finger drag, route scroll updates straight to it.
-        if event.type == .scrollWheel,
-           let draggingColony = allColonies.first(where: { $0.isGlobalTwoFingerDragging }) {
-            guard event.hasPreciseScrollingDeltas, event.momentumPhase.isEmpty else { return false }
+        if let draggingColony = allColonies.first(where: { $0.isGlobalTwoFingerDragging }) {
             switch event.phase {
             case .changed:
                 draggingColony.canvasView?.onDragDelta?(SpiderCanvasView.dragDelta(for: event))
@@ -1122,10 +1083,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             default:
                 break
             }
-            return true
+            return
         }
 
-        guard !coveredDisplays.contains(where: { NSMouseInRect(mouseGlobal, $0, false) }) else { return false }
+        guard !coveredDisplays.contains(where: { NSMouseInRect(mouseGlobal, $0, false) }) else { return }
+
+        // With ⌥ or ⌘ held, the canvas takes the slide as resizing or turning.
+        guard event.modifierFlags.isDisjoint(with: [.option, .command]) else { return }
 
         // Otherwise route to the first colony whose spider/bug is under the cursor.
         for colony in allColonies {
@@ -1134,24 +1098,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             let offset = renderOffset(for: window.frame, in: colony)
             let canvasPt = Vec2(x: pt.x + Double(offset.x), y: pt.y + Double(offset.y))
 
-            switch event.type {
-            case .scrollWheel:
-                guard event.hasPreciseScrollingDeltas, event.momentumPhase.isEmpty else { return false }
-                if event.phase == .began && !anyColonyDragging && colony.simulation.isCursorOverDraggable(pt) {
-                    colony.isGlobalTwoFingerDragging = true
-                    colony.canvasView?.onDragBegan?(canvasPt)
-                    return true
-                }
-            case .smartMagnify:
-                if colony.simulation.isCursorOverSpider(pt, extraRadius: gesturePad) {
-                    colony.canvasView?.onTrackpadDoubleTap?(canvasPt)
-                    return true
-                }
-            default:
-                break
+            if event.phase == .began && !anyColonyDragging && colony.simulation.isCursorOverDraggable(pt) {
+                colony.isGlobalTwoFingerDragging = true
+                colony.canvasView?.onDragBegan?(canvasPt)
+                return
             }
         }
-        return false
     }
 
     /// Menu bar apps never show this, but ⌘C, ⌘V, ⌘W and the rest only work if a menu has them.

@@ -54,7 +54,6 @@ final class SpiderCanvasView: NSView {
 
     var onResize: ((Double) -> Void)?
     var onTurn: ((Double, Vec2) -> Void)?
-    var onTrackpadDoubleTap: ((Vec2) -> Void)?
 
     private var isDraggingSpider = false
     private(set) var isTwoFingerDragging = false
@@ -197,22 +196,17 @@ final class SpiderCanvasView: NSView {
     }
 
     private func slide(_ event: NSEvent, at pt: Vec2) {
-        if event.phase == .began { slideGesture = hitTestSpider?(pt) == true ? SlideGesture() : nil }
         guard event.phase == .began || event.phase == .changed else {
             slideGesture = nil
             return
         }
+        // The first events can go to the app below while this window wakes up.
+        if slideGesture == nil, hitTestSpider?(pt) == true { slideGesture = SlideGesture() }
         switch slideGesture?.add(Self.dragDelta(for: event)) {
         case .resize(let amount): onResize?(amount)
         case .turn(let degrees): onTurn?(degrees, pt)
         case nil: break
         }
-    }
-
-    /// Two-finger double-tap to poke.
-    override func smartMagnify(with event: NSEvent) {
-        let local = convert(event.locationInWindow, from: nil)
-        onTrackpadDoubleTap?(Vec2(x: Double(local.x), y: Double(local.y)))
     }
 }
 
