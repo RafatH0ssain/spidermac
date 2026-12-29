@@ -2,68 +2,38 @@
 
 [![tests](https://github.com/RafatH0ssain/spidermac/actions/workflows/tests.yml/badge.svg)](https://github.com/RafatH0ssain/spidermac/actions/workflows/tests.yml)
 
-A spider that lives in the corner of your Mac's screen. She spins a web strand by strand, catches bugs, waves when your pointer rests near her, and repairs the silk if you tear it. Runs from the menu bar, needs no Accessibility or Screen Recording permissions, and draws nothing while idle.
+A native macOS menu bar app that renders interactive spiders and physics-driven webs on your desktop. Uses no Accessibility or Screen Recording permissions and stops rendering completely when idle.
 
-<p align="center">
-  <img src="assets/wave.gif" alt="Copper the jumping spider waving at a pointer from her corner web" width="520" />
-</p>
+![Jumping spider waving from a corner web](assets/wave.gif)
 
-## Eighteen spiders
+Includes six species with three color variants each (Black Widow, Jumping Spider, Tarantula, Glow, Origami, and Robot), each with distinct movement and hunting behavior. Supports up to three spiders per web, a second independent web on another corner or monitor, four silk styles, and a notch-aware top-edge canopy.
 
-Six species with three looks each — Black Widow, Jumping Spider, Tarantula, Glow Spider, Origami Spider, and Robot Spider. Jumping spiders wave, tarantulas kick up a cloud of hairs when startled, glow spiders light up and rappel, origami spiders cloak, and robot spiders cloak, spit, and teleport.
+| | |
+| :---: | :---: |
+| ![Black Widow wrapping a moth](assets/catch.gif) | ![Dragging a tarantula](assets/carry.gif) |
+| **Bug simulation** — moths, fireflies, ladybugs, and more spawn automatically or on demand | **Direct manipulation** — drag spiders or bugs across displays; optionally rebuild webs where dropped |
 
-<p align="center">
-  <img src="assets/lineup.jpg" alt="All eighteen spiders across six species: Black Widow, Jumping Spider, Tarantula, Glow Spider, Origami Spider, and Robot Spider" width="100%" />
-</p>
+![Pixel Mode](assets/pixel.gif)
 
-Run up to three spiders per web, add a second independent web on another corner or display, choose from four silk styles (Natural, Dewdrop, Cobweb, Gossamer), and stretch webs across a corner, half or full top edge (cradling around the MacBook notch), or all displays.
-
-## In action
-
-<p align="center">
-  <img src="assets/catch.gif" alt="A Black Widow wrapping a moth caught in her web" width="49%" />
-  <img src="assets/carry.gif" alt="Picking up a Tarantula and carrying her across the web" width="49%" />
-</p>
-
-Moths, fireflies, ladybugs, and more wander in on their own — or drop a random or specific bug anytime. Hold `⌥` (or `⌘`) and drag any spider or bug across your screen; let go and she finds her own way home, or builds a new web where you dropped her with **Stay Where Dropped** enabled.
-
-<p align="center">
-  <img src="assets/pixel.gif" alt="Pixel Mode turning the web, spiders, and moth into pixel art" width="600" />
-</p>
-
-**Pixel Mode** turns spiders, webs, and bugs into pixel art. You can also design your own spiders in **Spider Studio** (colors, markings, legs, or a custom PNG; export/import as JSON) and record an 8-second clip of your spider with **Show Someone**.
+Includes **Pixel Mode** for retro rendering, **Spider Studio** for custom color/PNG spiders with JSON import/export, and **Show Someone** for exporting 8-second MP4 clips. Automatically hides during fullscreen apps and Zoom/Teams screen sharing, and honors macOS Reduce Motion.
 
 ## Controls
 
-| Action | Shortcut / Gesture |
+| | |
 | :--- | :--- |
-| Hide or show | `⌥⌘S` (opt-in in Settings) |
-| Drop a bug | `⌥⌘B` (opt-in in Settings) |
-| Lure spiders to cursor | Hold `⌃` |
-| Pick up a spider or bug | `⌥`-drag (or `⌘`-drag), or slide two fingers on her |
-| Resize | `⌥` (or `⌘`) + slide two fingers up or down |
-| Turn her | `⌥` (or `⌘`) + slide two fingers sideways |
-| Record a short video | **Show Someone** in the controls |
-
-Automatically hides during fullscreen apps and screen sharing in Zoom and Microsoft Teams, respects Reduce Motion, and can optionally launch at login.
+| Hide / show | `⌥⌘S` *(opt-in in Settings)* |
+| Drop a bug | `⌥⌘B` *(opt-in in Settings)* |
+| Lure to cursor | hold `⌃` |
+| Move a spider or bug | `⌥`-drag (or `⌘`-drag), or slide two fingers |
+| Resize / rotate | `⌥` + two-finger slide vertically or horizontally |
 
 ## Install
 
-Download the DMG from [Releases](https://github.com/RafatH0ssain/spidermac/releases). It isn't notarized, so macOS will ask you to allow it in **System Settings → Privacy & Security** on first launch.
-
-Or build from source (macOS 14+ and Swift 6):
+Download the DMG from [Releases](https://github.com/RafatH0ssain/spidermac/releases) (unsigned — allow once in System Settings → Privacy & Security), or build from source on macOS 14+ with Swift 6:
 
 ```bash
-git clone https://github.com/RafatH0ssain/spidermac.git
-cd spidermac
-./scripts/build-app.sh
-open dist/SpiderMac.app
+git clone https://github.com/RafatH0ssain/spidermac.git && cd spidermac
+./scripts/build-app.sh && open dist/SpiderMac.app
 ```
 
-To package a DMG, run `./scripts/build-dmg.sh`.
-
-## Development
-
-Run the test suite with `swift test`. The simulation lives in `Sources/SpiderCore` and the macOS app lives in `Sources/SpiderMacApp`.
-
-[MIT](LICENSE)
+`./scripts/build-dmg.sh` packages a DMG. `swift test` runs the test suite. [MIT](LICENSE)
