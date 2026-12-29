@@ -4,7 +4,7 @@
 
 A native macOS menu bar app that renders interactive spiders and physics-driven webs on your desktop. Uses no Accessibility or Screen Recording permissions and stops rendering completely when idle.
 
-![Jumping spider waving from a corner web](assets/wave.gif)
+![Black Widow on a corner web](assets/hero.gif)
 
 Includes six species with three color variants each (Black Widow, Jumping Spider, Tarantula, Glow, Origami, and Robot), each with distinct movement and hunting behavior. Supports up to three spiders per web, a second independent web on another corner or monitor, four silk styles, and a notch-aware top-edge canopy.
 
