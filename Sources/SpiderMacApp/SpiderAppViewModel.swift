@@ -3,7 +3,7 @@ import SpiderCore
 
 @MainActor
 final class SpiderAppViewModel: ObservableObject {
-    /// What is running now, trimmed to Free/Pro and the connected displays.
+    /// What is running now, trimmed to the connected displays.
     @Published private(set) var settings: SpiderSettings
     /// What the user asked for. This is the copy that gets saved.
     private(set) var saved: SpiderSettings
@@ -14,8 +14,6 @@ final class SpiderAppViewModel: ObservableObject {
     @Published var monitorCount: Int = 1
     /// Shortcuts another app already owns.
     @Published var unavailableHotkeys: [String] = []
-    /// Whether SpiderMac Pro ($2.99 one-time IAP) is unlocked.
-    @Published var isPro: Bool = false
 
     var onSettingsChanged: ((SpiderSettings) -> Void)?
     /// (optional bug kind, target colony index 0 or 1)
@@ -28,9 +26,6 @@ final class SpiderAppViewModel: ObservableObject {
     @Published var timesOpened = 0
     var onOpenStudio: (() -> Void)?
     var onShowSomeone: (() -> Void)?
-    var onRequestUpgrade: ((ProFeature?) -> Void)?
-    /// The locked spider that was clicked last, so the Pro window can open on her.
-    var wantedSpider: SpiderSlot?
     var onQuit: (() -> Void)?
 
     /// The palette last picked per species, used by the + button. Not published, to avoid a second redraw.
@@ -39,11 +34,10 @@ final class SpiderAppViewModel: ObservableObject {
     /// Identities of the connected displays, main display first.
     private var displayIDs: [String]
 
-    init(settings: SpiderSettings, stats: SpiderStats, monitorCount: Int = 1, displayIDs: [String] = [], isPro: Bool = false) {
-        self.isPro = isPro
+    init(settings: SpiderSettings, stats: SpiderStats, monitorCount: Int = 1, displayIDs: [String] = []) {
         self.displayIDs = displayIDs
         let settings = settings.onDisplays(displayIDs), monitorCount = max(monitorCount, displayIDs.count)
-        let sanitized = settings.effective(isPro: isPro, monitorCount: monitorCount)
+        let sanitized = settings.effective(monitorCount: monitorCount)
         self.saved = settings
         self.settings = sanitized
         self.stats = stats
@@ -134,7 +128,7 @@ final class SpiderAppViewModel: ObservableObject {
 
     private func commit(_ edited: SpiderSettings) {
         saved = saved.applyingEdits(from: settings, to: edited).onDisplays(displayIDs)
-        run(saved.effective(isPro: isPro, monitorCount: monitorCount))
+        run(saved.effective(monitorCount: monitorCount))
     }
 
     private func run(_ next: SpiderSettings) {
@@ -145,25 +139,14 @@ final class SpiderAppViewModel: ObservableObject {
         onSettingsChanged?(next)
     }
 
-    /// Rebuilds the running copy after Pro or the display count changes.
+    /// Rebuilds the running copy after the display count changes.
     private func reapplySaved() {
-        let next = saved.effective(isPro: isPro, monitorCount: monitorCount)
+        let next = saved.effective(monitorCount: monitorCount)
         guard next != settings else { return }
         for slot in next.activeRoster {
             preferredSlotBySpecies[slot.resolvedSpecies(in: next.customSpiders)] = slot
         }
         run(next)
-    }
-
-    func setProUnlocked(_ unlocked: Bool) {
-        guard isPro != unlocked else { return }
-        isPro = unlocked
-        if !unlocked {
-            for (sp, slot) in preferredSlotBySpecies where ProEntitlements.isProSlot(slot, customSpiders: settings.customSpiders) {
-                preferredSlotBySpecies.removeValue(forKey: sp)
-            }
-        }
-        reapplySaved()
     }
 
     func syncSanitizedSettings(_ sanitized: SpiderSettings, monitorCount: Int) {
@@ -187,10 +170,6 @@ final class SpiderAppViewModel: ObservableObject {
     }
 
     func addSecondColony() {
-        guard isPro else {
-            onRequestUpgrade?(.secondColony)
-            return
-        }
         guard canAddSecondColony,
               let sec = ColonyRules.defaultSecondaryColony(for: settings, monitorCount: monitorCount) else {
             return

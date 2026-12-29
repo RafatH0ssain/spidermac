@@ -7,10 +7,10 @@ final class DisplayChoiceTests: XCTestCase {
         SpiderSettings(homeCorner: .topRight, territorySpan: span, displayIndex: display, secondaryColony: second)
     }
 
-    func testChoosingADisplayIsFreeAndSurvivesSaving() throws {
+    func testChoosingADisplaySurvivesSaving() throws {
         let data = try JSONEncoder().encode(saved(2))
         let loaded = try JSONDecoder().decode(SpiderSettings.self, from: data)
-        XCTAssertEqual(loaded.effective(isPro: false, monitorCount: 3).displayIndex, 2)
+        XCTAssertEqual(loaded.effective(monitorCount: 3).displayIndex, 2)
     }
 
     func testOldSettingsStayOnTheMainDisplay() throws {
@@ -21,30 +21,30 @@ final class DisplayChoiceTests: XCTestCase {
     /// Unplugging a display moves the web, plugging it back in returns it.
     func testComesBackWhenTheDisplayDoes() {
         let settings = saved(1)
-        let alone = settings.effective(isPro: true, monitorCount: 1)
+        let alone = settings.effective(monitorCount: 1)
         XCTAssertEqual(alone.displayIndex, 0)
         var edited = alone
         edited.sizeScale = 1.3
         let kept = settings.applyingEdits(from: alone, to: edited)
-        XCTAssertEqual(kept.effective(isPro: true, monitorCount: 2).displayIndex, 1)
+        XCTAssertEqual(kept.effective(monitorCount: 2).displayIndex, 1)
         XCTAssertEqual(kept.sizeScale, 1.3)
     }
 
     func testColoniesOnTheSameDisplayGetDifferentCorners() {
-        let result = saved(1, second: SecondaryColonyConfig(homeCorner: .topRight, territorySpan: .corner, displayIndex: 1)).effective(isPro: true, monitorCount: 2)
+        let result = saved(1, second: SecondaryColonyConfig(homeCorner: .topRight, territorySpan: .corner, displayIndex: 1)).effective(monitorCount: 2)
         XCTAssertEqual(result.displayIndex, 1)
         XCTAssertEqual(result.secondaryColony?.displayIndex, 1)
         XCTAssertEqual(result.secondaryColony?.homeCorner, .topLeft)
     }
 
     func testColoniesOnDifferentDisplaysMayShareACorner() {
-        let result = saved(1, second: SecondaryColonyConfig(homeCorner: .topRight, territorySpan: .fullTop, displayIndex: 0)).effective(isPro: true, monitorCount: 2)
+        let result = saved(1, second: SecondaryColonyConfig(homeCorner: .topRight, territorySpan: .fullTop, displayIndex: 0)).effective(monitorCount: 2)
         XCTAssertEqual(result.secondaryColony?.homeCorner, .topRight)
         XCTAssertEqual(result.secondaryColony?.territorySpan, .fullTop)
     }
 
     func testAFullWebPushesTheSecondColonyToAnotherDisplay() {
-        let result = saved(1, span: .fullTop, second: SecondaryColonyConfig(homeCorner: .topLeft, territorySpan: .corner, displayIndex: 1)).effective(isPro: true, monitorCount: 3)
+        let result = saved(1, span: .fullTop, second: SecondaryColonyConfig(homeCorner: .topLeft, territorySpan: .corner, displayIndex: 1)).effective(monitorCount: 3)
         XCTAssertEqual(result.displayIndex, 1)
         XCTAssertEqual(result.secondaryColony?.displayIndex, 0)
         XCTAssertEqual(ColonyRules.defaultSecondaryColony(for: saved(1, span: .fullTop), monitorCount: 2)?.displayIndex, 0)
@@ -89,7 +89,7 @@ final class DisplayChoiceTests: XCTestCase {
         let chosen = saved(1).onDisplays(["mac", "tall"])
         let loaded = try JSONDecoder().decode(SpiderSettings.self, from: JSONEncoder().encode(chosen))
         XCTAssertEqual(loaded.displayID, "tall")
-        let running = loaded.onDisplays(["mac"]).effective(isPro: true, monitorCount: 1)
+        let running = loaded.onDisplays(["mac"]).effective(monitorCount: 1)
         var edited = running
         edited.sizeScale = 1.2
         XCTAssertEqual(loaded.applyingEdits(from: running, to: edited).displayID, "tall")
@@ -108,7 +108,7 @@ final class DisplayChoiceTests: XCTestCase {
 
     @MainActor
     func testPickingADisplayInTheMenuPinsIt() {
-        let model = SpiderAppViewModel(settings: SpiderSettings(), stats: SpiderStats(), displayIDs: ["mac", "tall"], isPro: false)
+        let model = SpiderAppViewModel(settings: SpiderSettings(), stats: SpiderStats(), displayIDs: ["mac", "tall"])
         model.setActiveDisplayIndex(1)
         XCTAssertEqual(model.saved.displayID, "tall")
         model.updateDisplays(["tall", "mac"])

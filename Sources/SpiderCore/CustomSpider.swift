@@ -206,7 +206,7 @@ public struct CustomSpiderPreset: Equatable, Identifiable, Codable, Sendable {
 
     /// Two extra curated variants per species, shown after the classic one and any the user saved.
     public static let curatedPalettes: [CustomSpiderPreset] = [
-        // Black Widow (Free): Classic = Ruby (R1)
+        // Black Widow: Classic = Ruby (R1)
         CustomSpiderPreset(
             id: CustomSpiderPreset.crimsonGardenOrbID,
             name: "Sapphire",
@@ -231,7 +231,7 @@ public struct CustomSpiderPreset: Equatable, Identifiable, Codable, Sendable {
             marking: .tigerBrindle,
             legSilhouette: .slender
         ),
-        // Jumping Spider (Free): Classic = Midnight (JP1)
+        // Jumping Spider: Classic = Midnight (JP1)
         CustomSpiderPreset(
             id: CustomSpiderPreset.regalPeachJumpID,
             name: "Copper",
@@ -256,7 +256,7 @@ public struct CustomSpiderPreset: Equatable, Identifiable, Codable, Sendable {
             marking: .cross,
             legSilhouette: .stocky
         ),
-        // Tarantula (Pro): Classic = Red Knee
+        // Tarantula: Classic = Red Knee
         CustomSpiderPreset(
             id: CustomSpiderPreset.skeletonTarantulaID,
             name: "Skeleton",
@@ -281,7 +281,7 @@ public struct CustomSpiderPreset: Equatable, Identifiable, Codable, Sendable {
             marking: .none,
             legSilhouette: .stocky
         ),
-        // Bioluminescent (Pro): Classic = Lagoon (B-A Glacier-Cyan)
+        // Bioluminescent: Classic = Lagoon (B-A Glacier-Cyan)
         CustomSpiderPreset(
             id: CustomSpiderPreset.abyssalMintBioID,
             name: "Jelly",
@@ -306,7 +306,7 @@ public struct CustomSpiderPreset: Equatable, Identifiable, Codable, Sendable {
             marking: .bioSpots,
             legSilhouette: .slender
         ),
-        // Origami Spider (Pro): Classic = Lantern
+        // Origami Spider: Classic = Lantern
         CustomSpiderPreset(
             id: CustomSpiderPreset.sumiMidnightOrigamiID,
             name: "Shadow",
@@ -331,7 +331,7 @@ public struct CustomSpiderPreset: Equatable, Identifiable, Codable, Sendable {
             marking: .suitEmblem,
             legSilhouette: .slender
         ),
-        // Robot Spider (Pro): Classic = Stealth
+        // Robot Spider: Classic = Stealth
         CustomSpiderPreset(
             id: CustomSpiderPreset.venomCyberBotID,
             name: "Toxic",

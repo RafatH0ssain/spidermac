@@ -3,7 +3,7 @@ import XCTest
 @testable import SpiderMacApp
 
 final class SavedSettingsTests: XCTestCase {
-    private let proConfig = SpiderSettings(
+    private let multiColonyConfig = SpiderSettings(
         activeRoster: [.builtIn(.mossback), .builtIn(.orbWeaver)],
         territorySpan: .fullTop,
         curiosity: 0.9,
@@ -14,34 +14,22 @@ final class SavedSettingsTests: XCTestCase {
         )
     )
 
-    func testEditMadeWhileFreeKeepsProConfig() {
-        let before = proConfig.effective(isPro: false, monitorCount: 2)
-        var after = before
-        after.isHidden = true
-        let saved = proConfig.applyingEdits(from: before, to: after)
-
-        XCTAssertTrue(saved.isHidden)
-        var expected = proConfig
-        expected.isHidden = true
-        XCTAssertEqual(saved.effective(isPro: true, monitorCount: 2), expected.effective(isPro: true, monitorCount: 2))
-    }
-
     func testUndockAndRedockRestoresSecondColony() {
-        let docked = proConfig.effective(isPro: true, monitorCount: 2)
-        let undocked = proConfig.effective(isPro: true, monitorCount: 1)
+        let docked = multiColonyConfig.effective(monitorCount: 2)
+        let undocked = multiColonyConfig.effective(monitorCount: 1)
         XCTAssertNil(undocked.secondaryColony)
 
         var edited = undocked
         edited.sizeScale = 1.2
-        let saved = proConfig.applyingEdits(from: undocked, to: edited)
-        XCTAssertEqual(saved.effective(isPro: true, monitorCount: 2).secondaryColony, docked.secondaryColony)
+        let saved = multiColonyConfig.applyingEdits(from: undocked, to: edited)
+        XCTAssertEqual(saved.effective(monitorCount: 2).secondaryColony, docked.secondaryColony)
         XCTAssertEqual(saved.sizeScale, 1.2)
     }
 
     func testEditingMovedSecondColonyKeepsItsHomeDisplay() {
-        var config = proConfig
+        var config = multiColonyConfig
         config.territorySpan = .corner
-        let undocked = config.effective(isPro: true, monitorCount: 1)
+        let undocked = config.effective(monitorCount: 1)
         XCTAssertEqual(undocked.secondaryColony?.displayIndex, 0)
 
         var edited = undocked
@@ -53,10 +41,10 @@ final class SavedSettingsTests: XCTestCase {
     }
 
     func testRemovingSecondColonySticks() {
-        let before = proConfig.effective(isPro: true, monitorCount: 2)
+        let before = multiColonyConfig.effective(monitorCount: 2)
         var after = before
         after.secondaryColony = nil
-        XCTAssertNil(proConfig.applyingEdits(from: before, to: after).secondaryColony)
+        XCTAssertNil(multiColonyConfig.applyingEdits(from: before, to: after).secondaryColony)
     }
 
     func testGlobalShortcutsAreOptIn() throws {
@@ -66,19 +54,19 @@ final class SavedSettingsTests: XCTestCase {
     }
 
     func testDropRecordOnlyMatchesTheLayoutItWasMadeIn() {
-        let record = DropRecord(frame: Rect2(x: 10, y: 20, width: 400, height: 400), point: Vec2(x: 200, y: 200), colony: 0, settings: proConfig)
-        XCTAssertEqual(record?.isValid(for: proConfig, colony: 0), true)
-        XCTAssertEqual(record?.isValid(for: proConfig, colony: 1), false)
+        let record = DropRecord(frame: Rect2(x: 10, y: 20, width: 400, height: 400), point: Vec2(x: 200, y: 200), colony: 0, settings: multiColonyConfig)
+        XCTAssertEqual(record?.isValid(for: multiColonyConfig, colony: 0), true)
+        XCTAssertEqual(record?.isValid(for: multiColonyConfig, colony: 1), false)
 
-        var moved = proConfig
+        var moved = multiColonyConfig
         moved.homeCorner = .bottomLeft
         XCTAssertEqual(record?.isValid(for: moved, colony: 0), false)
 
-        var off = proConfig
+        var off = multiColonyConfig
         off.stayWhereDropped = false
         XCTAssertEqual(record?.isValid(for: off, colony: 0), false)
 
-        var single = proConfig
+        var single = multiColonyConfig
         single.secondaryColony = nil
         XCTAssertNil(DropRecord(frame: Rect2(x: 0, y: 0, width: 400, height: 400), point: .zero, colony: 1, settings: single))
     }
@@ -86,7 +74,7 @@ final class SavedSettingsTests: XCTestCase {
     @MainActor func testTryingAllDisplaysKeepsTheSecondColony() {
         var settings = SpiderSettings()
         settings.secondaryColony = SecondaryColonyConfig(activeRoster: [.builtIn(.mossback), .builtIn(.tarantula)], homeCorner: .bottomLeft, silkTint: .gossamer)
-        let viewModel = SpiderAppViewModel(settings: settings, stats: SpiderStats(), monitorCount: 2, isPro: true)
+        let viewModel = SpiderAppViewModel(settings: settings, stats: SpiderStats(), monitorCount: 2)
         viewModel.setActiveTerritorySpan(.allMonitors)
         XCTAssertNil(viewModel.settings.secondaryColony)
         viewModel.setActiveTerritorySpan(.corner)
@@ -114,9 +102,9 @@ final class SavedSettingsTests: XCTestCase {
     /// The user's own spiders have a row of their own in the picker.
     @MainActor func testCustomSpidersDoNotPushBuiltInColorsOut() {
         let mine = (1...3).map { CustomSpiderPreset(name: "Mine \($0)", behaviorSpecies: .orbWeaver) }
-        let before = SpiderAppViewModel(settings: SpiderSettings(), stats: SpiderStats(), monitorCount: 1, isPro: true)
+        let before = SpiderAppViewModel(settings: SpiderSettings(), stats: SpiderStats(), monitorCount: 1)
         let after = SpiderAppViewModel(
-            settings: SpiderSettings(customSpiders: mine, activeRoster: [.custom(mine[0].id)]), stats: SpiderStats(), monitorCount: 1, isPro: true
+            settings: SpiderSettings(customSpiders: mine, activeRoster: [.custom(mine[0].id)]), stats: SpiderStats(), monitorCount: 1
         )
         XCTAssertEqual(after.paletteOptions(for: .orbWeaver).map(\.name), before.paletteOptions(for: .orbWeaver).map(\.name))
     }

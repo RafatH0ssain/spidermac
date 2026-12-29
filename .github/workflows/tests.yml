@@ -18,18 +18,13 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - name: Listing and website
-        run: python3 scripts/check-release.py
       - name: Unit and regression tests
         run: swift test
-      - name: App Store build
-        run: |
-          xcodebuild -project SpiderMac.xcodeproj -scheme SpiderMac -configuration Release \
-            -derivedDataPath build CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= -quiet
+      - name: Build app bundle
+        run: ./scripts/build-app.sh
       - name: Smoke test
         run: |
-          app=build/Build/Products/Release/SpiderMac.app/Contents/MacOS/SpiderMac
-          if strings -a "$app" | grep -q SPIDERMAC_PREVIEW_PRO; then echo "The Pro override is in the release build"; exit 1; fi
+          app=dist/SpiderMac.app/Contents/MacOS/spidermac
           "$app" & pid=$!
           sleep 15
           kill -0 $pid

@@ -3,8 +3,8 @@ import AppKit
 @testable import SpiderCore
 @testable import SpiderMacApp
 
-/// One test per problem found in the independent review of 25 December 2026.
-final class ReviewFindingsTests: XCTestCase {
+/// Regression tests for rendering, behavior, and colony edge cases.
+final class RegressionTests: XCTestCase {
     private let corner = Rect2(x: 0, y: 0, width: 400, height: 400)
 
     /// Runs time the way the app does: full steps while something moves, idle time otherwise.
@@ -81,14 +81,14 @@ final class ReviewFindingsTests: XCTestCase {
         let mine = CustomSpiderPreset(name: "Mine", behaviorSpecies: .orbWeaver)
         var settings = SpiderSettings(customSpiders: [mine], activeRoster: [.builtIn(.orbWeaver)])
         settings.secondaryColony = SecondaryColonyConfig(activeRoster: [.custom(mine.id)])
-        let model = SpiderAppViewModel(settings: settings, stats: SpiderStats(), monitorCount: 1, isPro: true)
+        let model = SpiderAppViewModel(settings: settings, stats: SpiderStats(), monitorCount: 1)
         model.deleteCustomSpider(id: mine.id)
         XCTAssertEqual(model.saved.secondaryColony?.activeRoster, [.builtIn(.orbWeaver)])
     }
 
     @MainActor
     func testPickingTheSameCornerAsksForTheWebBack() {
-        let model = SpiderAppViewModel(settings: SpiderSettings(), stats: SpiderStats(), monitorCount: 1, isPro: true)
+        let model = SpiderAppViewModel(settings: SpiderSettings(), stats: SpiderStats(), monitorCount: 1)
         var asked: [Int] = []
         model.onBringHome = { asked.append($0) }
         model.setActiveCorner(model.activeHomeCorner)
@@ -130,19 +130,5 @@ final class ReviewFindingsTests: XCTestCase {
         XCTAssertGreaterThan(middle.redComponent, 0.9)
         XCTAssertGreaterThan(middle.blueComponent, 0.9)
         XCTAssertLessThan(middle.greenComponent, 0.35)
-    }
-
-    /// A customer's webs must not start out as the free ones.
-    @MainActor
-    func testProIsRememberedUntilStoreKitAnswers() async throws {
-        let name = "spidermac.tests.\(UUID().uuidString)", memory = try XCTUnwrap(UserDefaults(suiteName: name))
-        defer { memory.removePersistentDomain(forName: name) }
-        XCTAssertFalse(ProStoreManager(memory: memory).isPro)
-        memory.set(true, forKey: "spidermac.wasPro")
-        let store = ProStoreManager(memory: memory)
-        XCTAssertTrue(store.isPro, "from the first frame")
-        await store.refreshEntitlements()
-        XCTAssertFalse(store.isPro, "nothing was really bought, and StoreKit has the last word")
-        XCTAssertFalse(memory.bool(forKey: "spidermac.wasPro"))
     }
 }

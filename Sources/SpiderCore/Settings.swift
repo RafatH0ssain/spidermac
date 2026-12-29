@@ -32,13 +32,6 @@ public enum SpiderSpecies: String, CaseIterable, Identifiable, Codable, Sendable
         }
     }
 
-    public var isProSpecies: Bool {
-        switch self {
-        case .orbWeaver, .jumpingSpider: return false
-        case .tarantula, .radioactiveOrigin, .suitSpider, .mossback: return true
-        }
-    }
-
     public var profile: SpeciesProfile {
         switch self {
         case .orbWeaver:
@@ -392,7 +385,7 @@ public struct SpiderSettings: Equatable, Codable, Sendable {
     /// Seconds between stray bugs. Each visit keeps her moving for a while, so this decides most of the energy used.
     public static let usualBugInterval = 60.0
 
-    /// What a new user sees: Copper, the friendliest of the free spiders, large enough to notice.
+    /// What a new user sees: Copper, a friendly jumping spider, large enough to notice.
     public static var firstRun: SpiderSettings {
         SpiderSettings(activeRoster: [.custom(CustomSpiderPreset.regalPeachJumpID)], sizeScale: 1.4)
     }

@@ -1,14 +1,11 @@
 import Foundation
 
 /// The app saves what the user asked for and runs a trimmed copy of it. Limits that come and go
-/// (Pro, connected displays) only ever touch the running copy, so nothing is lost when they lift.
+/// (connected displays) only ever touch the running copy, so nothing is lost when they lift.
 extension SpiderSettings {
     /// The copy that can actually run right now.
-    public func effective(isPro: Bool, monitorCount: Int) -> SpiderSettings {
+    public func effective(monitorCount: Int) -> SpiderSettings {
         var result = self
-        if !isPro {
-            ProEntitlements.enforceFreeTier(&result)
-        }
         ColonyRules.sanitize(&result, monitorCount: monitorCount)
         return result
     }
@@ -32,31 +29,17 @@ extension SpiderSettings {
         return result
     }
 
-    /// Carries an edit of the running copy back to the saved settings. Limited fields the edit left alone keep their saved value.
+    /// Carries an edit of the running copy back to the saved settings. Display-limited fields the edit left alone keep their saved value.
     public func applyingEdits(from before: SpiderSettings, to after: SpiderSettings) -> SpiderSettings {
         var result = after
-        if after.activeRoster == before.activeRoster {
-            result.activeRoster = activeRoster
-            result.activeSpecies = activeSpecies
-            result.species = species
-            result.spiderCount = spiderCount
-        }
-        if after.territorySpan == before.territorySpan { result.territorySpan = territorySpan }
         if after.displayIndex == before.displayIndex && after.displayID == before.displayID {
             result.displayIndex = displayIndex
             result.displayID = displayID
         }
-        if after.silkTint == before.silkTint { result.silkTint = silkTint }
-        if after.curiosity == before.curiosity { result.curiosity = curiosity }
-        if after.stayWhereDropped == before.stayWhereDropped { result.stayWhereDropped = stayWhereDropped }
 
         if after.secondaryColony == before.secondaryColony {
             result.secondaryColony = secondaryColony
         } else if let saved = secondaryColony, let old = before.secondaryColony, var new = after.secondaryColony {
-            if new.activeRoster == old.activeRoster {
-                new.activeRoster = saved.activeRoster
-                new.species = saved.species
-            }
             if new.homeCorner == old.homeCorner { new.homeCorner = saved.homeCorner }
             if new.territorySpan == old.territorySpan { new.territorySpan = saved.territorySpan }
             if new.displayIndex == old.displayIndex && new.displayID == old.displayID {

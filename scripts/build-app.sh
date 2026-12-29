@@ -70,7 +70,7 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
   <key>NSHighResolutionCapable</key>
   <true/>
   <key>NSHumanReadableCopyright</key>
-  <string>Copyright © 2026 SpiderMac. All rights reserved.</string>
+  <string>Copyright © 2026 Rafat Hossain. MIT License.</string>
 </dict>
 </plist>
 EOF

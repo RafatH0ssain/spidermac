@@ -1,5 +1,4 @@
 import AppKit
-import StoreKit
 import SwiftUI
 import SpiderCore
 
@@ -78,15 +77,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private var isVisitingFromAnotherApp = false
     /// When the popover last closed with the pointer on the icon, other than by Esc or a finished click.
     private var closedUnderPointerAt: TimeInterval = 0
-    /// When Spider Studio, the Pro window or the controls window last lost the keyboard.
+    /// When Spider Studio, Show Someone, or the controls window last lost the keyboard.
     private var ownWindowLostKeyboardAt: TimeInterval = 0
     private var isClosingOnPurpose = false
     private let popoverEscape = EscapeStack()
     private var popoverMonitors: [Any] = []
     private var terminateSignal: DispatchSourceSignal?
     private var studioController: SpiderStudioWindowController?
-    private var storeManager: ProStoreManager!
-    private var upgradeController: ProUpgradeWindowController?
     private var controlsWindow: NSWindow?
     private var pendingSaveWorkItem: DispatchWorkItem?
 
@@ -115,7 +112,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private let hasLaunchedKey = "spidermac.hasLaunched"
     private let firstLaunchKey = "spidermac.firstLaunch"
     private let keepHerAskedKey = MacOSSystemBridge.keepHerAskedKey
-    private let ratingAskedKey = "spidermac.ratingAsked"
     private let note = SpiderNote()
     private let showOffController = ShowOffWindowController()
     private var isIntroductionDue = false
@@ -142,11 +138,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
 
-        storeManager = ProStoreManager()
-        upgradeController = ProUpgradeWindowController(storeManager: storeManager)
-
         let savedStats = loadStats()
-        viewModel = SpiderAppViewModel(settings: loadSettings(), stats: savedStats, displayIDs: Self.connectedDisplayIDs, isPro: storeManager.isPro)
+        viewModel = SpiderAppViewModel(settings: loadSettings(), stats: savedStats, displayIDs: Self.connectedDisplayIDs)
         let savedSettings = viewModel.settings
         if let data = UserDefaults.standard.data(forKey: dropsKey) {
             dropRecords = (try? JSONDecoder().decode([Int: DropRecord].self, from: data)) ?? [:]
@@ -172,10 +165,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
         primaryColony = ColonyInstance(index: 0, displayIndex: savedSettings.displayIndex, simulation: primarySim)
         studioController = SpiderStudioWindowController(viewModel: viewModel)
-        storeManager.onEntitlementChanged = { [weak self] unlocked in
-            guard let self else { return }
-            self.viewModel.setProUnlocked(unlocked)
-        }
         setupViewModelCallbacks()
         updateAutoHide()
         setupOverlayWindow(for: primaryColony, frame: primaryRect)
@@ -251,7 +240,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     }
 
     private var isAnyWindowOpen: Bool {
-        popover?.isShown == true || controlsWindow?.isVisible == true || studioController?.isVisible == true || upgradeController?.isVisible == true || showOffController.isVisible
+        popover?.isShown == true || controlsWindow?.isVisible == true || studioController?.isVisible == true || showOffController.isVisible
     }
 
     /// Puts a note beside the first web's spider. Returns false when she is out of sight.
@@ -262,23 +251,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         guard let screen = screen(at: spot) ?? colony.overlayWindow?.screen, !coveredDisplays.contains(where: { $0.intersects(screen.frame) }) else { return false }
         note.show(text, choices, beside: spot, clearOf: 46 * colony.simulation.settings.sizeScale, in: screen.visibleFrame, for: seconds)
         return true
-    }
-
-    /// Apple decides whether its rating window really appears, and never more than three times a year.
-    private func askForRatingIfDue(in controller: NSViewController?) {
-        let defaults = UserDefaults.standard
-        guard let controller, Asking.forRating(
-            caught: primaryColony.simulation.stats.bugsCaught,
-            since: defaults.object(forKey: firstLaunchKey) as? Date,
-            now: Date(),
-            asked: defaults.bool(forKey: ratingAskedKey)
-        ) else { return }
-        // Not on top of whatever they opened the controls for.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
-            guard let self, controller.view.window?.isVisible == true, !UserDefaults.standard.bool(forKey: self.ratingAskedKey) else { return }
-            UserDefaults.standard.set(true, forKey: self.ratingAskedKey)
-            AppStore.requestReview(in: controller)
-        }
     }
 
     /// Opening the app again is the way back in when the menu bar icon is hidden. Always a window: a popover that
@@ -610,7 +582,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         viewModel.onSettingsChanged = { [weak self] rawSettings in
             guard let self else { return }
             let liveMonitors = max(1, NSScreen.screens.count)
-            let newSettings = rawSettings.effective(isPro: self.storeManager.isPro, monitorCount: liveMonitors)
+            let newSettings = rawSettings.effective(monitorCount: liveMonitors)
             self.viewModel.syncSanitizedSettings(newSettings, monitorCount: liveMonitors)
 
             let oldSettings = self.primaryColony.simulation.settings
@@ -718,21 +690,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             self.controlsWindow?.close()
         }
 
-        viewModel.onRequestUpgrade = { [weak self] feature in
-            guard let self else { return }
-            self.isVisitingFromAnotherApp = false
-            self.popover?.close()
-            self.upgradeController?.show(highlighting: feature, spider: self.viewModel.wantedSpider)
-            self.viewModel.wantedSpider = nil
-            self.controlsWindow?.close()
-        }
-
         viewModel.onSpawnBug = { [weak self] kind, colonyIdx in
             guard let self else { return }
-            let allowedKind = self.storeManager.isPro ? kind : nil
-            let allowedColony = self.storeManager.isPro ? colonyIdx : 0
-            let target = (allowedColony == 1 ? self.secondaryColony : nil) ?? self.primaryColony!
-            _ = target.simulation.spawnBug(kind: allowedKind)
+            let target = (colonyIdx == 1 ? self.secondaryColony : nil) ?? self.primaryColony!
+            _ = target.simulation.spawnBug(kind: kind)
             self.showIfHidden()
             self.updateTimerCadence()
             target.refreshAll()
@@ -1440,12 +1401,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         }
         viewModel.stats = primaryColony.simulation.stats
         if controlsWindow?.isVisible == false { viewModel.timesOpened += 1 }
-        storeManager.checkAgainIfFree()
         NSApp.activate(ignoringOtherApps: true)
         controlsWindow?.makeKeyAndOrderFront(nil)
         controlsWindow?.orderFrontRegardless()
         note.close()
-        askForRatingIfDue(in: controlsWindow?.contentViewController)
     }
 
     /// Icons that do not fit are parked behind or left of the notch. A popover from a menu bar that hides itself
@@ -1477,7 +1436,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             viewModel.stats = primaryColony.simulation.stats
         }
         viewModel.timesOpened += 1
-        storeManager.checkAgainIfFree()
         // Pressing the icon can bring the other app forward for a moment, so a window that had the keyboard
         // until just now still counts as the one in use.
         isVisitingFromAnotherApp = !MacOSSystemBridge.isOwnWindow(NSApp.keyWindow) && CACurrentMediaTime() - ownWindowLostKeyboardAt > 0.5
@@ -1487,7 +1445,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         popover.contentViewController?.view.window?.makeKey()
         watchForLeaving()
         note.close()
-        askForRatingIfDue(in: popover.contentViewController)
     }
 
     private func closePopoverOnPurpose() {

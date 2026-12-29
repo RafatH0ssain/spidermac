@@ -190,7 +190,7 @@ final class MacOSSystemBridge {
     /// The app in front before SpiderMac.
     static var previousApp: NSRunningApplication?
 
-    /// Spider Studio, the Pro window or the controls window, as opposed to webs, popovers and menus.
+    /// Spider Studio, Show Someone, or the controls window, as opposed to webs, popovers and menus.
     static func isOwnWindow(_ window: NSWindow?) -> Bool {
         window.map { $0.level == .normal && $0.canBecomeMain } ?? false
     }

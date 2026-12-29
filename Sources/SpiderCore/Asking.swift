@@ -7,10 +7,4 @@ public enum Asking {
         guard let firstLaunch, !asked, !opensAtLogin else { return false }
         return caught >= 3 && now.timeIntervalSince(firstLaunch) >= 600
     }
-
-    /// Apple's own rating window, for people who have had her around for a while.
-    public static func forRating(caught: Int, since firstLaunch: Date?, now: Date, asked: Bool) -> Bool {
-        guard let firstLaunch, !asked else { return false }
-        return caught >= 10 && now.timeIntervalSince(firstLaunch) >= 3 * 86_400
-    }
 }

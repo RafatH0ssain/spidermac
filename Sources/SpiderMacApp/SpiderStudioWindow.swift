@@ -579,21 +579,12 @@ private struct SpiderStudioView: View {
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
-                } else if !viewModel.isPro {
-                    Text("Designing her is free. Putting her on your desktop is Pro.")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
                 }
 
                 Spacer()
 
                 Button {
                     commitDraft()
-                    guard viewModel.isPro else {
-                        viewModel.onRequestUpgrade?(.customSpiderDeploy)
-                        return
-                    }
                     let currentRoster = viewModel.activeRoster
                     if currentRoster.count >= 3 {
                         flashStatus("Three spiders is the most. Remove one first.")
@@ -603,11 +594,7 @@ private struct SpiderStudioView: View {
                     }
                 } label: {
                     HStack(spacing: 5) {
-                        if !viewModel.isPro {
-                            Image(systemName: "lock.fill")
-                                .font(.system(size: 10, weight: .semibold))
-                        }
-                        Text(!viewModel.isPro ? "Add to Desktop · Pro" : (isOnWeb ? "On " : "Add to ") + (viewModel.hasSecondColony ? "Web \(viewModel.selectedColonyIndex + 1)" : "Desktop"))
+                        Text((isOnWeb ? "On " : "Add to ") + (viewModel.hasSecondColony ? "Web \(viewModel.selectedColonyIndex + 1)" : "Desktop"))
                             .font(.system(size: 11.5, weight: .semibold))
                     }
                     .foregroundStyle(.white)
@@ -629,7 +616,7 @@ private struct SpiderStudioView: View {
 
     /// The draft is already among the spiders of the web being edited.
     private var isOnWeb: Bool {
-        viewModel.isPro && viewModel.activeRoster.contains(.custom(draft.id))
+        viewModel.activeRoster.contains(.custom(draft.id))
     }
 
     private var proceduralControls: some View {
