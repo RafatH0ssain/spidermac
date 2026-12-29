@@ -10,8 +10,17 @@ Includes six species with three color variants each (Black Widow, Jumping Spider
 
 | | |
 | :---: | :---: |
-| ![Black Widow wrapping a moth](assets/catch.gif) | ![Dragging a tarantula](assets/carry.gif) |
+| ![Glow Spider wrapping a moth](assets/catch.gif) | ![Dragging a tarantula](assets/carry.gif) |
 | **Bug simulation** — moths, fireflies, ladybugs, and more spawn automatically or on demand | **Direct manipulation** — drag spiders or bugs across displays; optionally rebuild webs where dropped |
+
+## Colonies
+
+Each web runs up to three independent spiders with collision avoidance, path yielding, and species-specific hunting behaviors, plus an optional second web on another corner or monitor.
+
+| | |
+| :---: | :---: |
+| ![Three spiders sharing a canopy web](assets/colony.gif) | ![Three spiders with Warp teleporting across a canopy web](assets/colony-warp.gif) |
+| **Multi-species canopy** — Pink Toe, Lantern, and Copper patrolling and hunting across the top edge | **Special behaviors** — Lagoon, Toxic, and Warp (teleporting) on a dewdrop canopy web |
 
 ![Pixel Mode](assets/pixel.gif)
 
