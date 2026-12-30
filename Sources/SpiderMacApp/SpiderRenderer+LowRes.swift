@@ -616,10 +616,14 @@ extension SpiderRenderer {
 
         func fillDualTone(_ path: LowResPixelPath, alpha: CGFloat) {
             guard !path.isEmpty else { return }
-            // Dark shadow pixel shifted 1 cell down for high legibility on both light & dark wallpapers
+            // Contrast shadow pixel shifted 1 cell down for high legibility on both light & dark wallpapers
             ctx.saveGState()
             ctx.translateBy(x: 0, y: -cell)
-            ctx.setFillColor(CGColor(srgbRed: 0.02, green: 0.02, blue: 0.04, alpha: alpha * 0.34))
+            if silkType == .dark {
+                ctx.setFillColor(CGColor(srgbRed: 0.28, green: 0.28, blue: 0.30, alpha: alpha * 0.42))
+            } else {
+                ctx.setFillColor(CGColor(srgbRed: 0.02, green: 0.02, blue: 0.04, alpha: alpha * 0.34))
+            }
             path.fill(in: ctx)
             ctx.restoreGState()
 

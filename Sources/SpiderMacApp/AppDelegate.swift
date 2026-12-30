@@ -1423,7 +1423,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             // Closed by watchForLeaving(). A transient popover closes itself on the press of the icon, before the
             // click arrives, and never sees Esc while a picker is open on top.
             pop.behavior = .applicationDefined
-            pop.hasFullSizeContent = true
             // The closing animation would swallow a click on the icon that comes right after.
             pop.animates = false
             pop.delegate = self

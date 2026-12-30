@@ -40,7 +40,6 @@ struct MenuPopoverView: View {
         }
         .animation(.easeOut(duration: 0.16), value: showingSettings)
         .frame(width: menuWidth, height: menuHeight)
-        .popoverBacking()
         .onChange(of: viewModel.timesOpened) { showingSettings = false }
         .onAppear {
             escape?.closeTop = {
@@ -750,7 +749,6 @@ struct MenuPopoverView: View {
         }
         .padding(12)
         .frame(width: 282)
-        .popoverBacking()
     }
 
     private func speciesGridCard(_ species: SpiderSpecies, forSlot index: Int, currentSlot: SpiderSlot?) -> some View {
@@ -1066,7 +1064,6 @@ struct MenuPopoverView: View {
         }
         .padding(12)
         .frame(width: 248)
-        .popoverBacking()
     }
 
     private func shortcutRow(key: String, desc: String, hotkey: String? = nil) -> some View {
@@ -1156,11 +1153,6 @@ struct MenuPopoverView: View {
 }
 
 private extension View {
-    /// Keeps the text readable over whatever is behind the popover.
-    func popoverBacking() -> some View {
-        background(Color(nsColor: .windowBackgroundColor).opacity(0.85).ignoresSafeArea())
-    }
-
     /// The borderless menu style ignores the label's size, which leaves only a sliver to click.
     func pillMenu() -> some View {
         menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)

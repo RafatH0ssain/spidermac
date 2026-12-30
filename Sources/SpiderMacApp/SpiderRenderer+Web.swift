@@ -99,7 +99,15 @@ extension SpiderRenderer {
             return isDarkMode ? (0.96, 0.85, 0.56) : (0.66, 0.50, 0.20)
         case .natural:
             return isDarkMode ? (0.92, 0.92, 0.92) : (0.40, 0.40, 0.40)
+        case .dark:
+            return isDarkMode ? (0.12, 0.12, 0.14) : (0.06, 0.06, 0.07)
         }
+    }
+
+    static func silkHalo(for silkType: SilkTint) -> CGColor {
+        silkType == .dark
+            ? CGColor(srgbRed: 0.28, green: 0.28, blue: 0.30, alpha: 1.0)
+            : silkHaloColor
     }
 
     static func drawWeb(sim: WorldSimulation, in ctx: CGContext, isDarkMode: Bool) {
@@ -109,6 +117,7 @@ extension SpiderRenderer {
 
         let baseColor = silkBaseColor(for: sim, isDarkMode: isDarkMode)
         let silkType = sim.settings.silkTint
+        let haloColor = silkHalo(for: silkType)
 
         // Batch still strands by kind; one path each is much faster than one per strand.
         let anchorAlpha = CGFloat(Math2D.clamp(opacity * 0.68, min: 0.08, max: 0.92))
@@ -187,7 +196,7 @@ extension SpiderRenderer {
             case .gossamer:
                 // Real sunlit gossamer: no fake sparkle stars; continuous grazing sunlight sheen is drawn below.
                 break
-            case .natural:
+            case .natural, .dark:
                 if strand.kind == .spiral {
                     let kr: CGFloat = 0.85 * CGFloat(sim.settings.sizeScale)
                     knotPath.addEllipse(in: CGRect(x: a.x - kr, y: a.y - kr, width: kr * 2, height: kr * 2))
@@ -236,7 +245,7 @@ extension SpiderRenderer {
             ctx.setStrokeColor(CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: anchorAlpha))
             ctx.setLineWidth(1.1 * scale)
             ctx.saveGState()
-            ctx.setStrokeColor(silkHaloColor)
+            ctx.setStrokeColor(haloColor)
             ctx.setAlpha(anchorAlpha * 0.26)
             ctx.setLineWidth(2.2 * scale)
             ctx.addPath(anchorPath)
@@ -251,7 +260,7 @@ extension SpiderRenderer {
             ctx.setStrokeColor(CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: spokeAlpha))
             ctx.setLineWidth(spokeWidth)
             ctx.saveGState()
-            ctx.setStrokeColor(silkHaloColor)
+            ctx.setStrokeColor(haloColor)
             ctx.setAlpha(spokeAlpha * 0.26)
             ctx.setLineWidth(spokeWidth + 0.55)
             ctx.addPath(spokePath)
@@ -266,7 +275,7 @@ extension SpiderRenderer {
             ctx.setStrokeColor(CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: spiralAlpha))
             ctx.setLineWidth(spiralWidth)
             ctx.saveGState()
-            ctx.setStrokeColor(silkHaloColor)
+            ctx.setStrokeColor(haloColor)
             ctx.setAlpha(spiralAlpha * 0.26)
             ctx.setLineWidth(spiralWidth + 0.55)
             ctx.addPath(spiralPath)
@@ -286,7 +295,7 @@ extension SpiderRenderer {
             ctx.setStrokeColor(CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: spokeAlpha * 0.9))
             ctx.setLineWidth(0.95 * scale)
             ctx.saveGState()
-            ctx.setStrokeColor(silkHaloColor)
+            ctx.setStrokeColor(haloColor)
             ctx.setAlpha(spokeAlpha * 0.9 * 0.26)
             ctx.setLineWidth(2.05 * scale)
             ctx.addPath(bridgePath)
@@ -298,7 +307,7 @@ extension SpiderRenderer {
             ctx.strokePath()
         }
 
-        if silkType == .natural && !knotPath.isEmpty {
+        if (silkType == .natural || silkType == .dark) && !knotPath.isEmpty {
             ctx.setFillColor(CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: CGFloat(opacity * 0.55)))
             ctx.addPath(knotPath)
             ctx.fillPath()
@@ -358,9 +367,15 @@ extension SpiderRenderer {
                 dewPath.addEllipse(in: CGRect(x: node.position.x - r, y: node.position.y - r, width: r * 2, height: r * 2))
             }
             if !dewPath.isEmpty {
-                let dewColor: CGColor = silkType == .dewdrop
-                    ? CGColor(srgbRed: 0.90, green: 0.97, blue: 1.0, alpha: CGFloat(opacity * (isMorning ? 0.48 : 0.32)))
-                    : CGColor(srgbRed: 0.96, green: 0.96, blue: 0.96, alpha: CGFloat(opacity * (isMorning ? 0.40 : 0.24)))
+                let dewColor: CGColor
+                switch silkType {
+                case .dewdrop:
+                    dewColor = CGColor(srgbRed: 0.90, green: 0.97, blue: 1.0, alpha: CGFloat(opacity * (isMorning ? 0.48 : 0.32)))
+                case .dark:
+                    dewColor = CGColor(srgbRed: 0.30, green: 0.30, blue: 0.32, alpha: CGFloat(opacity * (isMorning ? 0.45 : 0.30)))
+                default:
+                    dewColor = CGColor(srgbRed: 0.96, green: 0.96, blue: 0.96, alpha: CGFloat(opacity * (isMorning ? 0.40 : 0.24)))
+                }
                 ctx.setFillColor(dewColor)
                 ctx.addPath(dewPath)
                 ctx.fillPath()
@@ -398,7 +413,7 @@ extension SpiderRenderer {
                 ctx.move(to: CGPoint(x: top.x, y: top.y))
                 ctx.addLine(to: CGPoint(x: nearest.position.x, y: nearest.position.y))
                 ctx.saveGState()
-                ctx.setStrokeColor(silkHaloColor)
+                ctx.setStrokeColor(haloColor)
                 ctx.setAlpha(threadAlpha * 0.26)
                 ctx.setLineWidth(1.8)
                 ctx.strokePath()
@@ -424,7 +439,7 @@ extension SpiderRenderer {
                 ctx.setStrokeColor(CGColor(srgbRed: baseColor.r, green: baseColor.g, blue: baseColor.b, alpha: CGFloat(opacity * 0.56)))
                 ctx.setLineWidth(0.8)
                 ctx.saveGState()
-                ctx.setStrokeColor(silkHaloColor)
+                ctx.setStrokeColor(haloColor)
                 ctx.setAlpha(CGFloat(opacity * 0.56 * 0.45))
                 ctx.setLineWidth(1.9)
                 ctx.addPath(tetherPath)
@@ -445,6 +460,7 @@ extension SpiderRenderer {
         guard opacity > 0.01 else { return }
 
         let baseColor = silkBaseColor(for: sim, isDarkMode: isDarkMode)
+        let haloColor = silkHalo(for: sim.settings.silkTint)
         let spokeWidth: CGFloat = 0.85 * CGFloat(sim.settings.sizeScale)
         let spiralWidth = spokeWidth * 0.70
 
@@ -464,7 +480,7 @@ extension SpiderRenderer {
             strandPath.move(to: CGPoint(x: a.x, y: a.y))
             strandPath.addQuadCurve(to: CGPoint(x: b.x, y: b.y), control: CGPoint(x: ctrl.x, y: ctrl.y))
             ctx.saveGState()
-            ctx.setStrokeColor(silkHaloColor)
+            ctx.setStrokeColor(haloColor)
             ctx.setAlpha(alpha * 0.26)
             ctx.setLineWidth(width + 0.55)
             ctx.addPath(strandPath)
@@ -484,7 +500,7 @@ extension SpiderRenderer {
             threadPath.move(to: CGPoint(x: anchor.x, y: anchor.y))
             threadPath.addLine(to: CGPoint(x: thread.tip.x, y: thread.tip.y))
             ctx.saveGState()
-            ctx.setStrokeColor(silkHaloColor)
+            ctx.setStrokeColor(haloColor)
             ctx.setAlpha(CGFloat(opacity * 0.55 * fade * 0.45))
             ctx.setLineWidth(1.8)
             ctx.addPath(threadPath)
@@ -506,7 +522,7 @@ extension SpiderRenderer {
         ctx.move(to: CGPoint(x: a.x, y: a.y))
         ctx.addLine(to: CGPoint(x: b.x, y: b.y))
         ctx.saveGState()
-        ctx.setStrokeColor(silkHaloColor)
+        ctx.setStrokeColor(silkHalo(for: sim.settings.silkTint))
         ctx.setAlpha(alpha * 0.26)
         ctx.setLineWidth(1.95)
         ctx.strokePath()
