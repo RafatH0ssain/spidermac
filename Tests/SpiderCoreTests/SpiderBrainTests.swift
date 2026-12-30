@@ -46,7 +46,7 @@ final class SpiderBrainTests: XCTestCase {
         caveSim.updateCursor(to: caveHub + Vec2(x: 15, y: 10), dt: 1.0 / 60.0)
         caveSim.step(dt: 1.0 / 60.0)
 
-        XCTAssertGreaterThan(caveSim.stats.venomShots, 0, "Cave Blocky should shoot venom when web is threatened")
+        XCTAssertGreaterThan(caveSim.stats.venomShots, 0, "Toxic should shoot venom when web is threatened")
         XCTAssertFalse(caveSim.spider.venomProjectiles.isEmpty)
 
         var radSim = WorldSimulation(
@@ -59,7 +59,7 @@ final class SpiderBrainTests: XCTestCase {
         radSim.updateCursor(to: radHub + Vec2(x: 15, y: 10), dt: 1.0 / 60.0)
         radSim.step(dt: 1.0 / 60.0)
 
-        XCTAssertEqual(radSim.stats.venomShots, 0, "Radioactive Origin should not shoot venom")
+        XCTAssertEqual(radSim.stats.venomShots, 0, "Glow Spider should not shoot venom")
         XCTAssertTrue(radSim.spider.venomProjectiles.isEmpty)
     }
 
@@ -993,7 +993,7 @@ final class SpiderBrainTests: XCTestCase {
             sim.spider.activity = .roaming(target: target)
             sim.step(dt: 1.0 / 60.0)
             guard let pose = sim.spider.displayPose else {
-                XCTFail("Mossback should have a held display pose")
+                XCTFail("Robot should have a held display pose")
                 return
             }
             XCTAssertEqual(pose.position.x / 2, (pose.position.x / 2).rounded(), accuracy: 0.0001)

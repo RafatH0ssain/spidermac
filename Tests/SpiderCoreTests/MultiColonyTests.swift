@@ -558,7 +558,7 @@ final class MultiColonyTests: XCTestCase {
             activeRoster: [
                 .builtIn(.tarantula),    // Tarantula
                 .builtIn(.jumpingSpider), // Jumping
-                .builtIn(.orbWeaver)      // Orb Weaver
+                .builtIn(.orbWeaver)      // Black Widow
             ],
             homeCorner: .topLeft,
             territorySpan: .halfTop,

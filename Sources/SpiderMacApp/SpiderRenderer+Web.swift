@@ -331,7 +331,7 @@ extension SpiderRenderer {
             ctx.fillPath()
         }
 
-        // The Orb Weaver's zig-zag through the hub.
+        // The Black Widow's zig-zag through the hub.
         if web.hasStabilimentum && web.builtStrandCount > 18 {
             let hub = web.hubPosition
             let diag = sim.settings.homeCorner.inwardDiagonal

@@ -241,9 +241,9 @@ final class MossbackTests: XCTestCase {
             if case .perched = sim.spider.activity, sawVanished { break }
         }
 
-        XCTAssertTrue(sawVanished, "Ender Blocky should vanish mid-teleport")
-        XCTAssertTrue(sawParticles, "Ender Blocky should emit purple ender particles")
-        XCTAssertEqual(maxHop, 0.0, accuracy: 0.001, "Ender Blocky should teleport instead of arcing through the air")
+        XCTAssertTrue(sawVanished, "Warp should vanish mid-teleport")
+        XCTAssertTrue(sawParticles, "Warp should emit purple particles")
+        XCTAssertEqual(maxHop, 0.0, accuracy: 0.001, "Warp should teleport instead of arcing through the air")
         XCTAssertEqual(sim.spider.position.distance(to: target), 0, accuracy: 0.5)
         XCTAssertFalse(sim.spider.isVanished)
     }
@@ -264,7 +264,7 @@ final class MossbackTests: XCTestCase {
             enderSim.step(dt: 1.0 / 60.0)
             if enderSim.stats.bugsCaught > 0 { break }
         }
-        XCTAssertEqual(enderSim.stats.bugsCaught, 1, "Ender Blocky should catch corner prey instead of teleport-looping")
+        XCTAssertEqual(enderSim.stats.bugsCaught, 1, "Warp should catch corner prey instead of teleport-looping")
 
         var orbSim = WorldSimulation(
             bounds: screen,
@@ -278,6 +278,6 @@ final class MossbackTests: XCTestCase {
             orbSim.step(dt: 1.0 / 60.0)
             if orbSim.stats.bugsCaught > 0 { break }
         }
-        XCTAssertEqual(orbSim.stats.bugsCaught, 1, "Orb Weaver should catch prey trapped in the screen corner")
+        XCTAssertEqual(orbSim.stats.bugsCaught, 1, "Black Widow should catch prey trapped in the screen corner")
     }
 }

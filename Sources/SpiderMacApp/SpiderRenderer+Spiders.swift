@@ -740,7 +740,7 @@ extension SpiderRenderer {
                 // Robot Spider V2: anodized alloy struts, parallel machined steel/brass piston rod, steel servo drum & ankle pin
                 let chassis: BodyRGB, plate: BodyRGB, bevel: BodyRGB, metalPin: BodyRGB
                 switch variant {
-                case 1: // V2 Bio-Hazard Bile: dark gunmetal armor struts + radioactive acid-lime servo rings & tips
+                case 1: // dark gunmetal armor struts + radioactive acid-lime servo rings & tips
                     chassis = BodyRGB(r: 0.21, g: 0.23, b: 0.25); plate = BodyRGB(r: 0.36, g: 0.40, b: 0.43); bevel = BodyRGB(r: 0.74, g: 0.78, b: 0.80); metalPin = BodyRGB(r: 0.62, g: 0.96, b: 0.06)
                 case 2:
                     chassis = BodyRGB(r: 0.23, g: 0.14, b: 0.41); plate = BodyRGB(r: 0.36, g: 0.22, b: 0.63); bevel = BodyRGB(r: 0.72, g: 0.60, b: 0.95); metalPin = BodyRGB(r: 0.89, g: 0.84, b: 1.0)

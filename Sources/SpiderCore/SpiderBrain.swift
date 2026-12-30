@@ -28,19 +28,19 @@ public struct SpiderAgent: Sendable {
     public var enderParticles: [EnderParticle] = []
     public var isotopeMotes: [IsotopeMote] = []
     public var bioPulse: Double = 0
-    /// When true (Ender Blocky), vanishes and reappears with purple particles instead of jumping.
+    /// When true (Warp), vanishes and reappears with purple particles instead of jumping.
     public var teleportsInsteadOfJumping: Bool = false
-    /// When true (Cave Blocky), spits Minecraft-style pixelated poison droplets at threats.
+    /// When true (Toxic), spits venom droplets at threats.
     public var spitsBlockyVenom: Bool = false
     /// Distinguishes the 3 curated variants of any species (0 = classic, 1 = alt 1, 2 = alt 2).
     public var variantIndex: Int = 0
     /// Distinguishes Origami Spider variants (classic, shadow fold, gilded crane).
     public var suitVariant: SuitVariant = .classic
-    /// 1.0 = fully visible, ~0.12 = Stealth Crimson active camouflage.
+    /// 1.0 = fully visible, ~0.12 = Crane active camouflage.
     public var cloakAlpha: Double = 1.0
-    /// 0..1 decaying crimson-gold bio-electric crackle for Stealth Crimson.
+    /// 0..1 decaying crimson-gold bio-electric crackle for Crane.
     public var venomStrikePulse: Double = 0
-    /// 0..1 decaying dark tendril surge for Symbiote Black.
+    /// 0..1 decaying dark tendril surge for Shadow.
     public var symbioteSurge: Double = 0
     /// 0..1 smoothly decaying post-arrival materialization shimmer for Warp.
     public var warpArrivePulse: Double = 0
@@ -739,7 +739,7 @@ public struct SpiderAgent: Sendable {
             }
         }
 
-        // The Suit Spider swings from the cursor.
+        // Origami swings from the cursor.
         if !isLureActive && settings.species == .suitSpider && settings.homeCorner.isTop,
            distToCursor < 110 && cursorSpeed > 260 && cursorSpeed < fleeSpeedThreshold,
            case .perched = activity {
@@ -749,7 +749,7 @@ public struct SpiderAgent: Sendable {
             activity = .pendulumSwing(anchor: swingAnchor, ropeLength: rope, timer: 1.4)
         }
 
-        // Radioactive Origin and Cave Blocky spit venom when the cursor gets close or tears the web.
+        // Toxic spits venom when the cursor gets close or tears the web.
         if !reduceMotion && !isLureActive && (profile.shootsVenom || spitsBlockyVenom) && venomCooldown <= 0 {
             let toreWeb = vibrations.contains(where: { $0.source == .tear })
             let threateningWeb = distCursorToHub < web.webRadius * 0.65 && cursorSpeed > 180
@@ -934,7 +934,7 @@ public struct SpiderAgent: Sendable {
                 } else {
                     turnToward(cursorAngle, maxRate: 4.0, dt: dt)
                 }
-                // Jumping Spider and Suit Spider stalk; the tarantula stays calm.
+                // Jumping Spider and Origami stalk; the tarantula stays calm.
                 let stalkDelay = settings.species == .jumpingSpider ? 0.35 : 0.75
                 if stalkCooldown <= 0 && settings.species != .tarantula && distToCursor < awarenessRadius * 0.85 && distToCursor > 44 && cursorSpeed < 220 && effectiveCuriosity > 0.45 && idleTimer > stalkDelay {
                     activity = .stalking(target: cursor, hopCooldown: 0.7)
@@ -950,7 +950,7 @@ public struct SpiderAgent: Sendable {
 
             if repairDelay > 0 { repairDelay -= dt }
 
-            // Orb Weaver and Radioactive Origin weave and repair first; Jumping and Suit would rather roam.
+            // Black Widow and Glow Spider weave and repair first; Jumping Spider and Origami would rather roam.
             let weavePriority = (settings.species == .orbWeaver || settings.species == .radioactiveOrigin)
             if weavePriority, let nextUnbuilt = web.nextStrandToBuild(excluding: claimedStrands), idleTimer > 0.3 * perchedTimingFactor {
                 activity = .weaving(strandId: nextUnbuilt, isRepair: false, phase: .movingToStart)
@@ -1796,7 +1796,7 @@ public struct SpiderAgent: Sendable {
                 break
             }
             if settings.species == .suitSpider && suitVariant == .symbiote && !reduceMotion && bugDist > 48 && bugDist < 155 {
-                // Symbiote lashes a dark tendril and lunges straight onto the bug.
+                // Shadow lashes a dark tendril and lunges straight onto the bug.
                 webZipLineEnd = reachableBugPos
                 symbioteSurge = max(symbioteSurge, 0.85)
                 desiredFangs = 1.0
@@ -2431,7 +2431,7 @@ public struct SpiderAgent: Sendable {
             idleTimer = 0
 
         case .mossback:
-            // Ender Blocky occasionally vanishes and reappears across the web like an Enderman.
+            // Warp occasionally vanishes and reappears across the web.
             if teleportsInsteadOfJumping && !reduceMotion && roll < 0.48 {
                 let dest: Vec2
                 if let wp = pickFreeWaypoint(from: web.patrolWaypoints, preferredIndex: Int(roll * 100.0) + agentIndex * 2, others: otherSpiders, clearance: minSeparation * 1.1, bounds: bounds, inset: safeInset) {
@@ -2468,7 +2468,7 @@ public struct SpiderAgent: Sendable {
         case .suitSpider:
             switch suitVariant {
             case .classic:
-                // Classic Suit: occasional upside-down hang from the top edge, web-zips, short leaps.
+                // Lantern: occasional upside-down hang from the top edge, web-zips, short leaps.
                 if settings.homeCorner.isTop && !reduceMotion && roll < 0.30 {
                     let dropDist = min(115.0, bounds.height * 0.28)
                     let targetY = max(bounds.minY + 56, position.y - dropDist)
@@ -2498,7 +2498,7 @@ public struct SpiderAgent: Sendable {
                 }
 
             case .symbiote:
-                // Symbiote Black: aggressive tendril-zips & fast predatory prowling.
+                // Shadow: aggressive tendril-zips & fast predatory prowling.
                 if !web.patrolWaypoints.isEmpty {
                     let idx = (Int(roll * 100.0) + agentIndex * 2) % web.patrolWaypoints.count
                     let wp = web.patrolWaypoints[idx]
@@ -2520,7 +2520,7 @@ public struct SpiderAgent: Sendable {
                 }
 
             case .stealth:
-                // Stealth Crimson: silent low-profile cloaked dashes along waypoints.
+                // Crane: silent low-profile cloaked dashes along waypoints.
                 if !web.patrolWaypoints.isEmpty {
                     let idx = (Int(roll * 100.0) + agentIndex * 2) % web.patrolWaypoints.count
                     let wp = web.patrolWaypoints[idx]

@@ -30,11 +30,11 @@ public struct WorldSimulation: Sendable {
     public private(set) var draggedCompanionIndex: Int? = nil
     public private(set) var lastFrameEvents: FrameFeedbackEvents = FrameFeedbackEvents()
     public private(set) var elapsedTime: Double = 0
-    /// 0..1 intensity of radioactive interference around the cursor near a Radioactive spider.
+    /// 0..1 intensity of radioactive interference around the cursor near a Glow Spider.
     public private(set) var cursorRadiation: Double = 0
-    /// Position of the closest Radioactive spider irradiating the cursor, if within snap-arc range.
+    /// Position of the closest Glow Spider irradiating the cursor, if within snap-arc range.
     public private(set) var cursorRadiationSource: Vec2? = nil
-    /// Custom preset ID of the Radioactive spider irradiating the cursor, if any.
+    /// Custom preset ID of the Glow Spider irradiating the cursor, if any.
     public private(set) var cursorRadiationCustomId: UUID? = nil
     /// The web's own area while a drag has the simulation covering every display.
     public private(set) var homeBounds: Rect2?

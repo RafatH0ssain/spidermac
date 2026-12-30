@@ -44,7 +44,7 @@ Create custom spiders with configurable behavior, body/abdomen/leg/accent/eye co
 
 ## Install
 
-Download the DMG from [Releases](https://github.com/RafatH0ssain/spidermac/releases) (unsigned — allow once in System Settings → Privacy & Security), or build from source on macOS 14+ with Swift 6:
+Download the DMG from [Releases](https://github.com/RafatH0ssain/spidermac/releases) (Apple silicon or Intel, macOS 14+). It is not notarized, so macOS blocks the first launch: open System Settings → Privacy & Security and choose **Open Anyway**. Or build from source with Swift 6:
 
 ```bash
 git clone https://github.com/RafatH0ssain/spidermac.git && cd spidermac

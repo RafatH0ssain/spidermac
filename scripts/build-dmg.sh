@@ -2,7 +2,8 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-"$ROOT_DIR/scripts/build-app.sh"
+# Both kinds of Mac, since this is the copy other people download
+SWIFTPM_FLAGS="--arch arm64 --arch x86_64" "$ROOT_DIR/scripts/build-app.sh"
 
 DIST_DIR="$ROOT_DIR/dist"
 APP_BUNDLE="$DIST_DIR/SpiderMac.app"

@@ -809,7 +809,7 @@ extension SpiderRenderer {
         let metalPin: BodyRGB
         let opticTint: BodyRGB
         switch variant {
-        case 1: // Toxic — V2 Bio-Hazard Bile (dark gunmetal armor + bubbling radioactive yellow-green dome + shorter needles)
+        case 1: // Toxic: dark gunmetal armor, bubbling yellow-green dome, shorter needles
             chassis = BodyRGB(r: 0.21, g: 0.23, b: 0.25)
             plate = BodyRGB(r: 0.36, g: 0.40, b: 0.43)
             bevel = BodyRGB(r: 0.74, g: 0.78, b: 0.80)
@@ -856,7 +856,7 @@ extension SpiderRenderer {
         }
 
         if variant == 1 {
-            // V2 Bio-Hazard Bile: pressurized radioactive yellow-green dome with toxic bubbles & subtle hull glow spill
+            // Pressurized radioactive yellow-green dome with toxic bubbles & subtle hull glow spill
             let domeCenter = CGPoint(x: -10.3 * s, y: 0)
             let domeR = 4.2 * s
             let domeRect = CGRect(x: domeCenter.x - domeR, y: domeCenter.y - domeR, width: domeR * 2, height: domeR * 2)

@@ -508,7 +508,7 @@ extension SpiderRenderer {
             }
         } else {
             switch pal.markingKind {
-            case 0: // Classic / Orb Weaver crimson hourglass + voxel shade blocks
+            case 0: // Black Widow crimson hourglass + voxel shade blocks
                 pxFill(-3, -9, 2, 2, p: p, color: pal.abdDark, in: ctx)
                 pxFill(1, -6, 2, 2, p: p, color: pal.abdDark, in: ctx)
                 pxFill(-1, -9, 3, 1, p: p, color: pal.accent, in: ctx)
