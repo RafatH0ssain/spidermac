@@ -24,7 +24,13 @@ Each web runs up to three independent spiders with collision avoidance, path yie
 
 ![Pixel Mode](assets/pixel.gif)
 
-Includes **Pixel Mode** for retro rendering, **Spider Studio** for custom color/PNG spiders with JSON import/export, and **Show Someone** for exporting 8-second MP4 clips. Automatically hides during fullscreen apps and Zoom/Teams screen sharing, and honors macOS Reduce Motion.
+Includes **Pixel Mode** for retro rendering and **Show Someone** for exporting 8-second MP4 clips. Automatically hides during fullscreen apps and Zoom/Teams screen sharing, and honors macOS Reduce Motion.
+
+## Spider Studio
+
+Create custom spiders with configurable behavior, body/abdomen/leg/accent/eye colors, markings, and leg silhouettes — or drop in a custom PNG sprite. Saved presets can be imported and exported as JSON.
+
+![Spider Studio](assets/studio.gif)
 
 ## Controls
 
